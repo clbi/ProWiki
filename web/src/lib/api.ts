@@ -244,6 +244,7 @@ export type ItemType = {
   scoring: Scoring | null
   risk: boolean
   milestone: boolean
+  dueInDays: number
 }
 
 export type Priority = 'lowest' | 'low' | 'medium' | 'high' | 'highest'
@@ -659,3 +660,5 @@ export type WheelEvent = {
 export type TimelineLink = { id: string; from: string; to: string }
 
 export type Timeline = { items: Item[]; truncated: boolean; links: TimelineLink[]; milestoneTypes: string[]; editableSpaces: string[] }
+
+export type SpaceTemplate = { key: string; name: string; standard: string; description: string; includes: string[] }

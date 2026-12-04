@@ -2180,6 +2180,29 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { type: object } } } }
         "400": { $ref: "#/components/responses/Error" }
 
+  /space-templates:
+    get:
+      operationId: listSpaceTemplates
+      summary: Management system templates (ISMS, PIMS) a new management-system space can start from
+      responses:
+        "200":
+          description: Templates
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  templates:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        key: { type: string }
+                        name: { type: string }
+                        standard: { type: string }
+                        description: { type: string }
+                        includes: { type: array, items: { type: string } }
+
   /timeline:
     get:
       operationId: timeline
@@ -2513,6 +2536,7 @@ components:
         name: { type: string, minLength: 1, maxLength: 200 }
         description: { type: string }
         type: { $ref: "#/components/schemas/SpaceType" }
+        template: { type: string, description: "Management system template key (management-system spaces only), see /space-templates" }
 
     Space:
       type: object
@@ -2704,6 +2728,7 @@ components:
         scoring: { $ref: "#/components/schemas/Scoring" }
         risk: { type: boolean, description: Items get risk scoring and appear in the risk register }
         milestone: { type: boolean, description: Items show as a point at their due date on the timeline }
+        dueInDays: { type: integer, minimum: 0, maximum: 365, description: "New items without a due date get one this many days out (0 = none)" }
 
     Priority:
       type: string

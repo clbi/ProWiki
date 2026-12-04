@@ -83,6 +83,7 @@ function ItemTypes({ spaceKey }: { spaceKey: string }) {
     scoring: null,
     risk: false,
     milestone: false,
+    dueInDays: 0,
   }
   const hasIdeas = types.data.some((t) => t.key === 'idea')
   return (
@@ -180,6 +181,10 @@ function TypeForm({
         <label className="text-sm">
           Hierarchy level
           <Input className="mt-1 w-full" type="number" min={0} max={9} value={t.level} onChange={(e) => set({ level: Number(e.target.value) })} />
+        </label>
+        <label className="text-sm" title="New items without a due date get one this many days out, such as 3 for a 72-hour deadline. 0 for none.">
+          Due in days
+          <Input className="mt-1 w-full" type="number" min={0} max={365} value={t.dueInDays} onChange={(e) => set({ dueInDays: Number(e.target.value) })} />
         </label>
       </div>
       <div className="flex flex-wrap items-center gap-2 text-sm">

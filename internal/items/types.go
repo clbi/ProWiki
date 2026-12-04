@@ -49,6 +49,9 @@ type ItemType struct {
 	// Milestone draws the type's items as a point at their due date on the
 	// timeline (spec 4.6).
 	Milestone bool `json:"milestone"`
+	// DueInDays gives new items without a due date one this many days out
+	// (0 = none), such as 3 for the 72-hour breach notification deadline.
+	DueInDays int `json:"dueInDays"`
 }
 
 // Colors the UI knows how to draw.
@@ -88,6 +91,9 @@ func (t *ItemType) validate() error {
 	}
 	if t.WorkflowID == "" {
 		return fmt.Errorf("%w: choose a workflow", identity.ErrInvalid)
+	}
+	if t.DueInDays < 0 || t.DueInDays > 365 {
+		return fmt.Errorf("%w: due in days must be 0 to 365", identity.ErrInvalid)
 	}
 	seen := map[string]bool{}
 	for i := range t.Fields {
@@ -134,14 +140,14 @@ func (t *ItemType) validate() error {
 
 // ListTypes returns a space's item types with their fields, in display order.
 func ListTypes(ctx context.Context, db identity.DB, spaceID string) ([]ItemType, error) {
-	rows, err := db.Query(ctx, `SELECT id, key, name, description, color, workflow_id, level, position, scoring, is_risk, is_milestone
+	rows, err := db.Query(ctx, `SELECT id, key, name, description, color, workflow_id, level, position, scoring, is_risk, is_milestone, due_in_days
 		FROM item_types WHERE space_id = $1 ORDER BY position, lower(name)`, spaceID)
 	if err != nil {
 		return nil, err
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (ItemType, error) {
 		var t ItemType
-		err := r.Scan(&t.ID, &t.Key, &t.Name, &t.Description, &t.Color, &t.WorkflowID, &t.Level, &t.Position, &t.Scoring, &t.Risk, &t.Milestone)
+		err := r.Scan(&t.ID, &t.Key, &t.Name, &t.Description, &t.Color, &t.WorkflowID, &t.Level, &t.Position, &t.Scoring, &t.Risk, &t.Milestone, &t.DueInDays)
 		t.Fields = []FieldDef{}
 		return t, err
 	})
@@ -208,9 +214,9 @@ func CreateType(ctx context.Context, db identity.DB, spaceID string, t ItemType)
 	if err := checkCreatesTypes(ctx, db, spaceID, t); err != nil {
 		return ItemType{}, err
 	}
-	err := db.QueryRow(ctx, `INSERT INTO item_types (space_id, key, name, description, color, workflow_id, level, scoring, is_risk, is_milestone, position)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, (SELECT coalesce(max(position) + 1, 0) FROM item_types WHERE space_id = $1))
-		RETURNING id, position`, spaceID, t.Key, t.Name, t.Description, t.Color, t.WorkflowID, t.Level, t.Scoring, t.Risk, t.Milestone).Scan(&t.ID, &t.Position)
+	err := db.QueryRow(ctx, `INSERT INTO item_types (space_id, key, name, description, color, workflow_id, level, scoring, is_risk, is_milestone, due_in_days, position)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, (SELECT coalesce(max(position) + 1, 0) FROM item_types WHERE space_id = $1))
+		RETURNING id, position`, spaceID, t.Key, t.Name, t.Description, t.Color, t.WorkflowID, t.Level, t.Scoring, t.Risk, t.Milestone, t.DueInDays).Scan(&t.ID, &t.Position)
 	if err := uniqueErr(err, "an item type with this key already exists"); err != nil {
 		return ItemType{}, err
 	}
@@ -258,8 +264,8 @@ func UpdateType(ctx context.Context, db identity.DB, spaceID, key string, t Item
 			return ItemType{}, err
 		}
 	}
-	if _, err := db.Exec(ctx, `UPDATE item_types SET name = $2, description = $3, color = $4, workflow_id = $5, level = $6, scoring = $7, is_risk = $8, is_milestone = $9 WHERE id = $1`,
-		t.ID, t.Name, t.Description, t.Color, t.WorkflowID, t.Level, t.Scoring, t.Risk, t.Milestone); err != nil {
+	if _, err := db.Exec(ctx, `UPDATE item_types SET name = $2, description = $3, color = $4, workflow_id = $5, level = $6, scoring = $7, is_risk = $8, is_milestone = $9, due_in_days = $10 WHERE id = $1`,
+		t.ID, t.Name, t.Description, t.Color, t.WorkflowID, t.Level, t.Scoring, t.Risk, t.Milestone, t.DueInDays); err != nil {
 		return ItemType{}, err
 	}
 	if err := saveFields(ctx, db, &t, before.Fields); err != nil {
