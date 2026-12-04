@@ -71,7 +71,7 @@ first. Milestones match section 13 of the [spec](spec.md).
 ## Later
 
 
-- SCIM provisioning, Graph-based group sync.
+- Graph-based group sync.
 - Jira and Confluence importers.
 - Outbound GitLab sync (create issues from stories, two-way status).
 - GitHub and Azure DevOps integrations.

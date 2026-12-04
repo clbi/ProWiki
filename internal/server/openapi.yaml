@@ -156,6 +156,58 @@ paths:
           content: { application/json: { schema: { type: object, required: [redirect], properties: { redirect: { type: string } } } } }
         "400": { $ref: "#/components/responses/Error" }
 
+  /admin/scim:
+    get:
+      operationId: getSCIM
+      summary: The SCIM endpoint URL and provisioning tokens (admins)
+      description: >
+        Identity providers such as Entra ID provision users and groups at /scim/v2 (SCIM 2.0, RFC 7643/7644) with a
+        provisioning token as bearer token. That endpoint is outside /api/v1 and uses SCIM's own schemas.
+      responses:
+        "200":
+          description: URL and tokens
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, tokens]
+                properties:
+                  url: { type: string }
+                  tokens: { type: array, items: { $ref: "#/components/schemas/SCIMToken" } }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /admin/scim/tokens:
+    post:
+      operationId: createSCIMToken
+      summary: Create a provisioning token; the secret is shown once (admins)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [name], properties: { name: { type: string } } }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, secret]
+                properties:
+                  token: { $ref: "#/components/schemas/SCIMToken" }
+                  secret: { type: string }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /admin/scim/tokens/{id}:
+    delete:
+      operationId: revokeSCIMToken
+      summary: Revoke a provisioning token (admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Revoked }
+        "404": { $ref: "#/components/responses/Error" }
+
   /users:
     get:
       operationId: searchUsers
@@ -2972,6 +3024,15 @@ components:
           schema: { $ref: "#/components/schemas/ItemView" }
 
   schemas:
+    SCIMToken:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        prefix: { type: string }
+        createdAt: { type: string, format: date-time }
+        lastUsedAt: { type: string, format: date-time, x-optional: true }
+        revokedAt: { type: string, format: date-time, x-optional: true }
     OAuthGrant:
       type: object
       properties:

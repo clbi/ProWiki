@@ -4,6 +4,7 @@ import { X } from 'lucide-react'
 import { UserPicker } from '../components/ItemBits'
 import { Button, ErrorText, Input, Select } from '../components/ui'
 import { type AdminUser, api, type Group, type PasswordLink, type User } from '../lib/api'
+import type { SCIMToken } from '../lib/api.gen'
 import { useMe } from '../lib/session'
 
 type UsersView = { users: AdminUser[]; localAccounts: boolean; emailEnabled: boolean }
@@ -49,7 +50,77 @@ export function Users() {
         </table>
       )}
       <Groups />
+      <Provisioning />
     </div>
+  )
+}
+
+
+
+/** SCIM provisioning: the endpoint URL and the tokens an identity provider uses to create users and groups. */
+function Provisioning() {
+  const qc = useQueryClient()
+  const data = useQuery({ queryKey: ['scim'], queryFn: () => api<{ url: string; tokens: SCIMToken[] }>('/admin/scim') })
+  const [name, setName] = useState('')
+  const [secret, setSecret] = useState('')
+  const create = useMutation({
+    mutationFn: () => api<{ secret: string }>('/admin/scim/tokens', { method: 'POST', body: JSON.stringify({ name }) }),
+    onSuccess: (r) => {
+      setSecret(r.secret)
+      setName('')
+      qc.invalidateQueries({ queryKey: ['scim'] })
+    },
+  })
+  const revoke = useMutation({
+    mutationFn: (id: string) => api(`/admin/scim/tokens/${id}`, { method: 'DELETE' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['scim'] }),
+  })
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    create.mutate()
+  }
+  if (!data.data) return null
+  const active = data.data.tokens.filter((t) => !t.revokedAt)
+  return (
+    <section className="mt-10">
+      <h2 className="text-xl font-semibold tracking-tight">Provisioning (SCIM)</h2>
+      <p className="mt-1 text-sm text-slate-600">
+        Let Microsoft Entra ID, Okta or another identity provider create, update and disable users and keep group members up to date. Use the tenant URL{' '}
+        <code className="rounded bg-slate-100 px-1 font-mono text-xs">{data.data.url}</code> and a token from here. A provisioned group with the same name
+        as an existing group takes it over, so its space roles keep working.
+      </p>
+      <form onSubmit={submit} className="mt-3 flex items-end gap-3">
+        <label className="text-sm">
+          <span className="font-medium">Token name</span>
+          <Input required value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Entra ID" className="mt-1 block w-64" />
+        </label>
+        <Button type="submit" disabled={create.isPending}>
+          Create token
+        </Button>
+      </form>
+      <ErrorText error={create.error} />
+      {secret && (
+        <div role="status" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">
+          <div className="font-medium">Copy the token into your identity provider now. It will not be shown again.</div>
+          <code className="mt-2 block break-all rounded bg-white px-2 py-1 font-mono text-xs">{secret}</code>
+        </div>
+      )}
+      {active.length > 0 && (
+        <ul className="mt-3 divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white text-sm">
+          {active.map((t) => (
+            <li key={t.id} className="flex items-center justify-between px-3 py-2">
+              <span>
+                {t.name} <span className="font-mono text-xs text-slate-500">{t.prefix}…</span>
+                <span className="ml-2 text-xs text-slate-500">{t.lastUsedAt ? `last used ${new Date(t.lastUsedAt).toLocaleString()}` : 'never used'}</span>
+              </span>
+              <button type="button" onClick={() => revoke.mutate(t.id)} className="text-red-600 hover:underline">
+                Revoke
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }
 
@@ -121,6 +192,7 @@ function GroupMembers({ group }: { group: Group }) {
             <span>{m.displayName}</span>
             <span className="text-xs text-slate-500">{m.email}</span>
             {m.source.includes('idp') && <span className="rounded bg-slate-100 px-1.5 text-xs text-slate-600">from identity provider</span>}
+            {m.source.includes('scim') && <span className="rounded bg-slate-100 px-1.5 text-xs text-slate-600">provisioned</span>}
             {m.source.includes('local') && (
               <button
                 type="button"

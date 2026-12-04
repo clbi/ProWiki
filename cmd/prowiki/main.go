@@ -144,6 +144,7 @@ func run() error {
 			LocalAccounts:          cfg.LocalAccounts,
 			Mailer:                 mailer,
 			WebhookAllowPrivate:    cfg.WebhookAllowPrivate,
+			DefaultRole:            cfg.DefaultRole,
 			AIKeys:                 ai.Keys{Anthropic: cfg.AnthropicAPIKey, OpenAI: cfg.OpenAIAPIKey, AzureOpenAI: cfg.AzureOpenAIAPIKey},
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
