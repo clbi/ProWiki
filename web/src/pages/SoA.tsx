@@ -1,12 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import clsx from 'clsx'
-import { Download } from 'lucide-react'
 import { useState } from 'react'
 import { ControlStatusPill, CoverageBar, CoveragePill } from '../components/ControlBits'
 import { Button, ErrorText, Input, Select } from '../components/ui'
 import { api, type Coverage, type SoARow } from '../lib/api'
 import { bySection, coverageLabels, coveragePercent, frameworksQuery, soaQuery } from '../lib/controls'
+import { ExportLinks } from '../components/ExportLinks'
 
 /** Statement of Applicability for one framework in a space (G-06). */
 export function SoA({ spaceKey, framework }: { spaceKey: string; framework: string }) {
@@ -48,9 +48,7 @@ export function SoA({ spaceKey, framework }: { spaceKey: string; framework: stri
           ))}
         </Select>
         {fw && (
-          <a href={`/api/v1/spaces/${spaceKey}/soa.csv?framework=${encodeURIComponent(fw)}`} className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-50">
-            <Download className="size-4" aria-hidden /> Export CSV
-          </a>
+          <ExportLinks path={`/spaces/${spaceKey}/exports/soa`} params={{ framework: fw }} />
         )}
       </div>
       <ErrorText error={soa.error} />

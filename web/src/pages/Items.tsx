@@ -6,6 +6,7 @@ import { type FormEvent, useState } from 'react'
 import { Avatar, CreateItem, PriorityIcon, StatusPill, TypeIcon } from '../components/ItemBits'
 import { Button, ErrorText, Input } from '../components/ui'
 import { currentOrder, itemsQuery, withOrder } from '../lib/items'
+import { ExportLinks } from '../components/ExportLinks'
 
 const columns: { label: string; field?: string; className?: string }[] = [
   { label: 'Type', field: 'type', className: 'w-12' },
@@ -51,11 +52,14 @@ export function Items({ spaceKey, q, canCreate }: { spaceKey: string; q: string;
     <div>
       <div className="flex items-center justify-between gap-4">
         <h1 className="text-2xl font-semibold tracking-tight">Items</h1>
-        {canCreate && (
-          <Button onClick={() => setCreating(true)}>
-            <Plus className="size-4" aria-hidden /> Create item
-          </Button>
-        )}
+        <div className="flex items-center gap-2">
+          <ExportLinks path="/exports/items" params={{ space: spaceKey, q }} />
+          {canCreate && (
+            <Button onClick={() => setCreating(true)}>
+              <Plus className="size-4" aria-hidden /> Create item
+            </Button>
+          )}
+        </div>
       </div>
       {creating && (
         <div className="mt-4">

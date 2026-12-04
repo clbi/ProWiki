@@ -6,6 +6,7 @@ import { ReviewBadge, StatusPill } from '../components/PageProperties'
 import { Select } from '../components/ui'
 import type { PageStatus } from '../lib/api'
 import { classificationLabels, pageRegisterQuery, statusLabels } from '../lib/pages'
+import { ExportLinks } from '../components/ExportLinks'
 
 /** Page register: every page the reader can see with owner, status, classification and review date. */
 export function PageRegister({ spaceKey }: { spaceKey: string }) {
@@ -29,6 +30,7 @@ export function PageRegister({ spaceKey }: { spaceKey: string }) {
           </p>
         </div>
         <div className="ml-auto flex items-center gap-3 text-sm">
+          <ExportLinks path={`/spaces/${spaceKey}/exports/pages`} />
           <Select aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value as PageStatus | 'any')}>
             <option value="any">Any status</option>
             {Object.entries(statusLabels).map(([v, l]) => (

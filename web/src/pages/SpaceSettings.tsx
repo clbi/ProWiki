@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import clsx from 'clsx'
-import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Download, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { TypeIcon } from '../components/ItemBits'
 import { AutomationRules, GitLabSettings } from './AutomationSettings'
@@ -23,7 +23,7 @@ const scoringModels: { model: ScoringModel; label: string; inputs: string[] }[] 
 
 /** Space admin settings for item types and workflows. */
 export function SpaceSettings({ spaceKey }: { spaceKey: string }) {
-  const [tab, setTab] = useState<'types' | 'workflows' | 'templates' | 'automation' | 'gitlab' | 'webhooks' | 'ai'>('types')
+  const [tab, setTab] = useState<'types' | 'workflows' | 'templates' | 'automation' | 'gitlab' | 'webhooks' | 'ai' | 'export'>('types')
   return (
     <div className="mx-auto max-w-5xl">
       <h1 className="text-2xl font-semibold tracking-tight">Space settings</h1>
@@ -37,6 +37,7 @@ export function SpaceSettings({ spaceKey }: { spaceKey: string }) {
             ['gitlab', 'GitLab'],
             ['webhooks', 'Webhooks'],
             ['ai', 'AI'],
+            ['export', 'Export'],
           ] as const
         ).map(([t, label]) => (
           <button
@@ -57,6 +58,29 @@ export function SpaceSettings({ spaceKey }: { spaceKey: string }) {
       {tab === 'gitlab' && <GitLabSettings spaceKey={spaceKey} />}
       {tab === 'webhooks' && <WebhookSettings spaceKey={spaceKey} />}
       {tab === 'ai' && <SpaceAiSettings spaceKey={spaceKey} />}
+      {tab === 'export' && <SpaceExport spaceKey={spaceKey} />}
+    </div>
+  )
+}
+
+// ---- export ----
+
+function SpaceExport({ spaceKey }: { spaceKey: string }) {
+  return (
+    <div className="max-w-2xl rounded-lg border border-slate-200 bg-white p-4 text-sm">
+      <h2 className="font-medium">Export the whole space</h2>
+      <p className="mt-1 text-slate-600">
+        A ZIP file with the space settings, members, item types, workflows, controls, recurring work, page templates, every page and item as JSON
+        (with comments, history and versions) and all attachments. The export is recorded in the audit log.
+      </p>
+      <a
+        href={`/api/v1/spaces/${spaceKey}/export`}
+        download
+        className="mt-3 inline-flex items-center gap-1.5 rounded-md bg-brand-600 px-3 py-1.5 font-medium text-white hover:bg-brand-700"
+      >
+        <Download className="size-4" aria-hidden /> Download export
+      </a>
+      <p className="mt-3 text-slate-500">Registers (items, risks, controls, page register, Statement of Applicability) also export to Excel and CSV from their own pages.</p>
     </div>
   )
 }

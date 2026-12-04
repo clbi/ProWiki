@@ -110,6 +110,7 @@ func New(d Deps) http.Handler {
 		a.recurrenceRoutes(mux)
 		a.timelineRoutes(mux)
 		a.approvalRoutes(mux)
+		a.exportRoutes(mux)
 		a.aiRoutes(mux)
 		a.assistantRoutes(mux)
 		mux.Handle("/mcp", a.mcpHandler(mux))
