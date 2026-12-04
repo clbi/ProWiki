@@ -26,7 +26,7 @@ const nav: NavItem[] = [
   { label: 'Boards', icon: KanbanSquare },
   { label: 'Risks', icon: ShieldAlert, to: '/risks' },
   { label: 'Controls', icon: ShieldCheck, to: '/controls' },
-  { label: 'Annual wheel', icon: CalendarSync },
+  { label: 'Annual wheel', icon: CalendarSync, to: '/wheel' },
 ]
 
 export function Layout() {

@@ -135,6 +135,10 @@ func SeedDefaults(ctx context.Context, db identity.DB, spaceID, spaceType string
 				{Key: "requirement", Name: "Requirement", Type: "text"},
 			}},
 			riskType(),
+			{Key: "control-test", Name: "Control test", Color: "teal", Fields: []FieldDef{
+				{Key: "result", Name: "Result", Type: "select", Options: []string{"Pass", "Pass with remarks", "Fail"}},
+				{Key: "test_notes", Name: "Test notes", Type: "text"},
+			}},
 		}
 	default:
 		wf = simpleWorkflow()

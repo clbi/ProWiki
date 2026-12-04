@@ -2105,6 +2105,81 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { type: object } } } }
         "400": { $ref: "#/components/responses/Error" }
 
+  /spaces/{key}/recurrences:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+    get:
+      operationId: listRecurrences
+      summary: Recurring work of a space, with upcoming and recent occurrences
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object } } } }
+    post:
+      operationId: createRecurrence
+      summary: Add recurring work (editor). Items due within the lead time are created at once.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RecurrenceInput" }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { type: object } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /recurrences/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      operationId: updateRecurrence
+      summary: Change recurring work (editor). Control tests are changed from their control.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RecurrenceInput" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object } } } }
+        "400": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteRecurrence
+      summary: Delete recurring work; items already created stay
+      responses:
+        "204": { description: Deleted }
+        "400": { $ref: "#/components/responses/Error" }
+  /recurrences/{id}/run:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: runRecurrence
+      summary: Create the items that are due within the lead time now
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object } } } }
+  /schedule-preview:
+    post:
+      operationId: schedulePreview
+      summary: Normalize an RRULE and list its next dates
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rrule, startDate]
+              properties:
+                rrule: { type: string, example: "FREQ=YEARLY;BYMONTH=3;BYDAY=1MO" }
+                startDate: { type: string, format: date }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /wheel:
+    get:
+      operationId: annualWheel
+      summary: A year's recurring work, control tests, page reviews and risk reviews
+      parameters:
+        - { name: year, in: query, schema: { type: integer } }
+        - { name: space, in: query, schema: { type: string }, description: Space key }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object } } } }
+        "400": { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     session:
@@ -2226,6 +2301,20 @@ components:
           schema: { $ref: "#/components/schemas/ItemView" }
 
   schemas:
+    RecurrenceInput:
+      type: object
+      required: [title, type, rrule, startDate]
+      properties:
+        title: { type: string, description: "May use {{date}}, {{year}}, {{month}} and {{quarter}}" }
+        description: { type: string }
+        type: { type: string, description: Item type key }
+        category: { type: string, description: Ring on the annual wheel }
+        rrule: { type: string, description: "RFC 5545 RRULE subset: FREQ, INTERVAL, BYMONTH, BYMONTHDAY, BYDAY, COUNT, UNTIL" }
+        startDate: { type: string, format: date }
+        leadDays: { type: integer, description: Create the item this many days before it is due }
+        ownerId: { type: string, format: uuid, nullable: true }
+        priority: { type: string }
+        active: { type: boolean }
     FrameworkImport:
       type: object
       required: [format, content]
@@ -2250,6 +2339,7 @@ components:
         lastTestedAt: { type: string, format: date, nullable: true }
         evidence: { type: string }
         requirementIds: { type: array, items: { type: string, format: uuid } }
+        scheduleTests: { type: boolean, description: Create recurring test items every testFrequencyMonths }
     Control:
       type: object
       properties:

@@ -94,6 +94,7 @@ export const emptyControl: ControlInput = {
   lastTestedAt: null,
   evidence: '',
   requirementIds: [],
+  scheduleTests: false,
 }
 
 export function inputOfControl(c: Control): ControlInput {
@@ -108,6 +109,7 @@ export function inputOfControl(c: Control): ControlInput {
     lastTestedAt: c.lastTestedAt,
     evidence: c.evidence,
     requirementIds: c.requirements.map((r) => r.id),
+    scheduleTests: c.testsScheduled,
   }
 }
 

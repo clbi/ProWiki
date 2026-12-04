@@ -25,6 +25,7 @@ import (
 	"github.com/clbi/prowiki/internal/jobs"
 	"github.com/clbi/prowiki/internal/notify"
 	"github.com/clbi/prowiki/internal/outbound"
+	"github.com/clbi/prowiki/internal/recurrences"
 	"github.com/clbi/prowiki/internal/server"
 	"github.com/clbi/prowiki/internal/web"
 	"github.com/clbi/prowiki/internal/webhooks"
@@ -74,6 +75,11 @@ func run() error {
 			Password: cfg.SMTPPassword, From: cfg.SMTPFrom, TLS: cfg.SMTPTLS}}
 	}
 	go maintain(ctx, pool, log, func(ctx context.Context) {
+		if n, err := recurrences.Generate(ctx, pool, log, time.Now().UTC()); err != nil && ctx.Err() == nil {
+			log.Warn("could not create recurring items", "error", err)
+		} else if n > 0 {
+			log.Info("created recurring items", "count", n)
+		}
 		if cfg.SMTPHost != "" && time.Now().Hour() == cfg.DigestHour {
 			if err := notify.SendDigests(ctx, pool, mailer, cfg.BaseURL); err != nil && ctx.Err() == nil {
 				log.Warn("could not send notification digests", "error", err)
