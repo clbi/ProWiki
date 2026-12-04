@@ -18,6 +18,53 @@ func (a *api) userRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/admin/users", a.handleAdminCreateUser)
 	mux.HandleFunc("PATCH /api/v1/admin/users/{id}", a.handleAdminUpdateUser)
 	mux.HandleFunc("POST /api/v1/admin/users/{id}/password-link", a.handleAdminPasswordLink)
+	mux.HandleFunc("GET /api/v1/groups/{id}/members", a.handleGroupMembers)
+	mux.HandleFunc("POST /api/v1/groups/{id}/members", a.handleAddGroupMember)
+	mux.HandleFunc("DELETE /api/v1/groups/{id}/members/{user}", a.handleRemoveGroupMember)
+}
+
+func (a *api) handleGroupMembers(w http.ResponseWriter, r *http.Request) {
+	if _, ok := requireAdmin(w, r); !ok {
+		return
+	}
+	list, err := identity.GroupMembers(r.Context(), a.pool, r.PathValue("id"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"members": nonNil(list)})
+}
+
+func (a *api) handleAddGroupMember(w http.ResponseWriter, r *http.Request) {
+	if _, ok := requireAdmin(w, r); !ok {
+		return
+	}
+	var body struct {
+		UserID string `json:"userId"`
+	}
+	if !httpx.DecodeJSON(w, r, &body) {
+		return
+	}
+	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
+		return identity.AddGroupMember(r.Context(), tx, r.PathValue("id"), body.UserID)
+	}); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *api) handleRemoveGroupMember(w http.ResponseWriter, r *http.Request) {
+	if _, ok := requireAdmin(w, r); !ok {
+		return
+	}
+	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
+		return identity.RemoveGroupMember(r.Context(), tx, r.PathValue("id"), r.PathValue("user"))
+	}); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (a *api) handleAdminListUsers(w http.ResponseWriter, r *http.Request) {

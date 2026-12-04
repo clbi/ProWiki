@@ -70,7 +70,6 @@ first. Milestones match section 13 of the [spec](spec.md).
 
 ## Later
 
-- Item and item-type restrictions (spec 6, "Item visibility") and field-level restrictions.
 
 - Mermaid diagrams and image embeds in the page editor (rest of P-02; images depend on P-06 attachments).
 

@@ -252,6 +252,8 @@ export type FieldDef = {
   /** yes_no fields: answering yes creates a linked item of this type. */
   createsType: string
   createsTitle: string
+  /** Groups that may see and change the value; empty means everyone. */
+  restrictedGroups?: string[]
 }
 
 export type ScoringModel = 'rice' | 'ice' | 'value_effort' | 'weighted'
@@ -348,7 +350,10 @@ export type ItemView = {
   watchers: number
   risk?: RiskView
   controls: ControlRef[]
+  restricted?: boolean
 }
+
+export type ItemRestrictions = { view: RestrictionPrincipal[]; type: { view: RestrictionPrincipal[] } }
 
 export type Comment = { id: string; author: UserRef | null; body: Doc; createdAt: string; updatedAt: string }
 

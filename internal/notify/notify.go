@@ -131,6 +131,11 @@ func SendTo(ctx context.Context, db identity.DB, t Target, kind, actorID, body s
 			SELECT 1 FROM space_members m WHERE m.space_id = $9 AND (
 				(m.principal_type = 'user' AND m.principal_id = u.id) OR
 				(m.principal_type = 'group' AND m.principal_id IN (SELECT group_id FROM group_members gm WHERE gm.user_id = u.id)))))
+		AND ($3::uuid IS NULL OR u.global_role = 'admin' OR EXISTS (
+			SELECT 1 FROM space_members m WHERE m.space_id = $9 AND m.role = 'admin' AND (
+				(m.principal_type = 'user' AND m.principal_id = u.id) OR
+				(m.principal_type = 'group' AND m.principal_id IN (SELECT group_id FROM group_members gm WHERE gm.user_id = u.id))))
+			OR (`+restrictionPasses("r.item_id = $3")+` AND `+restrictionPasses("r.type_id = (SELECT type_id FROM items WHERE id = $3)")+`))
 		RETURNING id, user_id, (SELECT coalesce((SELECT email FROM notification_settings s WHERE s.user_id = notifications.user_id), 'instant'))`,
 		to, kind, item, page, actor, t.Title, body, t.Link, t.SpaceID)
 	if err != nil {
@@ -156,6 +161,14 @@ func SendTo(ctx context.Context, db identity.DB, t Target, kind, actorID, body s
 		}
 	}
 	return users, nil
+}
+
+// restrictionPasses is an SQL condition: user u passes the item
+// restrictions selected by where (none, or u or one of u's groups is named).
+func restrictionPasses(where string) string {
+	return `(NOT EXISTS (SELECT 1 FROM item_restrictions r WHERE ` + where + `) OR EXISTS (SELECT 1 FROM item_restrictions r WHERE ` + where + ` AND (
+		(r.principal_type = 'user' AND r.principal_id = u.id) OR
+		(r.principal_type = 'group' AND r.principal_id IN (SELECT group_id FROM group_members gm WHERE gm.user_id = u.id)))))`
 }
 
 // Notification is one inbox entry.

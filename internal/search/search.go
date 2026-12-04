@@ -145,6 +145,18 @@ func scope(p auth.Principal, q Query, args []any) (string, []any) {
 	return filter, args
 }
 
+// itemScope is scope plus item restrictions for alias i. Rows without an
+// item (page comments) pass the item part.
+func itemScope(p auth.Principal, q Query, args []any) (string, []any) {
+	filter, fargs := authz.ItemFilter(p, "i", "s", len(args))
+	args = append(args, fargs...)
+	if q.SpaceKey != "" {
+		args = append(args, strings.ToUpper(q.SpaceKey))
+		filter += " AND s.key = $" + strconv.Itoa(len(args))
+	}
+	return filter, args
+}
+
 func searchItems(ctx context.Context, db identity.DB, p auth.Principal, tsq, raw string, q Query) ([]Result, error) {
 	args := []any{tsq}
 	exact := "''"
@@ -152,7 +164,7 @@ func searchItems(ctx context.Context, db identity.DB, p auth.Principal, tsq, raw
 		args = append(args, strings.ToUpper(m[1])+"-"+m[2])
 		exact = "$2"
 	}
-	filter, args := scope(p, q, args)
+	filter, args := itemScope(p, q, args)
 	args = append(args, q.Limit)
 	rows, err := db.Query(ctx, `
 		WITH hits AS (
@@ -222,7 +234,7 @@ func searchPages(ctx context.Context, db identity.DB, p auth.Principal, tsq stri
 }
 
 func searchComments(ctx context.Context, db identity.DB, p auth.Principal, tsq string, q Query) ([]Result, error) {
-	filter, args := scope(p, q, []any{tsq})
+	filter, args := itemScope(p, q, []any{tsq})
 	args = append(args, q.Limit*3)
 	rows, err := db.Query(ctx, `
 		WITH hits AS (

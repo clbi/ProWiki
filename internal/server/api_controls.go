@@ -189,11 +189,14 @@ func (a *api) handleSearchRequirements(w http.ResponseWriter, r *http.Request) {
 // visibleLinks drops links to items and pages the caller cannot see.
 func (a *api) visibleLinks(r *http.Request, p auth.Principal, list []controls.Control) error {
 	roles := map[string]bool{}
-	var pageIDs []string
+	var pageIDs, itemIDs []string
 	for _, c := range list {
 		for _, l := range c.Links {
 			if l.PageID != nil {
 				pageIDs = append(pageIDs, *l.PageID)
+			}
+			if l.ItemID != nil {
+				itemIDs = append(itemIDs, *l.ItemID)
 			}
 			if _, done := roles[l.SpaceID]; !done {
 				role, err := authz.SpaceRole(r.Context(), a.pool, p, l.SpaceID)
@@ -208,10 +211,14 @@ func (a *api) visibleLinks(r *http.Request, p auth.Principal, list []controls.Co
 	if err != nil {
 		return err
 	}
+	itemsOK, err := authz.VisibleItems(r.Context(), a.pool, p, itemIDs)
+	if err != nil {
+		return err
+	}
 	for i := range list {
 		kept := list[i].Links[:0]
 		for _, l := range list[i].Links {
-			if roles[l.SpaceID] && (l.PageID == nil || pagesOK[*l.PageID]) {
+			if roles[l.SpaceID] && (l.PageID == nil || pagesOK[*l.PageID]) && (l.ItemID == nil || itemsOK[*l.ItemID]) {
 				kept = append(kept, l)
 			}
 		}
@@ -380,6 +387,14 @@ func (a *api) handleAddControlLink(w http.ResponseWriter, r *http.Request) {
 		it, err := items.GetByKey(r.Context(), a.pool, strings.ToUpper(strings.TrimSpace(body.Item)))
 		if err == nil {
 			_, err = authz.Require(r.Context(), a.pool, p, it.SpaceID, authz.ViewSpace)
+		}
+		if err == nil {
+			if ok, verr := authz.CanViewItem(r.Context(), a.pool, p, it.ID); verr != nil || !ok {
+				err = verr
+				if err == nil {
+					err = authz.ErrForbidden
+				}
+			}
 		}
 		if errors.Is(err, identity.ErrNotFound) || errors.Is(err, authz.ErrForbidden) {
 			httpx.WriteError(w, http.StatusBadRequest, "invalid", "item "+body.Item+" not found")

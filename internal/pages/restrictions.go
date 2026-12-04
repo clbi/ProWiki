@@ -65,7 +65,7 @@ func SetRestrictions(ctx context.Context, db identity.DB, pageID string, r Restr
 	}
 	for kind, list := range map[string][]Principal{"view": r.View, "edit": r.Edit} {
 		for _, p := range list {
-			if err := checkPrincipal(ctx, db, p); err != nil {
+			if err := CheckPrincipal(ctx, db, p); err != nil {
 				return err
 			}
 			if _, err := db.Exec(ctx, `INSERT INTO page_restrictions (page_id, kind, principal_type, principal_id)
@@ -78,7 +78,8 @@ func SetRestrictions(ctx context.Context, db identity.DB, pageID string, r Restr
 		SpaceID: &pg.SpaceID, Before: before, After: r})
 }
 
-func checkPrincipal(ctx context.Context, db identity.DB, p Principal) error {
+// CheckPrincipal checks that a restriction names an existing user or group.
+func CheckPrincipal(ctx context.Context, db identity.DB, p Principal) error {
 	table := map[string]string{"user": "users", "group": "groups"}[p.Type]
 	if table == "" {
 		return fmt.Errorf("%w: restriction type must be user or group", identity.ErrInvalid)

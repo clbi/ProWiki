@@ -61,7 +61,7 @@ export function RestrictionsPanel({ pageId, onClose }: { pageId: string; onClose
   )
 }
 
-function AddPrincipal({ kind, onAdd }: { kind: string; onAdd: (p: RestrictionPrincipal) => void }) {
+export function AddPrincipal({ kind, onAdd }: { kind: string; onAdd: (p: RestrictionPrincipal) => void }) {
   const [type, setType] = useState<'user' | 'group'>('user')
   const [q, setQ] = useState('')
   const users = useQuery({

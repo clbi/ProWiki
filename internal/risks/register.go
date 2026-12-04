@@ -31,7 +31,7 @@ type Filter struct {
 // effective score first. Items of risk types without assessment are listed
 // too, so nothing hides from the register.
 func Register(ctx context.Context, db identity.DB, m Matrix, p auth.Principal, f Filter) ([]Row, error) {
-	cond, args := authz.SpaceFilter(p, "s", 0)
+	cond, args := authz.ItemFilter(p, "i", "s", 0)
 	where := []string{"i.deleted_at IS NULL", cond}
 	if f.SpaceID != "" {
 		args = append(args, f.SpaceID)

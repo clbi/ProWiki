@@ -102,6 +102,7 @@ func New(d Deps) http.Handler {
 			newProvider: d.AIProvider, mux: mux, localAccounts: d.LocalAccounts, mailer: d.Mailer}
 		a.identityRoutes(mux)
 		a.viewRoutes(mux)
+		a.itemRestrictionRoutes(mux)
 		a.userRoutes(mux)
 		a.spaceRoutes(mux)
 		a.pageRoutes(mux)

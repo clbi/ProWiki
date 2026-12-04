@@ -54,6 +54,7 @@ type Link struct {
 	ID       string  `json:"id"`
 	Kind     string  `json:"kind"`
 	ItemKey  *string `json:"itemKey,omitempty"`
+	ItemID   *string `json:"-"`
 	PageID   *string `json:"pageId,omitempty"`
 	Title    string  `json:"title"`
 	SpaceKey string  `json:"spaceKey"`
@@ -211,7 +212,7 @@ func fill(ctx context.Context, db identity.DB, list []Control) error {
 		return err
 	}
 	rows, err = db.Query(ctx, `SELECT l.control_id, l.id, l.kind,
-			CASE WHEN l.item_id IS NOT NULL THEN s.key || '-' || i.number END, l.page_id::text,
+			CASE WHEN l.item_id IS NOT NULL THEN s.key || '-' || i.number END, i.id::text, l.page_id::text,
 			coalesce(i.title, p.title), coalesce(s.key, ps.key), coalesce(s.id, ps.id), coalesce(st.category = 'done', false)
 		FROM control_links l
 		LEFT JOIN items i ON i.id = l.item_id AND i.deleted_at IS NULL LEFT JOIN spaces s ON s.id = i.space_id
@@ -226,7 +227,7 @@ func fill(ctx context.Context, db identity.DB, list []Control) error {
 	for rows.Next() {
 		var cid string
 		var l Link
-		if err := rows.Scan(&cid, &l.ID, &l.Kind, &l.ItemKey, &l.PageID, &l.Title, &l.SpaceKey, &l.SpaceID, &l.Done); err != nil {
+		if err := rows.Scan(&cid, &l.ID, &l.Kind, &l.ItemKey, &l.ItemID, &l.PageID, &l.Title, &l.SpaceKey, &l.SpaceID, &l.Done); err != nil {
 			return err
 		}
 		c := &list[index[cid]]

@@ -188,6 +188,12 @@ func (a *api) attachmentAccess(ctx context.Context, p auth.Principal, att attach
 	if err != nil {
 		return false, false, err
 	}
+	if att.ItemID != nil && role.Allows(authz.ViewSpace) {
+		ok, err := authz.CanViewItem(ctx, a.pool, p, *att.ItemID)
+		if err != nil || !ok {
+			return false, false, err
+		}
+	}
 	return role.Allows(authz.ViewSpace), role.Allows(authz.EditContent), nil
 }
 

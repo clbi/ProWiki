@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -249,7 +250,7 @@ func (a *api) queryItems(w http.ResponseWriter, r *http.Request, extra string, l
 		limit = min(n, maxItemLimit)
 	}
 
-	filter, args := authz.SpaceFilter(p, "s", 0)
+	filter, args := authz.ItemFilter(p, "i", "s", 0)
 	where := "i.deleted_at IS NULL AND " + filter
 	if spaceID != "" {
 		args = append(args, spaceID)
@@ -258,7 +259,12 @@ func (a *api) queryItems(w http.ResponseWriter, r *http.Request, extra string, l
 	if extra != "" {
 		where += " AND (" + extra + ")"
 	}
-	q, err := query.Compile(r.URL.Query().Get("q"), query.Env{UserID: p.User.ID, Now: time.Now(), ArgOffset: len(args)})
+	hidden, err := authz.HiddenFields(r.Context(), a.pool, p)
+	if err != nil {
+		a.fail(w, r, err)
+		return p, nil, false, false
+	}
+	q, err := query.Compile(r.URL.Query().Get("q"), query.Env{UserID: p.User.ID, Now: time.Now(), ArgOffset: len(args), HiddenFields: byFieldKey(hidden)})
 	if err != nil {
 		var qe *query.Error
 		if errors.As(err, &qe) {
@@ -288,17 +294,76 @@ func (a *api) queryItems(w http.ResponseWriter, r *http.Request, extra string, l
 	if truncated {
 		list = list[:limit]
 	}
+	stripHidden(hidden, list)
 	return p, list, truncated, true
 }
 
+// byFieldKey turns authz.HiddenFields (type id to field keys) into field key
+// to type ids, as query.Env wants it.
+func byFieldKey(hidden map[string]map[string]bool) map[string][]string {
+	out := map[string][]string{}
+	for typeID, keys := range hidden {
+		for k := range keys {
+			out[k] = append(out[k], typeID)
+		}
+	}
+	return out
+}
+
+// stripHidden removes custom field values the caller may not see.
+func stripHidden(hidden map[string]map[string]bool, list []items.Item) {
+	for i := range list {
+		keys := hidden[list[i].TypeID]
+		if len(keys) == 0 || len(list[i].Fields) == 0 {
+			continue
+		}
+		kept := map[string]any{}
+		for k, v := range list[i].Fields {
+			if !keys[k] {
+				kept[k] = v
+			}
+		}
+		list[i].Fields = kept
+	}
+}
+
+// checkFieldAccess rejects changes to custom fields hidden from the caller.
+func checkFieldAccess(hidden map[string]map[string]bool, typeID string, fields map[string]json.RawMessage) error {
+	for k := range fields {
+		if hidden[typeID][k] {
+			return fmt.Errorf("%w: you cannot change the field %q", identity.ErrInvalid, k)
+		}
+	}
+	return nil
+}
+
 func (a *api) handleCreateItem(w http.ResponseWriter, r *http.Request) {
-	p, s, _, ok := a.loadSpace(w, r, authz.EditContent)
+	p, s, role, ok := a.loadSpace(w, r, authz.EditContent)
 	if !ok {
 		return
 	}
 	var body items.New
 	if !httpx.DecodeJSON(w, r, &body) {
 		return
+	}
+	if body.Type != "" {
+		typ, err := items.GetType(r.Context(), a.pool, s.ID, body.Type)
+		if err == nil {
+			var allowed bool
+			if allowed, err = authz.CanUseType(r.Context(), a.pool, p, role, typ.ID); err == nil && !allowed {
+				err = fmt.Errorf("%w: you cannot create %s items in this space", identity.ErrInvalid, typ.Name)
+			}
+		}
+		if err == nil {
+			var hidden map[string]map[string]bool
+			if hidden, err = authz.HiddenFields(r.Context(), a.pool, p); err == nil {
+				err = checkFieldAccess(hidden, typ.ID, body.Fields)
+			}
+		}
+		if err != nil && !errors.Is(err, identity.ErrNotFound) {
+			a.fail(w, r, err)
+			return
+		}
 	}
 	var it items.Item
 	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) (err error) {
@@ -331,6 +396,13 @@ func (a *api) loadItem(w http.ResponseWriter, r *http.Request, action authz.Acti
 	}
 	if !role.Allows(authz.ViewSpace) {
 		a.fail(w, r, authz.ErrForbidden)
+		return p, it, role, false
+	}
+	if visible, err := authz.CanViewItem(r.Context(), a.pool, p, it.ID); err != nil || !visible {
+		if err == nil {
+			err = authz.ErrForbidden
+		}
+		a.fail(w, r, err)
 		return p, it, role, false
 	}
 	if !role.Allows(action) {
@@ -367,6 +439,8 @@ type itemView struct {
 	Risk *riskView `json:"risk,omitempty"`
 	// Controls linked to the item (mitigating a risk, or with the item as evidence).
 	Controls []controls.ControlRef `json:"controls"`
+	// Restricted is set when the item or its type is limited to some users and groups.
+	Restricted bool `json:"restricted"`
 }
 
 func (a *api) handleGetItem(w http.ResponseWriter, r *http.Request) {
@@ -407,12 +481,13 @@ func (a *api) writeItem(w http.ResponseWriter, r *http.Request, p auth.Principal
 			next = append(next, nextStatus{ID: s.ID, Name: s.Name, Category: s.Category, Label: label})
 		}
 	}
-	children, err := items.Children(ctx, a.pool, it.ID)
+	childFilter, childArgs := authz.ItemFilter(p, "i", "s", 1)
+	children, err := items.Children(ctx, a.pool, it.ID, childFilter, childArgs)
 	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	filter, args := authz.SpaceFilter(p, "s", 1)
+	filter, args := authz.ItemFilter(p, "o", "s", 1)
 	links, err := items.Links(ctx, a.pool, it.ID, filter, args)
 	if err != nil {
 		a.fail(w, r, err)
@@ -454,8 +529,35 @@ func (a *api) writeItem(w http.ResponseWriter, r *http.Request, p auth.Principal
 		a.fail(w, r, err)
 		return
 	}
+	hidden, err := authz.HiddenFields(ctx, a.pool, p)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	var restricted bool
+	if err := a.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM item_restrictions WHERE item_id = $1 OR type_id = $2)`, it.ID, it.TypeID).Scan(&restricted); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	one := []items.Item{it}
+	stripHidden(hidden, one)
+	it = one[0]
+	stripHidden(hidden, children)
+	if keys := hidden[typ.ID]; len(keys) > 0 {
+		defs := []items.FieldDef{}
+		for _, f := range typ.Fields {
+			if !keys[f.Key] {
+				defs = append(defs, f)
+			}
+		}
+		typ.Fields = defs
+		if fieldUsers, err = items.FieldUsers(ctx, a.pool, typ, it); err != nil {
+			a.fail(w, r, err)
+			return
+		}
+	}
 	httpx.WriteJSON(w, http.StatusOK, itemView{
-		Watching: watching, Watchers: watchers, Risk: risk, Controls: nonNil(linkedControls),
+		Watching: watching, Watchers: watchers, Risk: risk, Controls: nonNil(linkedControls), Restricted: restricted,
 		Item: it, Type: typ, Statuses: wf.Statuses, Transitions: next,
 		Children: nonNil(children), Links: nonNil(links),
 		CanEdit: role.Allows(authz.EditContent), MyRole: role, FieldUsers: fieldUsers, ExternalLinks: nonNil(external),
@@ -470,6 +572,18 @@ func (a *api) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 	var patch items.Patch
 	if !httpx.DecodeJSON(w, r, &patch) {
 		return
+	}
+	if raw, ok := patch["fields"]; ok {
+		var fields map[string]json.RawMessage
+		_ = json.Unmarshal(raw, &fields)
+		hidden, err := authz.HiddenFields(r.Context(), a.pool, p)
+		if err == nil {
+			err = checkFieldAccess(hidden, it.TypeID, fields)
+		}
+		if err != nil {
+			a.fail(w, r, err)
+			return
+		}
 	}
 	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
 		_, err := items.Update(r.Context(), tx, it.ID, patch)
@@ -523,7 +637,7 @@ func (a *api) handleTransitionItem(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) handleItemHistory(w http.ResponseWriter, r *http.Request) {
-	_, it, _, ok := a.loadItem(w, r, authz.ViewSpace)
+	p, it, _, ok := a.loadItem(w, r, authz.ViewSpace)
 	if !ok {
 		return
 	}
@@ -531,6 +645,26 @@ func (a *api) handleItemHistory(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.fail(w, r, err)
 		return
+	}
+	hidden, err := authz.HiddenFields(r.Context(), a.pool, p)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	if keys := hidden[it.TypeID]; len(keys) > 0 {
+		kept := list[:0]
+		for _, h := range list {
+			changes := h.Changes[:0]
+			for _, c := range h.Changes {
+				if k, ok := strings.CutPrefix(c.Field, "fields."); !ok || !keys[k] {
+					changes = append(changes, c)
+				}
+			}
+			if h.Changes = changes; len(changes) > 0 {
+				kept = append(kept, h)
+			}
+		}
+		list = kept
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"history": nonNil(list)})
 }
@@ -643,6 +777,14 @@ func (a *api) handleAddLink(w http.ResponseWriter, r *http.Request) {
 		var trole authz.Role
 		if trole, err = authz.SpaceRole(r.Context(), a.pool, p, target.SpaceID); err == nil && !trole.Allows(authz.ViewSpace) {
 			err = identity.ErrNotFound
+		}
+		if err == nil {
+			if ok, verr := authz.CanViewItem(r.Context(), a.pool, p, target.ID); verr != nil || !ok {
+				err = verr
+				if err == nil {
+					err = identity.ErrNotFound
+				}
+			}
 		}
 	}
 	if errors.Is(err, identity.ErrNotFound) {
