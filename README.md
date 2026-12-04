@@ -1,9 +1,63 @@
 # ProWiki
 
-Process wiki and work tracker for product development, with a strong focus on
-risk, compliance (GRC) and management systems.
+**One place for the work and the rules around it.** ProWiki brings together your product wiki, your
+issue tracker and your risk and compliance work, which are usually spread across Confluence, Jira and
+a pile of spreadsheets. It ships as a single Go binary with a Postgres database. You run it yourself,
+your data stays yours, and sign-in works with Entra ID, Keycloak or built-in accounts.
 
+![ProWiki home: my open work, upcoming compliance activities and spaces](docs/images/guide/home.png)
+
+## Why teams choose ProWiki
+
+- **Docs and delivery in one tool.** Write specs, policies and runbooks next to the stories that
+  implement them. Embed live item lists and boards in pages, so a page never goes stale.
+- **Plan from idea to release.** Score ideas with RICE, ICE or your own model, screen them for
+  privacy and security impact, then promote the best to epics. Work them through kanban boards,
+  backlogs and a timeline with dependencies.
+- **Risk and compliance built in, not bolted on.** Keep a risk register with heat maps and appetite,
+  map your controls to ISO 27001, ISO 27701, GDPR or NIS2, and get a Statement of Applicability
+  that updates itself.
+- **Management systems in minutes.** Start an ISMS or a PIMS from a template that already contains
+  policies, registers, workflows and an annual wheel of recurring activities.
+- **Never miss a review.** The annual wheel collects recurring activities, control tests, page reviews
+  and risk reviews, and creates the tasks for you ahead of time.
+- **Developers stay in GitLab.** Webhooks and automation rules move stories when branches, merge
+  requests and pipelines change. Generic webhooks connect anything else.
+- **AI that works for you, on your terms.** Connect your own AWS Bedrock model to an in-app
+  assistant, or let GitHub Copilot and Claude query ProWiki over MCP. Every change is proposed,
+  logged and attributed.
+- **Fine-grained access.** Roles per space, plus restrictions on single pages, items, item types and
+  even individual fields.
+
+| | |
+|---|---|
+| ![Wiki page with a Mermaid diagram, callout and live item list](docs/images/guide/page.png) | ![Kanban board](docs/images/guide/board.png) |
+| ![Risk register with inherent and residual heat maps](docs/images/guide/risks.png) | ![Annual wheel of recurring compliance work](docs/images/guide/wheel.png) |
+
+## Features
+
+| Area | What you get |
+|---|---|
+| Wiki | Page tree, rich text editor with tables, checklists, callouts, images and Mermaid diagrams, page templates, versions with diff and restore, inline comments, @mentions, watchers, page properties (owner, status, classification, review date), approval workflow, page restrictions |
+| Work tracking | Item types with custom fields, configurable workflows, list with a query language, kanban board with swimlanes and WIP limits, saved views, bulk edit, links and hierarchy, attachments, history |
+| Discovery | Idea type with RICE, ICE, value/effort or weighted scoring, ranked list, matrix and funnel, screening questions that create DPIA tasks, promote to epic |
+| Planning | Timeline across spaces with drag to reschedule, milestones and dependency lines |
+| Risk | One risk matrix for the organisation, inherent and residual scoring, treatment, acceptance with approval above appetite, register and heat maps |
+| Compliance | Framework library (ISO 27001, ISO 27701, GDPR, NIS2) or your own import, controls with owners, tests and evidence, Statement of Applicability, coverage |
+| Management systems | ISMS and PIMS templates, annual wheel, recurring work with lead time, control tests scheduled automatically |
+| Integrations | GitLab webhooks, generic inbound and outbound webhooks, automation rules, Excel and CSV exports, full space export |
+| AI | In-app assistant on AWS Bedrock with proposals you confirm, MCP server for Copilot and other clients, per-space opt-out, run log |
+| Platform | Single binary with the frontend embedded, Postgres (Supabase works), OIDC with Entra ID and Keycloak, local accounts, API tokens, OpenAPI spec, audit log |
+
+## User guide
+
+Step-by-step guides with screenshots are in [docs/guide](docs/guide/README.md).
+
+## Documentation
+
+- [User guide](docs/guide/README.md)
 - [Deployment guide](docs/deployment.md)
+- [Connecting AI assistants (MCP)](docs/mcp.md)
 - [Specification](docs/spec.md)
 - [Architecture decisions](docs/adr/README.md)
 - [Backlog](docs/backlog.md)

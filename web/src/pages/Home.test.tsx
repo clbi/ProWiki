@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router'
 import { render, screen } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { Home } from './Home'
@@ -7,25 +8,51 @@ afterEach(() => vi.restoreAllMocks())
 
 function renderHome() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const router = createRouter({ routeTree: createRootRoute({ component: Home }), history: createMemoryHistory({ initialEntries: ['/'] }) })
   return render(
     <QueryClientProvider client={client}>
-      <Home />
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   )
 }
 
+/** Answers API calls by path prefix; unknown paths fail. */
+function mockApi(routes: Record<string, unknown>, status = 200) {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = String(input)
+    const hit = Object.keys(routes).find((p) => url.includes('/api/v1' + p))
+    if (!hit) return new Response(JSON.stringify({ error: { code: 'x', message: 'no' } }), { status: 404 })
+    return new Response(JSON.stringify(routes[hit]), { status })
+  })
+}
+
 test('shows server version from the API', async () => {
-  vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-    new Response(JSON.stringify({ name: 'ProWiki', version: '1.2.3' }), { status: 200 }),
-  )
+  mockApi({ '/meta': { name: 'ProWiki', version: '1.2.3' } })
   renderHome()
   expect(await screen.findByText('ProWiki 1.2.3')).toBeInTheDocument()
 })
 
 test('shows when the server is unreachable', async () => {
-  vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-    new Response(JSON.stringify({ error: { code: 'x', message: 'down' } }), { status: 503 }),
-  )
+  mockApi({ '/meta': { error: { code: 'x', message: 'down' } } }, 503)
   renderHome()
   expect(await screen.findByText('Server unreachable')).toBeInTheDocument()
+})
+
+test('lists my open work, upcoming activities and spaces', async () => {
+  const next = `${new Date().getFullYear() + 1}-02-01`
+  mockApi({
+    '/meta': { name: 'ProWiki', version: '1' },
+    '/me': { user: { displayName: 'Ada' }, groupIds: [] },
+    '/items': {
+      items: [{ id: '1', key: 'PAY-6', spaceKey: 'PAY', title: 'Swish QR code', typeColor: 'green', typeName: 'Story', priority: 'high', statusName: 'In progress', statusCategory: 'in_progress', dueDate: null }],
+    },
+    [`/wheel?year=${new Date().getFullYear()}`]: { events: [] },
+    '/wheel': { events: [{ date: next, title: 'Internal audit', category: 'Audit', kind: 'recurrence', spaceKey: 'ISMS', done: false, planned: true }] },
+    '/spaces': { spaces: [{ id: 's', key: 'PAY', name: 'Payments', type: 'product', description: 'Checkout' }], canCreate: true },
+  })
+  renderHome()
+  expect(await screen.findByText('Welcome back, Ada')).toBeInTheDocument()
+  expect(await screen.findByRole('link', { name: /Swish QR code/ })).toHaveAttribute('href', '/spaces/PAY/items/PAY-6')
+  expect(await screen.findByText('Internal audit')).toBeInTheDocument()
+  expect(await screen.findByRole('link', { name: /Payments/ })).toHaveAttribute('href', '/spaces/PAY')
 })
