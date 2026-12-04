@@ -2247,6 +2247,60 @@ paths:
       responses:
         "200": { description: Pending approvals }
 
+  /mcp:
+    get:
+      operationId: mcpInfo
+      summary: How to connect an MCP client, and the tools it gets
+      description: |
+        The MCP server itself is served at `/mcp` (outside the API base path)
+        over Streamable HTTP. It needs a personal API token as bearer token.
+        Read-only tokens, and every token when an admin has turned write tools
+        off, only get the tools that do not change data.
+      responses:
+        "200":
+          description: MCP connection details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enabled: { type: boolean }
+                  write: { type: boolean, description: Whether tools that change data are on }
+                  url: { type: string }
+                  tools:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string }
+                        title: { type: string }
+                        description: { type: string }
+                        write: { type: boolean }
+
+  /admin/ai-settings:
+    get:
+      operationId: getAISettings
+      summary: AI and MCP settings (admins)
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AISettings" }
+    put:
+      operationId: setAISettings
+      summary: Change AI and MCP settings (admins)
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AISettings" }
+      responses:
+        "200":
+          description: Saved settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AISettings" }
+
   /space-templates:
     get:
       operationId: listSpaceTemplates
@@ -2432,6 +2486,11 @@ components:
           schema: { $ref: "#/components/schemas/ItemView" }
 
   schemas:
+    AISettings:
+      type: object
+      properties:
+        mcpEnabled: { type: boolean, description: Turns the MCP server at /mcp on }
+        mcpWrite: { type: boolean, description: Lets MCP clients use tools that change data }
     RecurrenceInput:
       type: object
       required: [title, type, rrule, startDate]

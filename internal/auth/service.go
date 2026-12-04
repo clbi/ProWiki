@@ -92,7 +92,9 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 			}
 			p = Principal{User: u, TokenID: t.ID, ReadOnly: t.ReadOnly}
 			actor = audit.Actor{ID: &p.User.ID, Type: audit.ActorAPI, Source: audit.SourceAPI}
-			if p.ReadOnly && !safeMethod(r.Method) {
+			// MCP sends every request as a POST; the MCP server offers
+			// read-only tokens only the tools that do not change data.
+			if p.ReadOnly && !safeMethod(r.Method) && r.URL.Path != "/mcp" {
 				httpx.WriteError(w, http.StatusForbidden, "read_only_token", "this token is read-only")
 				return
 			}

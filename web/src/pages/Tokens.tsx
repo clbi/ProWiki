@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useState } from 'react'
+import { McpSettings } from '../components/McpSettings'
 import { api, type ApiToken } from '../lib/api'
 
 export function Tokens() {
@@ -108,6 +109,8 @@ export function Tokens() {
           )}
         </tbody>
       </table>
+
+      <McpSettings />
     </div>
   )
 }
