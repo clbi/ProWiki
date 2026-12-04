@@ -2,17 +2,18 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useState } from 'react'
 import { Button, ErrorText, Input } from '../components/ui'
 import { api } from '../lib/api'
+import type { AISettings } from '../lib/api.gen'
 
-export type AiSettingsData = {
-  mcpEnabled: boolean
-  mcpWrite: boolean
-  assistantEnabled: boolean
-  provider: string
-  bedrockRegion: string
-  bedrockModel: string
-  autoApply: string[]
-}
-type SettingsView = AiSettingsData & { writeTools: { name: string; title: string }[] }
+export type AiSettingsData = Omit<AISettings, 'keys'>
+type Provider = AISettings['provider']
+type SettingsView = AISettings & { writeTools: { name: string; title: string }[] }
+
+const providers: { value: Provider; label: string }[] = [
+  { value: 'bedrock', label: 'AWS Bedrock' },
+  { value: 'anthropic', label: 'Claude API (Anthropic)' },
+  { value: 'openai', label: 'OpenAI or OpenAI-compatible' },
+  { value: 'azure-openai', label: 'Azure OpenAI' },
+]
 
 type Run = {
   id: string
@@ -54,7 +55,7 @@ export function AiSettings() {
 
 function SettingsForm({ initial }: { initial: SettingsView }) {
   const qc = useQueryClient()
-  const { writeTools, ...rest } = initial
+  const { writeTools, keys, ...rest } = initial
   const [s, setS] = useState<AiSettingsData>(rest)
   const save = useMutation({
     mutationFn: () => api<SettingsView>('/admin/ai-settings', { method: 'PUT', body: JSON.stringify(s) }),
@@ -73,30 +74,26 @@ function SettingsForm({ initial }: { initial: SettingsView }) {
   return (
     <form onSubmit={submit} className="mt-6 space-y-6">
       <section className="rounded-lg border border-slate-200 bg-white p-4 text-sm">
-        <h2 className="text-base font-semibold">Assistant (AWS Bedrock)</h2>
+        <h2 className="text-base font-semibold">Assistant</h2>
         <label className="mt-3 flex items-center gap-2">
           <input type="checkbox" checked={s.assistantEnabled} onChange={(e) => setS({ ...s, assistantEnabled: e.target.checked })} />
           Assistant on
         </label>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          <label>
-            <span className="font-medium">Region</span>
-            <Input value={s.bedrockRegion} onChange={(e) => setS({ ...s, bedrockRegion: e.target.value })} placeholder="eu-north-1" className="mt-1 w-full" />
-          </label>
-          <label>
-            <span className="font-medium">Model or inference profile id</span>
-            <Input
-              value={s.bedrockModel}
-              onChange={(e) => setS({ ...s, bedrockModel: e.target.value })}
-              placeholder="eu.anthropic.claude-sonnet-…"
-              className="mt-1 w-full"
-            />
-          </label>
-        </div>
-        <p className="mt-2 text-xs text-slate-500">
-          AWS credentials come from the server environment: the instance or task role, web identity, or AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY. The
-          model must support tool use in the Converse API.
-        </p>
+        <label className="mt-3 block">
+          <span className="font-medium">Model provider</span>
+          <select
+            value={s.provider}
+            onChange={(e) => setS({ ...s, provider: e.target.value as Provider })}
+            className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 sm:w-80"
+          >
+            {providers.map((p) => (
+              <option key={p.value} value={p.value}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <ProviderFields s={s} setS={setS} keys={keys} />
         <fieldset className="mt-4">
           <legend className="font-medium">Changes the assistant may make without asking</legend>
           <p className="text-xs text-slate-500">Unchecked changes are shown to the user as proposals to approve first.</p>
@@ -132,6 +129,88 @@ function SettingsForm({ initial }: { initial: SettingsView }) {
         <ErrorText error={save.error} />
       </div>
     </form>
+  )
+}
+
+type FieldsProps = { s: AiSettingsData; setS: (s: AiSettingsData) => void; keys: AISettings['keys'] }
+
+function ProviderFields({ s, setS, keys }: FieldsProps) {
+  if (s.provider === 'bedrock') {
+    return (
+      <>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <label>
+            <span className="font-medium">Region</span>
+            <Input value={s.bedrockRegion} onChange={(e) => setS({ ...s, bedrockRegion: e.target.value })} placeholder="eu-north-1" className="mt-1 w-full" />
+          </label>
+          <label>
+            <span className="font-medium">Model or inference profile id</span>
+            <Input
+              value={s.bedrockModel}
+              onChange={(e) => setS({ ...s, bedrockModel: e.target.value })}
+              placeholder="eu.anthropic.claude-sonnet-…"
+              className="mt-1 w-full"
+            />
+          </label>
+        </div>
+        <p className="mt-2 text-xs text-slate-500">
+          AWS credentials come from the server environment: the instance or task role, web identity, or AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY. The
+          model must support tool use in the Converse API.
+        </p>
+      </>
+    )
+  }
+  const info = {
+    anthropic: {
+      model: 'Model',
+      modelHint: 'claude-opus-5-5',
+      url: 'Gateway URL (optional)',
+      urlHint: 'https://api.anthropic.com',
+      env: 'PROWIKI_ANTHROPIC_API_KEY',
+      hasKey: keys?.anthropic,
+    },
+    openai: {
+      model: 'Model',
+      modelHint: 'gpt-5',
+      url: 'Server URL (optional, for OpenAI-compatible servers)',
+      urlHint: 'https://api.openai.com/v1',
+      env: 'PROWIKI_OPENAI_API_KEY',
+      hasKey: keys?.openai,
+    },
+    'azure-openai': {
+      model: 'Deployment name',
+      modelHint: 'gpt-5-prod',
+      url: 'Resource endpoint',
+      urlHint: 'https://my-resource.openai.azure.com',
+      env: 'PROWIKI_AZURE_OPENAI_API_KEY',
+      hasKey: keys?.azureOpenai,
+    },
+  }[s.provider]
+  const keyOptional = s.provider === 'openai' && s.baseUrl !== ''
+  return (
+    <>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <label>
+          <span className="font-medium">{info.model}</span>
+          <Input value={s.model} onChange={(e) => setS({ ...s, model: e.target.value })} placeholder={info.modelHint} className="mt-1 w-full" />
+        </label>
+        <label>
+          <span className="font-medium">{info.url}</span>
+          <Input value={s.baseUrl} onChange={(e) => setS({ ...s, baseUrl: e.target.value })} placeholder={info.urlHint} className="mt-1 w-full" />
+        </label>
+      </div>
+      <p className="mt-2 text-xs text-slate-500">
+        The API key comes from the server environment variable <code>{info.env}</code> and is never stored in ProWiki.{' '}
+        {info.hasKey ? (
+          <span className="text-green-700">A key is set.</span>
+        ) : keyOptional ? (
+          <span>No key is set, which is fine for servers that do not need one.</span>
+        ) : (
+          <span className="text-amber-700">No key is set yet.</span>
+        )}{' '}
+        The model must support tool use.
+      </p>
+    </>
   )
 }
 

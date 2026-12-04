@@ -2,6 +2,7 @@ package ai
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -98,6 +99,9 @@ func (b *Bedrock) Converse(ctx context.Context, req Request, onText func(string)
 		input    strings.Builder
 	}
 	var tool *pendingTool
+	var reason *Thinking
+	var reasonText strings.Builder
+	var redacted []byte
 	flushText := func() {
 		if text.Len() > 0 {
 			resp.Message.Content = append(resp.Message.Content, Block{Text: text.String()})
@@ -118,12 +122,35 @@ func (b *Bedrock) Converse(ctx context.Context, req Request, onText func(string)
 				if onText != nil {
 					onText(d.Value)
 				}
+			case *types.ContentBlockDeltaMemberReasoningContent:
+				if reason == nil {
+					flushText()
+					reason = &Thinking{Provider: "bedrock"}
+					reasonText.Reset()
+					redacted = nil
+				}
+				switch r := d.Value.(type) {
+				case *types.ReasoningContentBlockDeltaMemberText:
+					reasonText.WriteString(r.Value)
+				case *types.ReasoningContentBlockDeltaMemberSignature:
+					reason.Signature += r.Value
+				case *types.ReasoningContentBlockDeltaMemberRedactedContent:
+					redacted = append(redacted, r.Value...)
+				}
 			case *types.ContentBlockDeltaMemberToolUse:
 				if tool != nil {
 					tool.input.WriteString(aws.ToString(d.Value.Input))
 				}
 			}
 		case *types.ConverseStreamOutputMemberContentBlockStop:
+			if reason != nil {
+				reason.Text = reasonText.String()
+				if len(redacted) > 0 {
+					reason.Redacted = base64.StdEncoding.EncodeToString(redacted)
+				}
+				resp.Message.Content = append(resp.Message.Content, Block{Thinking: reason})
+				reason = nil
+			}
 			if tool != nil {
 				input := json.RawMessage(tool.input.String())
 				if len(input) == 0 || !json.Valid(input) {
@@ -152,6 +179,21 @@ func toBedrockMessage(m Message) (types.Message, error) {
 	msg := types.Message{Role: types.ConversationRole(m.Role)}
 	for _, b := range m.Content {
 		switch {
+		case b.Thinking != nil:
+			if b.Thinking.Provider != "bedrock" {
+				continue
+			}
+			if b.Thinking.Redacted != "" {
+				raw, err := base64.StdEncoding.DecodeString(b.Thinking.Redacted)
+				if err != nil {
+					return msg, fmt.Errorf("ai: redacted reasoning: %w", err)
+				}
+				msg.Content = append(msg.Content, &types.ContentBlockMemberReasoningContent{Value: &types.ReasoningContentBlockMemberRedactedContent{Value: raw}})
+			} else {
+				msg.Content = append(msg.Content, &types.ContentBlockMemberReasoningContent{Value: &types.ReasoningContentBlockMemberReasoningText{
+					Value: types.ReasoningTextBlock{Text: aws.String(b.Thinking.Text), Signature: aws.String(b.Thinking.Signature)},
+				}})
+			}
 		case b.ToolUse != nil:
 			var input any = map[string]any{}
 			if len(b.ToolUse.Input) > 0 {

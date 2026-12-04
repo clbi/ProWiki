@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/clbi/prowiki/internal/httpx"
@@ -56,6 +58,20 @@ type aiSettingsView struct {
 	settings.AI
 	// WriteTools are the tools that can be auto-applied.
 	WriteTools []toolInfo `json:"writeTools"`
+	// Keys tells which providers have an API key in the environment.
+	Keys aiKeyStatus `json:"keys"`
+}
+
+type aiKeyStatus struct {
+	Anthropic   bool `json:"anthropic"`
+	OpenAI      bool `json:"openai"`
+	AzureOpenAI bool `json:"azureOpenai"`
+}
+
+func (a *api) aiSettingsView(s settings.AI) aiSettingsView {
+	return aiSettingsView{AI: s, WriteTools: writeToolInfos(), Keys: aiKeyStatus{
+		Anthropic: a.aiKeys.Anthropic != "", OpenAI: a.aiKeys.OpenAI != "", AzureOpenAI: a.aiKeys.AzureOpenAI != "",
+	}}
 }
 
 func writeToolInfos() []toolInfo {
@@ -77,7 +93,7 @@ func (a *api) handleGetAISettings(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, aiSettingsView{AI: s, WriteTools: writeToolInfos()})
+	httpx.WriteJSON(w, http.StatusOK, a.aiSettingsView(s))
 }
 
 func (a *api) handleSetAISettings(w http.ResponseWriter, r *http.Request) {
@@ -101,7 +117,7 @@ func (a *api) handleSetAISettings(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, aiSettingsView{AI: s, WriteTools: writeToolInfos()})
+	httpx.WriteJSON(w, http.StatusOK, a.aiSettingsView(s))
 }
 
 var regionPattern = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-\d$`)
@@ -109,17 +125,31 @@ var regionPattern = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-\d$`)
 func validateAISettings(s *settings.AI) error {
 	s.Provider = strings.TrimSpace(s.Provider)
 	if s.Provider == "" {
-		s.Provider = "bedrock"
+		s.Provider = settings.ProviderBedrock
 	}
-	if s.Provider != "bedrock" {
-		return errors.New("provider must be bedrock")
+	if !slices.Contains(settings.Providers, s.Provider) {
+		return fmt.Errorf("provider must be one of %s", strings.Join(settings.Providers, ", "))
 	}
 	s.BedrockRegion, s.BedrockModel = strings.TrimSpace(s.BedrockRegion), strings.TrimSpace(s.BedrockModel)
+	s.Model, s.BaseURL = strings.TrimSpace(s.Model), strings.TrimRight(strings.TrimSpace(s.BaseURL), "/")
 	if s.BedrockRegion != "" && !regionPattern.MatchString(s.BedrockRegion) {
 		return fmt.Errorf("%q is not an AWS region", s.BedrockRegion)
 	}
-	if s.AssistantEnabled && (s.BedrockRegion == "" || s.BedrockModel == "") {
-		return errors.New("choose a Bedrock region and model before turning the assistant on")
+	if s.BaseURL != "" {
+		u, err := url.Parse(s.BaseURL)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
+			return fmt.Errorf("%q is not an http or https URL", s.BaseURL)
+		}
+	}
+	if s.AssistantEnabled && !s.ModelConfigured() {
+		switch s.Provider {
+		case settings.ProviderBedrock:
+			return errors.New("choose a Bedrock region and model before turning the assistant on")
+		case settings.ProviderAzureOpenAI:
+			return errors.New("enter the Azure OpenAI endpoint and deployment before turning the assistant on")
+		default:
+			return errors.New("choose a model before turning the assistant on")
+		}
 	}
 	if s.AutoApply == nil {
 		s.AutoApply = []string{}

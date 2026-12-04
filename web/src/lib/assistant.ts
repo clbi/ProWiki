@@ -2,7 +2,8 @@ import { ApiRequestError } from './api'
 
 export type ToolUse = { id: string; name: string; input: unknown }
 export type ToolResult = { toolUseId: string; content: string; isError?: boolean }
-export type Block = { text?: string; toolUse?: ToolUse; toolResult?: ToolResult }
+/** thinking is the model's reasoning; it is kept and sent back unchanged, never shown. */
+export type Block = { text?: string; toolUse?: ToolUse; toolResult?: ToolResult; thinking?: unknown }
 export type ChatMessage = { role: 'user' | 'assistant'; content: Block[] }
 export type Proposal = { toolUseId: string; name: string; title: string; input: Record<string, unknown>; summary: string }
 export type Pending = { results: ToolResult[]; proposals: Proposal[] }

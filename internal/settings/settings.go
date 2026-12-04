@@ -25,13 +25,21 @@ type AI struct {
 
 	// AssistantEnabled turns the in-app assistant on.
 	AssistantEnabled bool `json:"assistantEnabled"`
-	// Provider is the model provider; "bedrock" is the only one so far.
+	// Provider is the model provider: bedrock, anthropic, openai or
+	// azure-openai.
 	Provider string `json:"provider"`
 	// BedrockRegion and BedrockModel select the Bedrock model, such as
 	// eu-north-1 and an inference profile id. AWS credentials come from the
 	// environment or the instance role, never from settings.
 	BedrockRegion string `json:"bedrockRegion"`
 	BedrockModel  string `json:"bedrockModel"`
+	// Model is the model for the other providers: a Claude model id, an
+	// OpenAI model, or the Azure OpenAI deployment name.
+	Model string `json:"model"`
+	// BaseURL is the Azure OpenAI resource endpoint, the address of an
+	// OpenAI-compatible server, or a gateway in front of the Claude API.
+	// API keys come from the environment, never from settings.
+	BaseURL string `json:"baseUrl"`
 	// AutoApply lists write tools the assistant may run without asking the
 	// user first. By default every change is a proposal the user confirms.
 	AutoApply []string `json:"autoApply"`
@@ -42,9 +50,49 @@ type AI struct {
 // off until an admin picks a model.
 var DefaultAI = AI{MCPEnabled: true, MCPWrite: true, Provider: "bedrock", AutoApply: []string{}}
 
+// Model providers.
+const (
+	ProviderBedrock     = "bedrock"
+	ProviderAnthropic   = "anthropic"
+	ProviderOpenAI      = "openai"
+	ProviderAzureOpenAI = "azure-openai"
+)
+
+// Providers lists the supported model providers.
+var Providers = []string{ProviderBedrock, ProviderAnthropic, ProviderOpenAI, ProviderAzureOpenAI}
+
 // AssistantReady reports whether the assistant is on and has a model.
 func (a AI) AssistantReady() bool {
-	return a.AssistantEnabled && a.Provider == "bedrock" && a.BedrockRegion != "" && a.BedrockModel != ""
+	return a.AssistantEnabled && a.ModelConfigured()
+}
+
+// ModelConfigured reports whether the chosen provider has what it needs,
+// apart from the API key in the environment.
+func (a AI) ModelConfigured() bool {
+	switch a.Provider {
+	case ProviderBedrock:
+		return a.BedrockRegion != "" && a.BedrockModel != ""
+	case ProviderAnthropic:
+		return true // the model has a default
+	case ProviderOpenAI:
+		return a.Model != ""
+	case ProviderAzureOpenAI:
+		return a.Model != "" && a.BaseURL != ""
+	}
+	return false
+}
+
+// ActiveModel is the model the assistant uses.
+func (a AI) ActiveModel() string {
+	switch a.Provider {
+	case ProviderBedrock:
+		return a.BedrockModel
+	case ProviderAnthropic:
+		if a.Model == "" {
+			return "claude-opus-5-5"
+		}
+	}
+	return a.Model
 }
 
 // Get reads the value under key into v. v keeps its contents when the key

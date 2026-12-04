@@ -7,12 +7,22 @@ export type AISettings = {
   /** Lets MCP clients use tools that change data */
   mcpWrite: boolean
   assistantEnabled: boolean
-  provider: 'bedrock'
+  provider: 'bedrock' | 'anthropic' | 'openai' | 'azure-openai'
   bedrockRegion: string
   /** Model or inference profile id */
   bedrockModel: string
+  /** Model for the Claude API or OpenAI, or the Azure OpenAI deployment name */
+  model: string
+  /** Azure OpenAI resource endpoint, OpenAI-compatible server, or Claude API gateway */
+  baseUrl: string
   /** Write tools the assistant runs without asking */
   autoApply: string[]
+  /** Which providers have an API key in the server environment (responses only) */
+  keys?: {
+    anthropic: boolean
+    openai: boolean
+    azureOpenai: boolean
+  }
 }
 
 export type AdminUser = User & {

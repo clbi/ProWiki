@@ -2923,10 +2923,21 @@ components:
         mcpEnabled: { type: boolean, description: Turns the MCP server at /mcp on }
         mcpWrite: { type: boolean, description: Lets MCP clients use tools that change data }
         assistantEnabled: { type: boolean }
-        provider: { type: string, enum: [bedrock] }
+        provider: { type: string, enum: [bedrock, anthropic, openai, azure-openai] }
         bedrockRegion: { type: string }
         bedrockModel: { type: string, description: Model or inference profile id }
+        model: { type: string, description: "Model for the Claude API or OpenAI, or the Azure OpenAI deployment name" }
+        baseUrl: { type: string, description: "Azure OpenAI resource endpoint, OpenAI-compatible server, or Claude API gateway" }
         autoApply: { type: array, items: { type: string }, description: Write tools the assistant runs without asking }
+        keys:
+          type: object
+          x-optional: true
+          readOnly: true
+          description: Which providers have an API key in the server environment (responses only)
+          properties:
+            anthropic: { type: boolean }
+            openai: { type: boolean }
+            azureOpenai: { type: boolean }
     RecurrenceInput:
       type: object
       required: [title, type, rrule, startDate]

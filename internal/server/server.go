@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/clbi/prowiki/internal/ai"
 	"github.com/clbi/prowiki/internal/attachments"
 	"github.com/clbi/prowiki/internal/auth"
 	"github.com/clbi/prowiki/internal/httpx"
@@ -46,8 +47,11 @@ type Deps struct {
 	EmailEnabled bool
 	// Attachments stores files on pages and items.
 	Attachments attachments.Service
-	// AIProvider builds the assistant's model provider; nil uses Bedrock.
+	// AIProvider builds the assistant's model provider; nil uses the
+	// provider in the AI settings.
 	AIProvider ProviderFactory
+	// AIKeys are the model providers' API keys from the environment.
+	AIKeys ai.Keys
 	// LocalAccounts enables password accounts managed on the users page.
 	LocalAccounts bool
 	// Mailer sends invite emails when EmailEnabled is set.
@@ -63,6 +67,7 @@ type api struct {
 	attachments            attachments.Service
 	version                string
 	newProvider            ProviderFactory
+	aiKeys                 ai.Keys
 	localAccounts          bool
 	mailer                 auth.Mailer
 	mux                    http.Handler // for tools, which call the API in-process
@@ -99,7 +104,7 @@ func New(d Deps) http.Handler {
 	if d.Pool != nil {
 		a := &api{log: d.Log, pool: d.Pool, membersCanCreateSpaces: d.MembersCanCreateSpaces, baseURL: strings.TrimSuffix(d.BaseURL, "/"),
 			emailEnabled: d.EmailEnabled, attachments: d.Attachments, version: d.Version,
-			newProvider: d.AIProvider, mux: mux, localAccounts: d.LocalAccounts, mailer: d.Mailer}
+			newProvider: d.AIProvider, aiKeys: d.AIKeys, mux: mux, localAccounts: d.LocalAccounts, mailer: d.Mailer}
 		a.identityRoutes(mux)
 		a.viewRoutes(mux)
 		a.itemRestrictionRoutes(mux)
