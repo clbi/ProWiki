@@ -5,6 +5,7 @@ import { ChevronRight, FileText, Lock, Plus } from 'lucide-react'
 import { type DragEvent, useState } from 'react'
 import { api, type PageView } from '../lib/api'
 import { buildTree, isSelfOrDescendant, pageTreeQuery, type TreeItem } from '../lib/pages'
+import { TemplatePicker } from './TemplatePicker'
 
 type Drop = { id: string; where: 'before' | 'after' | 'inside' }
 
@@ -18,10 +19,16 @@ export function PageTree({ spaceKey, canCreate, activeId }: { spaceKey: string; 
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const nodes = tree.data?.pages ?? []
 
+  // The parent a new page goes under while the template picker is open (null: root).
+  const [picking, setPicking] = useState<{ parentId: string | null } | null>(null)
   const create = useMutation({
-    mutationFn: (parentId: string | null) =>
-      api<PageView>(`/spaces/${spaceKey}/pages`, { method: 'POST', body: JSON.stringify({ title: 'Untitled', parentId }) }),
+    mutationFn: (v: { parentId: string | null; templateId: string | null }) =>
+      api<PageView>(`/spaces/${spaceKey}/pages`, {
+        method: 'POST',
+        body: JSON.stringify(v.templateId ? { parentId: v.parentId, templateId: v.templateId } : { title: 'Untitled', parentId: v.parentId }),
+      }),
     onSuccess: (p) => {
+      setPicking(null)
       qc.invalidateQueries({ queryKey: pageTreeQuery(spaceKey).queryKey })
       navigate({ to: '/spaces/$key/pages/$pageId', params: { key: spaceKey, pageId: p.id }, search: { edit: true } })
     },
@@ -118,7 +125,7 @@ export function PageTree({ spaceKey, canCreate, activeId }: { spaceKey: string; 
                     type="button"
                     title="Add child page"
                     aria-label={`Add page under ${item.title}`}
-                    onClick={() => create.mutate(item.id)}
+                    onClick={() => setPicking({ parentId: item.id })}
                     className="rounded p-0.5 text-slate-500 opacity-0 group-hover:opacity-100 hover:bg-slate-200 focus:opacity-100"
                   >
                     <Plus className="size-3.5" aria-hidden />
@@ -140,7 +147,7 @@ export function PageTree({ spaceKey, canCreate, activeId }: { spaceKey: string; 
         {canCreate && (
           <button
             type="button"
-            onClick={() => create.mutate(null)}
+            onClick={() => setPicking({ parentId: null })}
             className="flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-slate-600 hover:bg-slate-100"
           >
             <Plus className="size-3.5" aria-hidden /> New page
@@ -149,6 +156,14 @@ export function PageTree({ spaceKey, canCreate, activeId }: { spaceKey: string; 
       </div>
       {renderItems(buildTree(nodes), 0)}
       {tree.data && nodes.length === 0 && <p className="px-2 py-1 text-slate-500">No pages yet.</p>}
+      {picking && (
+        <TemplatePicker
+          spaceKey={spaceKey}
+          busy={create.isPending}
+          onClose={() => setPicking(null)}
+          onPick={(templateId) => create.mutate({ parentId: picking.parentId, templateId })}
+        />
+      )}
     </nav>
   )
 }

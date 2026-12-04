@@ -94,12 +94,13 @@ func (a *api) handleCreatePage(w http.ResponseWriter, r *http.Request) {
 
 type pageView struct {
 	pages.Page
-	SpaceKey   string        `json:"spaceKey"`
-	Ancestors  []pages.Crumb `json:"ancestors"`
-	CanEdit    bool          `json:"canEdit"`
-	Restricted bool          `json:"restricted"`
-	Watching   bool          `json:"watching"`
-	Watchers   int           `json:"watchers"`
+	SpaceKey   string           `json:"spaceKey"`
+	Ancestors  []pages.Crumb    `json:"ancestors"`
+	CanEdit    bool             `json:"canEdit"`
+	Restricted bool             `json:"restricted"`
+	Watching   bool             `json:"watching"`
+	Watchers   int              `json:"watchers"`
+	Properties pages.Properties `json:"properties"`
 }
 
 func (a *api) handleGetPage(w http.ResponseWriter, r *http.Request) {
@@ -132,6 +133,10 @@ func (a *api) writePage(w http.ResponseWriter, r *http.Request, id string, acc a
 			a.fail(w, r, err)
 			return
 		}
+	}
+	if view.Properties, err = pages.GetProperties(r.Context(), a.pool, pg.ID); err != nil {
+		a.fail(w, r, err)
+		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, view)
 }

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
-import type { PageComment, PageNode } from './api'
-import { buildTree, isSelfOrDescendant, threadsOf } from './pages'
+import type { PageComment, PageNode, PageTemplate } from './api'
+import { buildTree, groupTemplates, isSelfOrDescendant, reviewState, threadsOf } from './pages'
 
 const n = (id: string, parentId: string | null, position: number): PageNode => ({
   id,
@@ -42,5 +42,22 @@ test('threadsOf groups replies under their root in order', () => {
   expect(t.map((x) => [x.root.id, x.replies.map((r) => r.id)])).toEqual([
     ['a', ['a1', 'a2']],
     ['b', ['b1']],
+  ])
+})
+
+test('reviewState describes the review date relative to today', () => {
+  expect(reviewState(null, '2026-12-04')).toEqual({ label: 'No review date', tone: 'none' })
+  expect(reviewState('2026-12-01', '2026-12-04')).toEqual({ label: 'Review overdue by 3 days', tone: 'overdue' })
+  expect(reviewState('2026-12-04', '2026-12-04').tone).toBe('overdue')
+  expect(reviewState('2026-12-05', '2026-12-04')).toEqual({ label: 'Review in 1 day', tone: 'soon' })
+  expect(reviewState('2027-06-01', '2026-12-04')).toEqual({ label: 'Review 2027-06-01', tone: 'ok' })
+})
+
+test('groupTemplates orders space, organization and built-in templates and drops empty groups', () => {
+  const t = (id: string, scope: PageTemplate['scope']) => ({ id, scope }) as PageTemplate
+  const g = groupTemplates([t('b1', 'builtin'), t('s1', 'space'), t('b2', 'builtin')])
+  expect(g.map((x) => [x.label, x.templates.map((y) => y.id)])).toEqual([
+    ['This space', ['s1']],
+    ['Built-in', ['b1', 'b2']],
   ])
 })

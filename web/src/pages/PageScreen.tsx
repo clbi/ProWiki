@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { diffWords } from 'diff'
-import { History, Lock, Pencil, Trash2, X } from 'lucide-react'
+import { History, Lock, Pencil, SlidersHorizontal, Trash2, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Attachments } from '../components/Attachments'
 import { DocEditor, DocView } from '../components/Editor'
 import { PageComments, PageWatchButton } from '../components/PageComments'
+import { PropertiesBar, PropertiesPanel } from '../components/PageProperties'
 import { RestrictionsPanel } from '../components/RestrictionsPanel'
 import { Button, ErrorText } from '../components/ui'
 import { useUploader } from '../lib/attachments'
@@ -15,7 +16,7 @@ import { pageCommentsQuery, pageQuery, pageTreeQuery } from '../lib/pages'
 export function PageScreen({ spaceKey, pageId, edit }: { spaceKey: string; pageId: string; edit: boolean }) {
   const page = useQuery(pageQuery(pageId))
   const navigate = useNavigate()
-  const [panel, setPanel] = useState<'history' | 'restrictions' | null>(null)
+  const [panel, setPanel] = useState<'history' | 'restrictions' | 'properties' | null>(null)
   const [quote, setQuote] = useState<string | null>(null)
   const [focus, setFocus] = useState<{ id: string; n: number } | null>(null)
   const comments = useQuery({ ...pageCommentsQuery(pageId), enabled: page.isSuccess && !edit })
@@ -62,6 +63,9 @@ export function PageScreen({ spaceKey, pageId, edit }: { spaceKey: string; pageI
               </Button>
               {p.canEdit && (
                 <>
+                  <Button variant="secondary" onClick={() => setPanel(panel === 'properties' ? null : 'properties')}>
+                    <SlidersHorizontal className="size-4" aria-hidden /> Properties
+                  </Button>
                   <Button variant="secondary" onClick={() => setPanel(panel === 'restrictions' ? null : 'restrictions')}>
                     <Lock className="size-4" aria-hidden /> Restrictions
                   </Button>
@@ -75,6 +79,7 @@ export function PageScreen({ spaceKey, pageId, edit }: { spaceKey: string; pageI
             <p className="mt-1 text-xs text-slate-500">
               Version {p.version} · updated {new Date(p.updatedAt).toLocaleString()}
             </p>
+            <PropertiesBar page={p} />
             <div className="mt-6">
               <DocView doc={p.body} anchors={anchors} onQuote={setQuote} onAnchorClick={(id) => setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 }))} />
             </div>
@@ -86,6 +91,7 @@ export function PageScreen({ spaceKey, pageId, edit }: { spaceKey: string; pageI
       </article>
       {panel === 'history' && <HistoryPanel page={p} onClose={() => setPanel(null)} />}
       {panel === 'restrictions' && <RestrictionsPanel pageId={p.id} onClose={() => setPanel(null)} />}
+      {panel === 'properties' && p.canEdit && <PropertiesPanel key={p.id} page={p} onClose={() => setPanel(null)} />}
     </div>
   )
 }
