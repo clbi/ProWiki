@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "gen:types": "cd .. && go test ./internal/apitypes -run TestGeneratedFileUpToDate -update",
     "dev": "vite",
     "build": "tsc -b && vite build && node -e \"require('fs').writeFileSync('../internal/web/dist/.gitkeep','')\"",
     "lint": "oxlint",

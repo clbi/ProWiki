@@ -84,6 +84,11 @@ Register the redirect URI `<PROWIKI_BASE_URL>/auth/callback/<id>` at the IdP.
 The REST API is described in [internal/server/openapi.yaml](internal/server/openapi.yaml), also served at
 `/api/v1/openapi.yaml`. A test checks that every documented operation is served.
 
+The frontend's API types in `web/src/lib/api.gen.ts` are generated from the spec's component schemas by
+`internal/apitypes`. After changing a schema, run `npm run gen:types` in `web/`; a Go test fails when the file is out
+of date. Response schemas list every property the server writes; mark ones Go omits when empty (`omitempty`) with
+`x-optional: true`. Request schemas (`...Input`, `New...`) use `required` as usual.
+
 Health endpoints: `/healthz` (process is up) and `/readyz` (database reachable).
 
 ## GitLab integration
