@@ -71,8 +71,6 @@ first. Milestones match section 13 of the [spec](spec.md).
 ## Later
 
 
-- Mermaid diagrams and image embeds in the page editor (rest of P-02; images depend on P-06 attachments).
-
 - OAuth 2.1 for MCP clients, SCIM provisioning, Graph-based group sync.
 - Jira and Confluence importers.
 - Outbound GitLab sync (create issues from stories, two-way status).
