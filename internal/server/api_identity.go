@@ -13,6 +13,7 @@ import (
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/identity"
+	"github.com/clbi/prowiki/internal/pages"
 )
 
 func (a *api) identityRoutes(mux *http.ServeMux) {
@@ -221,6 +222,8 @@ func (a *api) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, identity.ErrNotFound), errors.Is(err, authz.ErrForbidden):
 		// Forbidden reads as not found so hidden spaces and pages are not revealed.
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "not found")
+	case errors.Is(err, pages.ErrVersionConflict):
+		httpx.WriteError(w, http.StatusConflict, "version_conflict", "the page was changed by someone else; reload to see the latest version")
 	case errors.Is(err, identity.ErrConflict):
 		httpx.WriteError(w, http.StatusConflict, "conflict", "already exists")
 	case errors.Is(err, identity.ErrInvalid):

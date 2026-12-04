@@ -1,0 +1,65 @@
+package pages
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/clbi/prowiki/internal/identity"
+)
+
+// MaxBodyBytes limits the size of a page document.
+const MaxBodyBytes = 1 << 20
+
+// EmptyBody is an empty rich text document.
+var EmptyBody = json.RawMessage(`{"type":"doc","content":[]}`)
+
+// node is the subset of a ProseMirror/TipTap node that ProWiki inspects.
+type node struct {
+	Type    string `json:"type"`
+	Text    string `json:"text"`
+	Content []node `json:"content"`
+}
+
+// blockTypes end a line in the plain-text rendering.
+var blockTypes = map[string]bool{
+	"paragraph": true, "heading": true, "codeBlock": true, "blockquote": true,
+	"listItem": true, "taskItem": true, "tableRow": true, "horizontalRule": true,
+}
+
+// ParseBody validates a rich text document and returns it with its plain text.
+func ParseBody(raw json.RawMessage) (json.RawMessage, string, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return EmptyBody, "", nil
+	}
+	if len(raw) > MaxBodyBytes {
+		return nil, "", fmt.Errorf("%w: page body is larger than 1 MiB", identity.ErrInvalid)
+	}
+	var doc node
+	if err := json.Unmarshal(raw, &doc); err != nil || doc.Type != "doc" {
+		return nil, "", fmt.Errorf("%w: body must be a rich text document with type \"doc\"", identity.ErrInvalid)
+	}
+	var b strings.Builder
+	writeText(&b, doc)
+	return raw, strings.TrimSpace(b.String()), nil
+}
+
+func writeText(b *strings.Builder, n node) {
+	if n.Type == "text" {
+		b.WriteString(n.Text)
+		return
+	}
+	if n.Type == "hardBreak" {
+		b.WriteByte('\n')
+		return
+	}
+	for i, c := range n.Content {
+		if n.Type == "tableRow" && i > 0 {
+			b.WriteString("\t")
+		}
+		writeText(b, c)
+	}
+	if blockTypes[n.Type] && b.Len() > 0 && !strings.HasSuffix(b.String(), "\n") {
+		b.WriteByte('\n')
+	}
+}

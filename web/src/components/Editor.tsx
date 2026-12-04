@@ -1,0 +1,151 @@
+import { TaskItem, TaskList } from '@tiptap/extension-list'
+import { TableKit } from '@tiptap/extension-table'
+import { Placeholder } from '@tiptap/extensions'
+import { type Editor, EditorContent, useEditor, useEditorState } from '@tiptap/react'
+import StarterKit from '@tiptap/starter-kit'
+import clsx from 'clsx'
+import {
+  Bold,
+  Code,
+  Heading1,
+  Heading2,
+  Heading3,
+  Italic,
+  Link as LinkIcon,
+  List,
+  ListChecks,
+  ListOrdered,
+  type LucideIcon,
+  Quote,
+  Redo,
+  SquareCode,
+  Strikethrough,
+  Table,
+  Undo,
+} from 'lucide-react'
+import type { Doc } from '../lib/api'
+
+const extensions = [
+  StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
+  TaskList,
+  TaskItem.configure({ nested: true }),
+  TableKit.configure({ table: { resizable: false } }),
+  Placeholder.configure({ placeholder: 'Write something…' }),
+]
+
+const prose = 'prose prose-slate max-w-none prose-headings:tracking-tight prose-a:text-brand-600'
+
+/** Read-only rendering of a page document. */
+export function DocView({ doc }: { doc: Doc }) {
+  const editor = useEditor({ extensions, content: doc, editable: false, immediatelyRender: true }, [doc])
+  return <EditorContent editor={editor} className={prose} data-testid="page-body" />
+}
+
+/** Rich text editor. onChange receives the document on every change. */
+export function DocEditor({ doc, onChange }: { doc: Doc; onChange: (d: Doc) => void }) {
+  const editor = useEditor({
+    extensions,
+    content: doc,
+    autofocus: 'end',
+    immediatelyRender: true,
+    onUpdate: ({ editor }) => onChange(editor.getJSON() as Doc),
+  })
+  return (
+    <div className="rounded-lg border border-slate-200 bg-white">
+      <Toolbar editor={editor} />
+      <EditorContent editor={editor} className={clsx(prose, 'px-5 py-4')} data-testid="page-editor" />
+    </div>
+  )
+}
+
+function Toolbar({ editor }: { editor: Editor }) {
+  // Re-render the toolbar when the selection or marks change.
+  const state = useEditorState({
+    editor,
+    selector: ({ editor: e }) => ({
+      bold: e.isActive('bold'),
+      italic: e.isActive('italic'),
+      strike: e.isActive('strike'),
+      code: e.isActive('code'),
+      h1: e.isActive('heading', { level: 1 }),
+      h2: e.isActive('heading', { level: 2 }),
+      h3: e.isActive('heading', { level: 3 }),
+      bullet: e.isActive('bulletList'),
+      ordered: e.isActive('orderedList'),
+      task: e.isActive('taskList'),
+      quote: e.isActive('blockquote'),
+      codeBlock: e.isActive('codeBlock'),
+      link: e.isActive('link'),
+      canUndo: e.can().undo(),
+      canRedo: e.can().redo(),
+    }),
+  })
+  const c = () => editor.chain().focus()
+
+  function setLink() {
+    const prev = editor.getAttributes('link').href as string | undefined
+    const url = window.prompt('Link URL', prev ?? 'https://')
+    if (url === null) return
+    if (url === '') c().extendMarkRange('link').unsetLink().run()
+    else c().extendMarkRange('link').setLink({ href: url }).run()
+  }
+
+  const groups: { label: string; icon: LucideIcon; active?: boolean; disabled?: boolean; run: () => void }[][] = [
+    [
+      { label: 'Heading 1', icon: Heading1, active: state.h1, run: () => c().toggleHeading({ level: 1 }).run() },
+      { label: 'Heading 2', icon: Heading2, active: state.h2, run: () => c().toggleHeading({ level: 2 }).run() },
+      { label: 'Heading 3', icon: Heading3, active: state.h3, run: () => c().toggleHeading({ level: 3 }).run() },
+    ],
+    [
+      { label: 'Bold', icon: Bold, active: state.bold, run: () => c().toggleBold().run() },
+      { label: 'Italic', icon: Italic, active: state.italic, run: () => c().toggleItalic().run() },
+      { label: 'Strikethrough', icon: Strikethrough, active: state.strike, run: () => c().toggleStrike().run() },
+      { label: 'Inline code', icon: Code, active: state.code, run: () => c().toggleCode().run() },
+      { label: 'Link', icon: LinkIcon, active: state.link, run: setLink },
+    ],
+    [
+      { label: 'Bullet list', icon: List, active: state.bullet, run: () => c().toggleBulletList().run() },
+      { label: 'Numbered list', icon: ListOrdered, active: state.ordered, run: () => c().toggleOrderedList().run() },
+      { label: 'Checklist', icon: ListChecks, active: state.task, run: () => c().toggleTaskList().run() },
+      { label: 'Quote', icon: Quote, active: state.quote, run: () => c().toggleBlockquote().run() },
+      { label: 'Code block', icon: SquareCode, active: state.codeBlock, run: () => c().toggleCodeBlock().run() },
+      {
+        label: 'Table',
+        icon: Table,
+        run: () => c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
+      },
+    ],
+    [
+      { label: 'Undo', icon: Undo, disabled: !state.canUndo, run: () => c().undo().run() },
+      { label: 'Redo', icon: Redo, disabled: !state.canRedo, run: () => c().redo().run() },
+    ],
+  ]
+
+  return (
+    <div className="sticky top-0 z-10 flex flex-wrap items-center gap-1 border-b border-slate-200 bg-white/95 px-2 py-1.5 backdrop-blur">
+      {groups.map((g, i) => (
+        <div key={i} className="flex items-center gap-0.5 border-r border-slate-200 pr-1 last:border-0">
+          {g.map(({ label, icon: Icon, active, disabled, run }) => (
+            <button
+              key={label}
+              type="button"
+              title={label}
+              aria-label={label}
+              aria-pressed={active}
+              disabled={disabled}
+              // Keep focus (and the selection) in the editor while clicking.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={run}
+              className={clsx(
+                'rounded p-1.5 text-slate-600 hover:bg-slate-100 disabled:opacity-40',
+                active && 'bg-brand-50 text-brand-700',
+              )}
+            >
+              <Icon className="size-4" aria-hidden />
+            </button>
+          ))}
+        </div>
+      ))}
+    </div>
+  )
+}

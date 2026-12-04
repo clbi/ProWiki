@@ -1,16 +1,40 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link, Outlet, useParams } from '@tanstack/react-router'
 import { Trash2, Users } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
+import { PageTree } from '../components/PageTree'
 import { Button, ErrorText, Input, Select } from '../components/ui'
 import { api, type Group, type Member, type SpaceRole, type User } from '../lib/api'
 import { spaceQuery, spaceTypeLabel } from '../lib/spaces'
 
 const roles: SpaceRole[] = ['viewer', 'editor', 'admin']
 
-export function SpacePage({ spaceKey }: { spaceKey: string }) {
+/** Space shell: page tree on the left, the selected page or overview on the right. */
+export function SpaceLayout({ spaceKey }: { spaceKey: string }) {
   const space = useQuery(spaceQuery(spaceKey))
+  const { pageId } = useParams({ strict: false })
 
   if (space.isError) return <p className="text-slate-600">This space does not exist or you do not have access.</p>
+  if (!space.data) return null
+  const s = space.data
+  return (
+    <div className="-m-8 flex min-h-[calc(100%+4rem)]">
+      <aside className="w-64 shrink-0 border-r border-slate-200 bg-white p-3">
+        <Link to="/spaces/$key" params={{ key: s.key }} className="mb-3 flex items-center gap-2 rounded-md px-1 py-1 hover:bg-slate-50">
+          <span className="rounded bg-brand-50 px-1.5 py-0.5 font-mono text-xs font-semibold text-brand-700">{s.key}</span>
+          <span className="truncate font-medium">{s.name}</span>
+        </Link>
+        <PageTree spaceKey={s.key} canCreate={s.myRole === 'admin' || s.myRole === 'editor'} activeId={pageId} />
+      </aside>
+      <div className="min-w-0 flex-1 p-8">
+        <Outlet />
+      </div>
+    </div>
+  )
+}
+
+export function SpaceOverview({ spaceKey }: { spaceKey: string }) {
+  const space = useQuery(spaceQuery(spaceKey))
   if (!space.data) return null
   const s = space.data
   return (
@@ -24,7 +48,7 @@ export function SpacePage({ spaceKey }: { spaceKey: string }) {
       </p>
       {s.description && <p className="mt-4 text-slate-700">{s.description}</p>}
       <p className="mt-6 rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">
-        Pages, boards and registers for this space arrive in the next milestone.
+        Pages are in the tree on the left. Boards and registers for this space arrive in the next milestones.
       </p>
       <Members spaceKey={s.key} canManage={s.myRole === 'admin'} />
     </div>

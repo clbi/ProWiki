@@ -92,3 +92,40 @@ export type Providers = {
   providers: { id: string; name: string; type: string }[]
   devLogin: boolean
 }
+
+export type Doc = { type: 'doc'; content?: Record<string, unknown>[] }
+
+export type PageNode = {
+  id: string
+  parentId: string | null
+  position: number
+  title: string
+  canEdit: boolean
+  restricted: boolean
+}
+
+export type PageView = {
+  id: string
+  spaceId: string
+  spaceKey: string
+  parentId: string | null
+  title: string
+  body: Doc
+  version: number
+  updatedAt: string
+  ancestors: { id: string; title: string }[]
+  canEdit: boolean
+  restricted: boolean
+}
+
+export type PageVersion = {
+  version: number
+  title: string
+  body?: Doc
+  text?: string
+  authorName: string
+  createdAt: string
+}
+
+export type RestrictionPrincipal = { type: 'user' | 'group'; id: string; name?: string }
+export type Restrictions = { view: RestrictionPrincipal[]; edit: RestrictionPrincipal[] }
