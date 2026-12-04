@@ -70,3 +70,40 @@ func PageAccessFor(ctx context.Context, db identity.DB, p auth.Principal, pageID
 	a.CanEdit = a.CanView && a.SpaceRole.Allows(EditContent) && (bypass || !editBlocked)
 	return a, nil
 }
+
+// VisiblePages returns which of the given pages the principal may view:
+// pages in spaces they are a member of, not hidden by a view restriction on
+// the page or an ancestor (space and global admins bypass restrictions).
+// Used to filter lists such as search results.
+func VisiblePages(ctx context.Context, db identity.DB, p auth.Principal, ids []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := db.Query(ctx, `
+		WITH RECURSIVE chain AS (
+			SELECT id AS hit, id, parent_id FROM pages WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL
+			UNION ALL
+			SELECT c.hit, p.id, p.parent_id FROM pages p JOIN chain c ON p.id = c.parent_id
+		)
+		SELECT h.id FROM pages h
+		WHERE h.id = ANY($1::uuid[]) AND h.deleted_at IS NULL
+		AND ($4 OR EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = h.space_id AND (
+			(m.principal_type = 'user' AND m.principal_id = $2) OR (m.principal_type = 'group' AND m.principal_id = ANY($3::uuid[])))))
+		AND ($4 OR NOT EXISTS (SELECT 1 FROM chain c WHERE c.hit = h.id AND `+BlockedSQL("c.id", "view", "$2", "$3")+`)
+			OR EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = h.space_id AND m.role = 'admin' AND (
+				(m.principal_type = 'user' AND m.principal_id = $2) OR (m.principal_type = 'group' AND m.principal_id = ANY($3::uuid[])))))`,
+		ids, p.User.ID, groupIDs(p), p.User.IsAdmin())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}

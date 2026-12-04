@@ -9,11 +9,11 @@ import {
   Lightbulb,
   LogOut,
   type LucideIcon,
-  Search,
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react'
 import { request } from '../lib/api'
+import { QuickSearch } from './SearchBits'
 import { useMe } from '../lib/session'
 
 type NavItem = { label: string; icon: LucideIcon; to?: string }
@@ -73,15 +73,7 @@ export function Layout() {
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-14 items-center gap-4 border-b border-slate-200 bg-white px-6">
-          <label className="relative w-full max-w-md">
-            <span className="sr-only">Search</span>
-            <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" aria-hidden />
-            <input
-              type="search"
-              placeholder="Search pages, items, risks…"
-              className="w-full rounded-md border border-slate-200 bg-slate-50 py-1.5 pr-3 pl-9 text-sm outline-none focus:border-brand-500 focus:bg-white focus:ring-2 focus:ring-brand-100"
-            />
-          </label>
+          <QuickSearch />
           <div className="ml-auto flex items-center gap-1 text-sm">
             <span className="mr-2 text-slate-700" data-testid="current-user">
               {me.user.displayName}

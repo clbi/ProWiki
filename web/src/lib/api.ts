@@ -323,3 +323,24 @@ export type Portfolio = {
   funnel: { status: string; category: StatusCategory; count: number }[]
   truncated: boolean
 }
+
+export type SearchKind = 'page' | 'item' | 'comment'
+
+export type SearchResult = {
+  kind: SearchKind
+  id: string
+  title: string
+  /** Matching text; highlighted parts are wrapped in \u0002 and \u0003. */
+  snippet: string
+  spaceKey: string
+  spaceName: string
+  updatedAt: string
+  rank: number
+  pageId?: string
+  itemKey?: string
+  typeName?: string
+  typeColor?: string
+  statusName?: string
+  statusCategory?: StatusCategory
+  author?: string
+}

@@ -8,6 +8,8 @@ import { LazyItemScreen, LazyPageScreen } from './pages/LazyPageScreen'
 import { Login } from './pages/Login'
 import { SpaceLayout, SpaceOverview } from './pages/Space'
 import { Ideas, type IdeasView } from './pages/Ideas'
+import { SearchPage } from './pages/Search'
+import type { SearchKind } from './lib/api'
 import { SpaceSettings } from './pages/SpaceSettings'
 import { Spaces } from './pages/Spaces'
 import { Tokens } from './pages/Tokens'
@@ -110,6 +112,19 @@ const settingsRoute = createRoute({
     return <SpaceSettings spaceKey={key} />
   },
 })
+const searchRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/search',
+  validateSearch: (s: Record<string, unknown>): { q?: string; kind?: SearchKind; space?: string } => ({
+    q: typeof s.q === 'string' ? s.q : undefined,
+    kind: s.kind === 'page' || s.kind === 'item' || s.kind === 'comment' ? s.kind : undefined,
+    space: typeof s.space === 'string' && s.space ? s.space : undefined,
+  }),
+  component: function SearchRoute() {
+    const { q, kind, space } = searchRoute.useSearch()
+    return <SearchPage key={`${q}|${kind}|${space}`} q={q ?? ''} kind={kind} space={space} />
+  },
+})
 const ideasRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/ideas',
@@ -124,7 +139,7 @@ const ideasRoute = createRoute({
 })
 const tokensRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/tokens', component: Tokens })
 
-export const routeTree = rootRoute.addChildren([loginRoute, appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, settingsRoute]), tokensRoute])])
+export const routeTree = rootRoute.addChildren([loginRoute, appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, searchRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, settingsRoute]), tokensRoute])])
 
 export function createAppRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient } })
