@@ -108,7 +108,7 @@ const itemsRoute = createRoute({
     const { key } = spaceRoute.useParams()
     const { q } = itemsRoute.useSearch()
     const space = useQuery(spaceQuery(key))
-    return <Items key={q ?? ''} spaceKey={key} q={q ?? ''} canCreate={space.data?.myRole === 'admin' || space.data?.myRole === 'editor'} />
+    return <Items key={q ?? ''} spaceKey={key} q={q ?? ''} canCreate={space.data?.myRole === 'admin' || space.data?.myRole === 'editor'} isAdmin={space.data?.myRole === 'admin'} />
   },
 })
 const itemRoute = createRoute({
@@ -126,7 +126,7 @@ const boardRoute = createRoute({
     const { key } = spaceRoute.useParams()
     const space = useQuery(spaceQuery(key))
     if (!space.data) return null
-    return <Board spaceKey={key} canEdit={space.data.myRole === 'admin' || space.data.myRole === 'editor'} />
+    return <Board spaceKey={key} canEdit={space.data.myRole === 'admin' || space.data.myRole === 'editor'} isAdmin={space.data.myRole === 'admin'} />
   },
 })
 const registerRoute = createRoute({

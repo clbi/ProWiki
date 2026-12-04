@@ -8,12 +8,17 @@ import { ErrorText, Select } from '../components/ui'
 import { api, type Item, type ItemView } from '../lib/api'
 import { type BoardColumn, boardColumns, categoryLabel, groupByColumn, itemsQuery, itemTypesQuery, workflowsQuery } from '../lib/items'
 import { useMe } from '../lib/session'
+import { SavedViews } from '../components/SavedViews'
+import { type BoardConfig, boardConfig } from '../lib/views'
 
-type Lanes = 'none' | 'assignee' | 'parent'
+type Lanes = BoardConfig['lanes']
+
+/** What changes when a card is dropped into another swimlane. */
+type Reassign = { assigneeId?: string | null; parent?: string | null; label: string }
 
 type Drop = { col: number; lane: string; index: number }
 
-export function Board({ spaceKey, canEdit }: { spaceKey: string; canEdit: boolean }) {
+export function Board({ spaceKey, canEdit, isAdmin = false }: { spaceKey: string; canEdit: boolean; isAdmin?: boolean }) {
   const me = useMe()
   const qc = useQueryClient()
   const types = useQuery(itemTypesQuery(spaceKey))
@@ -59,11 +64,16 @@ export function Board({ spaceKey, canEdit }: { spaceKey: string; canEdit: boolea
   const totals = useMemo(() => groupByColumn(columns, items.data?.items ?? []).map((l) => l.length), [columns, items.data])
 
   const move = useMutation({
-    mutationFn: (v: { item: Item; status: string; after?: string; before?: string }) =>
-      api<ItemView>(`/items/${v.item.key}/transition`, {
+    mutationFn: async (v: { item: Item; status: string; after?: string; before?: string; reassign?: Reassign }) => {
+      if (v.reassign) {
+        const { label: _, ...patch } = v.reassign
+        await api(`/items/${v.item.key}`, { method: 'PATCH', body: JSON.stringify(patch) })
+      }
+      return api<ItemView>(`/items/${v.item.key}/transition`, {
         method: 'POST',
         body: JSON.stringify({ status: v.status === v.item.statusId ? '' : v.status, after: v.after ?? '', before: v.before ?? '' }),
-      }),
+      })
+    },
     onMutate: async (v) => {
       setError(null)
       await qc.cancelQueries({ queryKey: listQuery.queryKey })
@@ -74,7 +84,14 @@ export function Board({ spaceKey, canEdit }: { spaceKey: string; canEdit: boolea
         const lo = rankOf(v.after)
         const hi = rankOf(v.before)
         const rank = lo !== undefined && hi !== undefined ? (lo + hi) / 2 : lo !== undefined ? lo + 1 : hi !== undefined ? hi - 1 : v.item.rank
-        return { ...old, items: old.items.map((i) => (i.id === v.item.id ? { ...i, statusId: v.status, rank } : i)) }
+        const moved = (i: Item): Item => {
+          const next = { ...i, statusId: v.status, rank }
+          const r = v.reassign
+          if (r && 'assigneeId' in r) next.assignee = r.assigneeId ? { id: r.assigneeId, displayName: r.label, email: '' } : null
+          if (r && 'parent' in r) next.parentKey = r.parent ?? null
+          return next
+        }
+        return { ...old, items: old.items.map((i) => (i.id === v.item.id ? moved(i) : i)) }
       })
       return { prev }
     },
@@ -112,8 +129,23 @@ export function Board({ spaceKey, canEdit }: { spaceKey: string; canEdit: boolea
     const idx = Math.min(target.index - cards.slice(0, target.index).filter((c) => c.id === item.id).length, others.length)
     const after = others[idx - 1]?.id
     const before = others[idx]?.id
-    if (status === item.statusId && cards[target.index]?.id === item.id) return
-    move.mutate({ item, status, after, before })
+    const reassign = laneChange(item, target.lane)
+    if (!reassign && status === item.statusId && cards[target.index]?.id === item.id) return
+    move.mutate({ item, status, after, before, reassign })
+  }
+
+  function laneChange(item: Item, lane: string): Reassign | undefined {
+    const label = laneList.find((l) => l.key === lane)?.label ?? ''
+    if (lanes === 'assignee' && (item.assignee?.id ?? '') !== lane) return { assigneeId: lane || null, label }
+    if (lanes === 'parent' && (item.parentKey ?? '') !== lane) return { parent: lane || null, label }
+    return undefined
+  }
+
+  function applyConfig(c: BoardConfig) {
+    setTypeFilter(c.typeFilter)
+    setLanes(c.lanes)
+    setMine(c.mine)
+    setRecentDone(c.recentDone)
   }
 
   if (!types.data || !workflows.data) return null
@@ -130,7 +162,7 @@ export function Board({ spaceKey, canEdit }: { spaceKey: string; canEdit: boolea
             </option>
           ))}
         </Select>
-        <Select aria-label="Swimlanes" value={lanes} onChange={(e) => setLanes(e.target.value as Lanes)} className="w-44">
+        <Select aria-label="Swimlanes" title="Drag a card to another lane to reassign it" value={lanes} onChange={(e) => setLanes(e.target.value as Lanes)} className="w-44">
           <option value="none">No swimlanes</option>
           <option value="assignee">Lanes by assignee</option>
           <option value="parent">Lanes by parent</option>
@@ -141,6 +173,16 @@ export function Board({ spaceKey, canEdit }: { spaceKey: string; canEdit: boolea
         <label className="flex items-center gap-1.5 text-sm">
           <input type="checkbox" checked={recentDone} onChange={(e) => setRecentDone(e.target.checked)} /> Hide done after 14 days
         </label>
+      </div>
+      <div className="mt-3">
+        <SavedViews
+          spaceKey={spaceKey}
+          kind="board"
+          current={{ query: q, config: { typeFilter, lanes, mine, recentDone } }}
+          canShare={canEdit}
+          isAdmin={isAdmin}
+          onApply={(v) => applyConfig(boardConfig(v.config))}
+        />
       </div>
       <div className="mt-2">
         <ErrorText error={error ?? items.error} />
