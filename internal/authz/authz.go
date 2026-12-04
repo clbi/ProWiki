@@ -89,6 +89,16 @@ var ErrForbidden = errors.New("forbidden")
 // are admins everywhere; others get the highest role granted to them or to
 // one of their groups.
 func SpaceRole(ctx context.Context, db identity.DB, p auth.Principal, spaceID string) (Role, error) {
+	if p.AI {
+		var on bool
+		err := db.QueryRow(ctx, `SELECT ai_enabled FROM spaces WHERE id = $1`, spaceID).Scan(&on)
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && !on) {
+			return RoleNone, nil
+		}
+		if err != nil {
+			return RoleNone, err
+		}
+	}
 	if p.User.IsAdmin() {
 		return RoleAdmin, nil
 	}
@@ -135,13 +145,17 @@ func Require(ctx context.Context, db identity.DB, p auth.Principal, spaceID stri
 // argOffset+1, that is true for spaces (aliased as alias) the principal may
 // view. Use it in list and search queries so hidden spaces are never loaded.
 func SpaceFilter(p auth.Principal, alias string, argOffset int) (string, []any) {
+	ai := ""
+	if p.AI {
+		ai = " AND " + alias + ".ai_enabled"
+	}
 	if p.User.IsAdmin() {
-		return "TRUE", nil
+		return "TRUE" + ai, nil
 	}
 	cond := fmt.Sprintf(`EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = %s.id AND (
 		(m.principal_type = 'user' AND m.principal_id = $%d) OR
 		(m.principal_type = 'group' AND m.principal_id = ANY($%d::uuid[]))))`, alias, argOffset+1, argOffset+2)
-	return cond, []any{p.User.ID, groupIDs(p)}
+	return cond + ai, []any{p.User.ID, groupIDs(p)}
 }
 
 // CanCreateSpace reports whether the principal may create spaces.

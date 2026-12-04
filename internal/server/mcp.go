@@ -66,6 +66,7 @@ func (a *api) mcpHandler(apiHandler http.Handler) http.Handler {
 			httpx.WriteError(w, http.StatusForbidden, "mcp_disabled", "an administrator has turned the MCP server off")
 			return
 		}
+		p.AI = true // spaces that opted out of AI stay hidden
 		req := mcpRequest{principal: p, writes: s.MCPWrite && !p.ReadOnly}
 		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), mcpCtxKey{}, req)))
 	})
@@ -140,21 +141,25 @@ func (a *api) newMCPServer(req mcpRequest, apiHandler http.Handler) *mcp.Server 
 
 // toolError turns a failed tool call into a result the model can read.
 func (a *api) toolError(ctx context.Context, tool string, err error) *mcp.CallToolResult {
+	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: a.toolErrorText(ctx, tool, err)}}}
+}
+
+// toolErrorText explains a failed tool call to a model without revealing
+// internals; unexpected errors are logged.
+func (a *api) toolErrorText(ctx context.Context, tool string, err error) string {
 	var te *tools.Error
 	var ae *tools.ArgumentError
-	msg := "internal error"
 	switch {
 	case errors.As(err, &te):
-		msg = te.Error()
 		if te.Status == http.StatusNotFound {
-			msg = "not found, or you do not have access"
+			return "not found, or you do not have access"
 		}
+		return te.Error()
 	case errors.As(err, &ae):
-		msg = ae.Error()
-	default:
-		a.log.ErrorContext(ctx, "tool failed", "tool", tool, "error", err)
+		return ae.Error()
 	}
-	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: msg}}}
+	a.log.ErrorContext(ctx, "tool failed", "tool", tool, "error", err)
+	return "internal error"
 }
 
 // apiCaller runs REST API requests in-process, as the principal in the

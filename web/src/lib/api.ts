@@ -76,6 +76,7 @@ export type Space = {
   createdAt: string
   updatedAt: string
   archivedAt?: string
+  aiEnabled: boolean
   myRole?: SpaceRole
 }
 

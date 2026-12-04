@@ -45,6 +45,8 @@ type Deps struct {
 	EmailEnabled bool
 	// Attachments stores files on pages and items.
 	Attachments attachments.Service
+	// AIProvider builds the assistant's model provider; nil uses Bedrock.
+	AIProvider ProviderFactory
 }
 
 type api struct {
@@ -55,6 +57,8 @@ type api struct {
 	emailEnabled           bool
 	attachments            attachments.Service
 	version                string
+	newProvider            ProviderFactory
+	mux                    http.Handler // for tools, which call the API in-process
 }
 
 // New returns the root HTTP handler.
@@ -87,7 +91,8 @@ func New(d Deps) http.Handler {
 	})
 	if d.Pool != nil {
 		a := &api{log: d.Log, pool: d.Pool, membersCanCreateSpaces: d.MembersCanCreateSpaces, baseURL: strings.TrimSuffix(d.BaseURL, "/"),
-			emailEnabled: d.EmailEnabled, attachments: d.Attachments, version: d.Version}
+			emailEnabled: d.EmailEnabled, attachments: d.Attachments, version: d.Version,
+			newProvider: d.AIProvider, mux: mux}
 		a.identityRoutes(mux)
 		a.spaceRoutes(mux)
 		a.pageRoutes(mux)
@@ -106,6 +111,7 @@ func New(d Deps) http.Handler {
 		a.timelineRoutes(mux)
 		a.approvalRoutes(mux)
 		a.aiRoutes(mux)
+		a.assistantRoutes(mux)
 		mux.Handle("/mcp", a.mcpHandler(mux))
 	}
 

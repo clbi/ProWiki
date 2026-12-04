@@ -7,8 +7,9 @@ import { AutomationRules, GitLabSettings } from './AutomationSettings'
 import { TemplateSettings } from './TemplateSettings'
 import { WebhookSettings } from './WebhookSettings'
 import { Button, ErrorText, Input, Select } from '../components/ui'
-import { api, type FieldDef, type FieldType, type ItemType, type Scoring, type ScoringModel, type Status, type StatusCategory, type Transition, type Workflow } from '../lib/api'
+import { api, type FieldDef, type FieldType, type ItemType, type Scoring, type ScoringModel, type Space, type Status, type StatusCategory, type Transition, type Workflow } from '../lib/api'
 import { categoryLabel, itemTypesQuery, typeColors, workflowsQuery } from '../lib/items'
+import { spaceQuery } from '../lib/spaces'
 
 const categories: StatusCategory[] = ['todo', 'in_progress', 'done']
 const fieldTypes: FieldType[] = ['text', 'number', 'select', 'multi_select', 'user', 'date', 'url', 'rating', 'yes_no']
@@ -22,7 +23,7 @@ const scoringModels: { model: ScoringModel; label: string; inputs: string[] }[] 
 
 /** Space admin settings for item types and workflows. */
 export function SpaceSettings({ spaceKey }: { spaceKey: string }) {
-  const [tab, setTab] = useState<'types' | 'workflows' | 'templates' | 'automation' | 'gitlab' | 'webhooks'>('types')
+  const [tab, setTab] = useState<'types' | 'workflows' | 'templates' | 'automation' | 'gitlab' | 'webhooks' | 'ai'>('types')
   return (
     <div className="mx-auto max-w-5xl">
       <h1 className="text-2xl font-semibold tracking-tight">Space settings</h1>
@@ -35,6 +36,7 @@ export function SpaceSettings({ spaceKey }: { spaceKey: string }) {
             ['automation', 'Automation'],
             ['gitlab', 'GitLab'],
             ['webhooks', 'Webhooks'],
+            ['ai', 'AI'],
           ] as const
         ).map(([t, label]) => (
           <button
@@ -54,6 +56,32 @@ export function SpaceSettings({ spaceKey }: { spaceKey: string }) {
       {tab === 'automation' && <AutomationRules spaceKey={spaceKey} />}
       {tab === 'gitlab' && <GitLabSettings spaceKey={spaceKey} />}
       {tab === 'webhooks' && <WebhookSettings spaceKey={spaceKey} />}
+      {tab === 'ai' && <SpaceAiSettings spaceKey={spaceKey} />}
+    </div>
+  )
+}
+
+// ---- AI ----
+
+function SpaceAiSettings({ spaceKey }: { spaceKey: string }) {
+  const qc = useQueryClient()
+  const space = useQuery(spaceQuery(spaceKey))
+  const save = useMutation({
+    mutationFn: (aiEnabled: boolean) => api<Space>(`/spaces/${spaceKey}`, { method: 'PATCH', body: JSON.stringify({ aiEnabled }) }),
+    onSuccess: (s) => qc.setQueryData(['spaces', spaceKey], s),
+  })
+  if (!space.data) return null
+  return (
+    <div className="max-w-2xl rounded-lg border border-slate-200 bg-white p-4 text-sm">
+      <label className="flex items-center gap-2 font-medium">
+        <input type="checkbox" checked={space.data.aiEnabled} disabled={save.isPending} onChange={(e) => save.mutate(e.target.checked)} />
+        Allow AI in this space
+      </label>
+      <p className="mt-2 text-slate-600">
+        When this is off, the in-app assistant and MCP clients such as GitHub Copilot cannot see or change anything in this space, for anyone. Use it
+        for sensitive content such as HR or incident details.
+      </p>
+      <ErrorText error={save.error} />
     </div>
   )
 }

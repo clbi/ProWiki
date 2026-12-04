@@ -22,11 +22,30 @@ type AI struct {
 	MCPEnabled bool `json:"mcpEnabled"`
 	// MCPWrite lets MCP clients use tools that change data.
 	MCPWrite bool `json:"mcpWrite"`
+
+	// AssistantEnabled turns the in-app assistant on.
+	AssistantEnabled bool `json:"assistantEnabled"`
+	// Provider is the model provider; "bedrock" is the only one so far.
+	Provider string `json:"provider"`
+	// BedrockRegion and BedrockModel select the Bedrock model, such as
+	// eu-north-1 and an inference profile id. AWS credentials come from the
+	// environment or the instance role, never from settings.
+	BedrockRegion string `json:"bedrockRegion"`
+	BedrockModel  string `json:"bedrockModel"`
+	// AutoApply lists write tools the assistant may run without asking the
+	// user first. By default every change is a proposal the user confirms.
+	AutoApply []string `json:"autoApply"`
 }
 
 // DefaultAI is used until an admin saves AI settings: MCP on, with write
-// tools, limited as always by each user's own permissions.
-var DefaultAI = AI{MCPEnabled: true, MCPWrite: true}
+// tools, limited as always by each user's own permissions. The assistant is
+// off until an admin picks a model.
+var DefaultAI = AI{MCPEnabled: true, MCPWrite: true, Provider: "bedrock", AutoApply: []string{}}
+
+// AssistantReady reports whether the assistant is on and has a model.
+func (a AI) AssistantReady() bool {
+	return a.AssistantEnabled && a.Provider == "bedrock" && a.BedrockRegion != "" && a.BedrockModel != ""
+}
 
 // Get reads the value under key into v. v keeps its contents when the key
 // has never been saved, so callers pass it filled with defaults.

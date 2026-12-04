@@ -16,6 +16,9 @@ type Principal struct {
 	TokenID string
 	// ReadOnly is set for read-only API tokens.
 	ReadOnly bool
+	// AI is set when an AI client (the in-app assistant or MCP) acts for the
+	// user. Spaces that opted out of AI are then invisible.
+	AI bool
 }
 
 type principalKey struct{}

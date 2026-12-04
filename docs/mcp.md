@@ -50,3 +50,27 @@ Resources: `prowiki://spaces`, `prowiki://pages/{id}` and `prowiki://items/{key}
 
 The tools live in one registry (`internal/tools`) that the in-app assistant
 uses too.
+
+# In-app assistant
+
+Admins turn the assistant on under Settings > API tokens > AI settings
+(`/settings/ai`), with an AWS Bedrock region and a model or inference profile
+id that supports tool use in the Converse API. ProWiki stores no AWS keys:
+credentials come from the server's environment (task or instance role, web
+identity, or `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`). The role needs
+`bedrock:InvokeModelWithResponseStream` on the model.
+
+- An "Ask AI" button opens a chat panel on every page. The assistant knows
+  which page or item you are looking at.
+- It uses the same tools as the MCP server, as the signed-in user, with audit
+  source `ai`.
+- Tools that change data are shown as proposals to approve or decline,
+  unless an admin lets the assistant apply some of them without asking.
+- Every request is logged in `ai_runs` (user, question, tools, status, tokens)
+  and listed for admins on the AI settings page.
+
+## Opting a space out of AI
+
+Space admins can turn off "Allow AI in this space" (Space settings > AI).
+Neither the assistant nor MCP clients can then see or change anything in the
+space, for any user, including global admins.

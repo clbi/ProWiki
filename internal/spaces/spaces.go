@@ -33,6 +33,9 @@ type Space struct {
 	CreatedAt   time.Time  `json:"createdAt"`
 	UpdatedAt   time.Time  `json:"updatedAt"`
 	ArchivedAt  *time.Time `json:"archivedAt,omitempty"`
+	// AIEnabled is false for spaces whose content AI must not see, through
+	// the in-app assistant or MCP.
+	AIEnabled bool `json:"aiEnabled"`
 }
 
 // Member is a role grant to a user or group, with a display name.
@@ -46,11 +49,11 @@ type Member struct {
 
 var keyPattern = regexp.MustCompile(`^[A-Z][A-Z0-9]{1,9}$`)
 
-const columns = `id, key, name, description, type, created_by, created_at, updated_at, archived_at`
+const columns = `id, key, name, description, type, created_by, created_at, updated_at, archived_at, ai_enabled`
 
 func scan(row pgx.Row) (Space, error) {
 	var s Space
-	err := row.Scan(&s.ID, &s.Key, &s.Name, &s.Description, &s.Type, &s.CreatedBy, &s.CreatedAt, &s.UpdatedAt, &s.ArchivedAt)
+	err := row.Scan(&s.ID, &s.Key, &s.Name, &s.Description, &s.Type, &s.CreatedBy, &s.CreatedAt, &s.UpdatedAt, &s.ArchivedAt, &s.AIEnabled)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, identity.ErrNotFound
 	}
@@ -126,11 +129,12 @@ func List(ctx context.Context, db identity.DB, filter string, args []any) ([]Spa
 type Update struct {
 	Name        *string `json:"name"`
 	Description *string `json:"description"`
+	AIEnabled   *bool   `json:"aiEnabled"`
 }
 
 // Apply updates a space.
 func Apply(ctx context.Context, db identity.DB, before Space, u Update) (Space, error) {
-	name, desc := before.Name, before.Description
+	name, desc, aiOn := before.Name, before.Description, before.AIEnabled
 	if u.Name != nil {
 		name = strings.TrimSpace(*u.Name)
 		if name == "" || len(name) > 200 {
@@ -140,8 +144,11 @@ func Apply(ctx context.Context, db identity.DB, before Space, u Update) (Space, 
 	if u.Description != nil {
 		desc = *u.Description
 	}
-	after, err := scan(db.QueryRow(ctx, `UPDATE spaces SET name = $2, description = $3, updated_at = now()
-		WHERE id = $1 RETURNING `+columns, before.ID, name, desc))
+	if u.AIEnabled != nil {
+		aiOn = *u.AIEnabled
+	}
+	after, err := scan(db.QueryRow(ctx, `UPDATE spaces SET name = $2, description = $3, ai_enabled = $4, updated_at = now()
+		WHERE id = $1 RETURNING `+columns, before.ID, name, desc, aiOn))
 	if err != nil {
 		return Space{}, err
 	}
