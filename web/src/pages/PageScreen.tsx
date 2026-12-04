@@ -2,17 +2,25 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { diffWords } from 'diff'
 import { History, Lock, Pencil, Trash2, X } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { DocEditor, DocView } from '../components/Editor'
+import { PageComments, PageWatchButton } from '../components/PageComments'
 import { RestrictionsPanel } from '../components/RestrictionsPanel'
 import { Button, ErrorText } from '../components/ui'
 import { api, ApiRequestError, type Doc, type PageVersion, type PageView } from '../lib/api'
-import { pageQuery, pageTreeQuery } from '../lib/pages'
+import { pageCommentsQuery, pageQuery, pageTreeQuery } from '../lib/pages'
 
 export function PageScreen({ spaceKey, pageId, edit }: { spaceKey: string; pageId: string; edit: boolean }) {
   const page = useQuery(pageQuery(pageId))
   const navigate = useNavigate()
   const [panel, setPanel] = useState<'history' | 'restrictions' | null>(null)
+  const [quote, setQuote] = useState<string | null>(null)
+  const [focus, setFocus] = useState<{ id: string; n: number } | null>(null)
+  const comments = useQuery({ ...pageCommentsQuery(pageId), enabled: page.isSuccess && !edit })
+  const anchors = useMemo(
+    () => (comments.data?.comments ?? []).filter((c) => !c.parentId && !c.resolvedAt && c.quote).map((c) => ({ id: c.id, quote: c.quote })),
+    [comments.data],
+  )
 
   if (page.isError) return <p className="text-slate-600">This page does not exist or you do not have access.</p>
   if (!page.data) return null
@@ -46,6 +54,7 @@ export function PageScreen({ spaceKey, pageId, edit }: { spaceKey: string; pageI
                   <Lock className="size-3.5" aria-hidden /> Restricted
                 </span>
               )}
+              <PageWatchButton page={p} />
               <Button variant="secondary" onClick={() => setPanel(panel === 'history' ? null : 'history')}>
                 <History className="size-4" aria-hidden /> History
               </Button>
@@ -65,8 +74,9 @@ export function PageScreen({ spaceKey, pageId, edit }: { spaceKey: string; pageI
               Version {p.version} · updated {new Date(p.updatedAt).toLocaleString()}
             </p>
             <div className="mt-6">
-              <DocView doc={p.body} />
+              <DocView doc={p.body} anchors={anchors} onQuote={setQuote} onAnchorClick={(id) => setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 }))} />
             </div>
+            <PageComments page={p} quote={quote} onQuoteDone={() => setQuote(null)} focus={focus} />
             {p.canEdit && <DeletePage page={p} spaceKey={spaceKey} />}
           </>
         )}

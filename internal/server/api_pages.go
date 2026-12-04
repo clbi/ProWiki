@@ -98,6 +98,8 @@ type pageView struct {
 	Ancestors  []pages.Crumb `json:"ancestors"`
 	CanEdit    bool          `json:"canEdit"`
 	Restricted bool          `json:"restricted"`
+	Watching   bool          `json:"watching"`
+	Watchers   int           `json:"watchers"`
 }
 
 func (a *api) handleGetPage(w http.ResponseWriter, r *http.Request) {
@@ -124,7 +126,14 @@ func (a *api) writePage(w http.ResponseWriter, r *http.Request, id string, acc a
 		a.fail(w, r, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, pageView{Page: pg, SpaceKey: key, Ancestors: nonNil(crumbs), CanEdit: acc.CanEdit, Restricted: acc.Restricted})
+	view := pageView{Page: pg, SpaceKey: key, Ancestors: nonNil(crumbs), CanEdit: acc.CanEdit, Restricted: acc.Restricted}
+	if p, ok := auth.PrincipalFrom(r.Context()); ok {
+		if view.Watching, view.Watchers, err = pages.Watching(r.Context(), a.pool, pg, p.User.ID); err != nil {
+			a.fail(w, r, err)
+			return
+		}
+	}
+	httpx.WriteJSON(w, http.StatusOK, view)
 }
 
 func (a *api) handleUpdatePage(w http.ResponseWriter, r *http.Request) {

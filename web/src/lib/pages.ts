@@ -1,5 +1,5 @@
 import { queryOptions } from '@tanstack/react-query'
-import { api, type PageNode, type PageView } from './api'
+import { api, type PageComment, type PageNode, type PageView } from './api'
 
 export const pageTreeQuery = (spaceKey: string) =>
   queryOptions({
@@ -38,4 +38,17 @@ export function isSelfOrDescendant(nodes: PageNode[], id: string, candidate: str
     if (cur === id) return true
   }
   return false
+}
+
+export const pageCommentsQuery = (pageId: string) =>
+  queryOptions({
+    queryKey: ['pages', pageId, 'comments'],
+    queryFn: () => api<{ comments: PageComment[] }>(`/pages/${pageId}/comments`),
+  })
+
+/** Groups comments into threads: each root in order, with its replies. */
+export function threadsOf(comments: PageComment[]): { root: PageComment; replies: PageComment[] }[] {
+  const byRoot = new Map<string, PageComment[]>()
+  for (const c of comments) if (c.parentId) byRoot.set(c.parentId, [...(byRoot.get(c.parentId) ?? []), c])
+  return comments.filter((c) => !c.parentId).map((root) => ({ root, replies: byRoot.get(root.id) ?? [] }))
 }
