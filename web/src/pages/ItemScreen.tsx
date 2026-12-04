@@ -908,7 +908,7 @@ function LinkedControls({ view }: { view: ItemView }) {
       <ul className="space-y-1 rounded-lg border border-slate-200 bg-white p-3 text-sm">
         {view.controls.map((c) => (
           <li key={`${c.id}-${c.kind}`} className="flex items-center gap-2">
-            <span className="w-24 shrink-0 text-xs text-slate-500">{controlLinkLabel[c.kind ?? 'mitigates']}</span>
+            <span className="w-24 shrink-0 text-xs text-slate-500">{controlLinkLabel[c.kind || 'mitigates']}</span>
             <Link to="/spaces/$key/controls" params={{ key: c.spaceKey }} className="truncate hover:underline">
               <span className="font-medium">{c.ref}</span> {c.title}
             </Link>

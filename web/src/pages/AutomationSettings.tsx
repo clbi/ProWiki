@@ -62,6 +62,8 @@ export function AutomationRules({ spaceKey }: { spaceKey: string }) {
     trigger: 'item.created',
     condition: '',
     toStatus: '',
+    integrationId: null,
+    event: '',
     actions: [{ type: 'add_label', label: '' }],
     createdAt: '',
     updatedAt: '',
@@ -177,7 +179,7 @@ function RuleForm({ spaceKey, initial, triggers, onDone }: { spaceKey: string; i
         </label>
         <label>
           When
-          <Select className="mt-1 w-full" value={r.trigger} onChange={(e) => set({ trigger: e.target.value, toStatus: '', integrationId: null, event: '' })}>
+          <Select className="mt-1 w-full" value={r.trigger} onChange={(e) => set({ trigger: e.target.value as AutomationRule['trigger'], toStatus: '', integrationId: null, event: '' })}>
             {triggers.map((t) => (
               <option key={t} value={t}>
                 {triggerLabel[t] ?? t}

@@ -360,7 +360,7 @@ function TypeForm({
         <Button
           variant="secondary"
           className="mt-2"
-          onClick={() => set({ fields: [...t.fields, { id: '', key: '', name: '', type: 'text', options: [], required: false, group: '', createsType: '', createsTitle: '' }] })}
+          onClick={() => set({ fields: [...t.fields, { id: '', key: '', name: '', type: 'text', options: [], required: false, group: '', createsType: '', createsTitle: '', restrictedGroups: [] }] })}
         >
           <Plus className="size-4" aria-hidden /> Add field
         </Button>

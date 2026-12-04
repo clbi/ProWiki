@@ -1,0 +1,816 @@
+// Code generated from internal/server/openapi.yaml by internal/apitypes. DO NOT EDIT.
+// Regenerate with: npm run gen:types
+
+export type AISettings = {
+  /** Turns the MCP server at /mcp on */
+  mcpEnabled: boolean
+  /** Lets MCP clients use tools that change data */
+  mcpWrite: boolean
+  assistantEnabled: boolean
+  provider: 'bedrock'
+  bedrockRegion: string
+  /** Model or inference profile id */
+  bedrockModel: string
+  /** Write tools the assistant runs without asking */
+  autoApply: string[]
+}
+
+export type AdminUser = User & {
+  hasPassword: boolean
+  /** Identity providers the user has signed in with */
+  providers: string[]
+}
+
+export type ApiToken = {
+  id: string
+  name: string
+  prefix: string
+  readOnly: boolean
+  createdAt: string
+  expiresAt?: string
+  lastUsedAt?: string
+  revokedAt?: string
+}
+
+export type Attachment = {
+  id: string
+  spaceId: string
+  pageId: string | null
+  itemId: string | null
+  filename: string
+  /** Detected from the content */
+  contentType: string
+  size: number
+  sha256: string
+  uploadedBy: UserRef | null
+  createdAt: string
+  /** Download path */
+  url: string
+}
+
+export type AutomationAction = {
+  type: 'transition' | 'assign' | 'add_label' | 'comment' | 'update'
+  /** transition: target status name */
+  status?: string
+  /** assign: user id, reporter or none */
+  user?: string
+  label?: string
+  /** comment: text with {{url}}, {{ref}}, {{title}}, {{user}} placeholders from the event */
+  text?: string
+  /** update: an item patch */
+  patch?: Record<string, unknown>
+}
+
+export type AutomationRule = {
+  id: string
+  spaceId: string
+  name: string
+  enabled: boolean
+  trigger: 'item.created' | 'item.transitioned' | 'gitlab.branch.created' | 'gitlab.mr.opened' | 'gitlab.mr.merged' | 'gitlab.mr.closed' | 'gitlab.pipeline.failed' | 'gitlab.pipeline.succeeded' | 'webhook.received'
+  /** Query the item must match */
+  condition: string
+  /** item.transitioned only: the target status */
+  toStatus: string
+  /** webhook.received only: limit to one inbound webhook */
+  integrationId: string | null
+  /** webhook.received only: limit to one event name */
+  event: string
+  actions: AutomationAction[]
+  createdAt: string
+  updatedAt: string
+}
+
+export type Classification = '' | 'public' | 'internal' | 'confidential' | 'restricted'
+
+export type Comment = {
+  id: string
+  author: UserRef | null
+  body: Document
+  createdAt: string
+  updatedAt: string
+}
+
+export type Control = {
+  id: string
+  spaceId: string
+  spaceKey: string
+  ref: string
+  title: string
+  description: string
+  owner: UserRef | null | null
+  status: ControlStatus
+  effectiveness: Effectiveness
+  testFrequencyMonths: number | null
+  lastTestedAt: string | null
+  nextTestDue: string | null
+  testOverdue: boolean
+  /** Recurring test items are scheduled */
+  testsScheduled: boolean
+  evidence: string
+  requirements: RequirementRef[]
+  links: ControlLink[]
+  updatedAt: string
+}
+
+export type ControlInput = {
+  ref: string
+  title: string
+  description?: string
+  ownerId?: string | null
+  status?: ControlStatus
+  effectiveness?: Effectiveness
+  testFrequencyMonths?: number | null
+  lastTestedAt?: string | null
+  evidence?: string
+  requirementIds?: string[]
+  /** Create recurring test items every testFrequencyMonths */
+  scheduleTests?: boolean
+}
+
+export type ControlLink = {
+  id: string
+  kind: ControlLinkKind
+  itemKey?: string
+  pageId?: string
+  title: string
+  spaceKey: string
+  done: boolean
+}
+
+export type ControlLinkKind = 'mitigates' | 'evidence' | 'policy'
+
+/** A control linked to an item */
+export type ControlRef = {
+  id: string
+  ref: string
+  title: string
+  spaceKey: string
+  status: ControlStatus
+  kind: ControlLinkKind | ''
+}
+
+export type ControlStatus = 'planned' | 'in_progress' | 'implemented' | 'not_applicable'
+
+/** Rich text document (TipTap/ProseMirror JSON) with type "doc". At most 1 MiB. */
+export type Document = {
+  type: 'doc'
+  content?: (Record<string, unknown>)[]
+}
+
+export type Effectiveness = '' | 'effective' | 'partially_effective' | 'ineffective'
+
+export type ExternalLink = {
+  id: string
+  kind: 'gitlab_branch' | 'gitlab_mr' | 'gitlab_commit' | 'gitlab_pipeline'
+  externalId: string
+  url: string
+  title: string
+  state: string
+  updatedAt: string
+}
+
+export type FieldDef = {
+  id: string
+  key: string
+  name: string
+  type: 'text' | 'number' | 'select' | 'multi_select' | 'user' | 'date' | 'url' | 'rating' | 'yes_no'
+  options: string[]
+  required: boolean
+  /** Screening fields are shown as a checklist */
+  group: '' | 'screening'
+  /** yes_no fields: answering yes creates a linked item of this type */
+  createsType: string
+  /** Groups that may see and change the value; empty means everyone */
+  restrictedGroups: string[]
+  /** Title template for that item; {{title}} and {{key}} expand */
+  createsTitle: string
+}
+
+export type FrameworkImport = {
+  format: 'yaml' | 'csv'
+  /** YAML with key, name, version, description, requirements[{ref, title, section, description}]; or CSV with columns ref, title, section, description */
+  content: string
+  /** CSV only */
+  key: string
+  /** CSV only */
+  name: string
+  version: string
+  description: string
+}
+
+export type GitLabIntegration = {
+  id: string
+  spaceId: string
+  name: string
+  url: string
+  enabled: boolean
+  createdAt: string
+  /** URL to configure in GitLab */
+  webhookUrl: string
+  /** Secret token for GitLab; only returned on create */
+  secret?: string
+}
+
+export type Group = {
+  id: string
+  name: string
+  description: string
+  createdAt: string
+}
+
+export type GroupMapping = {
+  provider: string
+  externalGroup: string
+  groupId: string
+}
+
+export type InboundWebhook = {
+  id: string
+  spaceId: string
+  name: string
+  mapping: WebhookMapping
+  enabled: boolean
+  createdAt: string
+  webhookUrl: string
+  /** Only returned on create */
+  secret?: string
+}
+
+export type InboundWebhookInput = {
+  name: string
+  enabled?: boolean
+  mapping: WebhookMapping
+}
+
+export type Item = {
+  id: string
+  key: string
+  spaceId: string
+  spaceKey: string
+  number: number
+  typeId: string
+  typeKey: string
+  typeName: string
+  typeColor: string
+  typeLevel: number
+  statusId: string
+  statusName: string
+  statusCategory: 'todo' | 'in_progress' | 'done'
+  parentId: string | null
+  parentKey: string | null
+  parentTitle: string | null
+  title: string
+  description?: Document
+  assignee: UserRef | null
+  reporter: UserRef | null
+  priority: Priority
+  labels: string[]
+  startDate: string | null
+  dueDate: string | null
+  estimate: number | null
+  fields: Record<string, unknown>
+  /** Calculated from the type's scoring model */
+  score: number | null
+  /** Key of the item this idea was promoted to */
+  promotedToKey: string | null
+  rank: number
+  version: number
+  createdAt: string
+  updatedAt: string
+  resolvedAt: string | null
+}
+
+export type ItemLink = {
+  id: string
+  type: string
+  label: string
+  outward: boolean
+  itemId: string
+  itemKey: string
+  itemTitle: string
+  statusName: string
+  statusCategory: 'todo' | 'in_progress' | 'done'
+  typeColor: string
+}
+
+export type ItemRestrictions = {
+  view: RestrictionPrincipal[]
+  /** The item type's restriction, which also applies */
+  type: {
+    view: RestrictionPrincipal[]
+  }
+}
+
+export type ItemType = {
+  id: string
+  key: string
+  name: string
+  description: string
+  color: 'slate' | 'red' | 'orange' | 'amber' | 'green' | 'teal' | 'sky' | 'blue' | 'violet' | 'pink'
+  workflowId: string
+  /** Parents must have a higher level */
+  level: number
+  position: number
+  fields: FieldDef[]
+  scoring: Scoring | null
+  /** Items get risk scoring and appear in the risk register */
+  risk: boolean
+  /** Items show as a point at their due date on the timeline */
+  milestone: boolean
+  /** New items without a due date get one this many days out (0 = none) */
+  dueInDays: number
+}
+
+export type ItemView = {
+  item: Item
+  type: ItemType
+  statuses: Status[]
+  /** Statuses the item can move to now */
+  transitions: {
+    id: string
+    name: string
+    category: 'todo' | 'in_progress' | 'done'
+    label: string
+  }[]
+  children: Item[]
+  links: ItemLink[]
+  canEdit: boolean
+  myRole: 'viewer' | 'editor' | 'admin'
+  fieldUsers: Record<string, UserRef>
+  externalLinks: ExternalLink[]
+  watching: boolean
+  watchers: number
+  /** Only for risk item types */
+  risk?: RiskView
+  controls: ControlRef[]
+  /** The item or its type has view restrictions */
+  restricted: boolean
+}
+
+export type Member = {
+  principalType: PrincipalType
+  principalId: string
+  name: string
+  email?: string
+  role: SpaceRole
+}
+
+export type Meta = {
+  name: string
+  version: string
+}
+
+export type NewItem = {
+  /** Item type key */
+  type: string
+  title: string
+  description?: Document
+  /** Start status (id or name); defaults to the workflow's first */
+  status?: string
+  assigneeId?: string | null
+  priority?: Priority
+  labels?: string[]
+  startDate?: string | null
+  dueDate?: string | null
+  estimate?: number | null
+  /** Parent item key */
+  parent?: string | null
+  fields?: Record<string, unknown>
+}
+
+export type NewSpace = {
+  key: string
+  name: string
+  description?: string
+  type?: SpaceType
+  /** Management system template key (management-system spaces only), see /space-templates */
+  template?: string
+}
+
+export type NotificationSettings = {
+  /** Inbox only, one email each, or a daily digest */
+  email: 'off' | 'instant' | 'daily'
+  /** False when the server has no SMTP settings */
+  emailEnabled: boolean
+}
+
+export type OutboundSend = {
+  id: string
+  event: string
+  status: 'pending' | 'retrying' | 'sent' | 'failed'
+  attempts: number
+  responseCode: number | null
+  lastError: string
+  createdAt: string
+  sentAt: string | null
+  /** Envelope: id, event, occurredAt, space, actor and data */
+  payload?: Record<string, unknown>
+}
+
+export type OutboundWebhook = {
+  id: string
+  spaceId: string
+  name: string
+  url: string
+  events: string[]
+  /** Signing secret for X-ProWiki-Signature */
+  secret: string
+  enabled: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export type OutboundWebhookInput = {
+  name: string
+  /** http or https URL */
+  url: string
+  events: ('item.created' | 'item.updated' | 'item.transitioned' | 'item.commented' | 'item.deleted' | 'page.created' | 'page.updated')[]
+  enabled?: boolean
+}
+
+export type Page = {
+  id: string
+  spaceId: string
+  parentId: string | null
+  position: number
+  title: string
+  body: Document
+  version: number
+  createdBy?: string
+  updatedBy?: string
+  createdAt: string
+  updatedAt: string
+}
+
+export type PageApproval = {
+  /** Changes go through approval */
+  required: boolean
+  approvers: RestrictionPrincipal[]
+  draft: PageDraft | null
+  canApprove: boolean
+  canManage: boolean
+}
+
+export type PageComment = {
+  id: string
+  parentId: string | null
+  author: UserRef | null
+  body: Document
+  /** Page text the thread is anchored to; empty for replies and general comments */
+  quote: string
+  resolvedAt: string | null
+  resolvedBy: UserRef | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type PageDraft = {
+  title: string
+  body?: Document
+  authorId: string | null
+  authorName: string
+  baseVersion: number
+  state: 'pending' | 'rejected'
+  decidedByName: string
+  decisionComment: string
+  submittedAt: string
+  decidedAt: string | null
+}
+
+export type PageNode = {
+  id: string
+  parentId: string | null
+  position: number
+  title: string
+  canEdit: boolean
+  restricted: boolean
+}
+
+export type PageProperties = {
+  owner: UserRef | null
+  status: PageStatus
+  classification: Classification
+  reviewDate: string | null
+  reviewIntervalMonths: number | null
+  /** The review date is today or earlier */
+  reviewDue: boolean
+  lastReviewedAt: string | null
+  lastReviewedBy: UserRef | null
+  custom: Record<string, string>
+}
+
+export type PageStatus = '' | 'draft' | 'in_review' | 'approved' | 'retired'
+
+export type PageTemplate = {
+  /** Built-in templates have ids starting with builtin- */
+  id: string
+  spaceId: string | null
+  scope: 'builtin' | 'global' | 'space'
+  name: string
+  description: string
+  title: string
+  body: Document
+  properties: TemplateProperties
+  updatedAt: string | null
+}
+
+export type PageTemplateInput = {
+  name: string
+  description?: string
+  /** Title for new pages; {{date}}, {{user}} and {{space}} are filled in */
+  title?: string
+  body?: Document
+  properties?: {
+    status?: string
+    classification?: string
+    reviewIntervalMonths?: number | null
+    custom?: Record<string, string>
+  }
+}
+
+export type PageVersion = {
+  version: number
+  title: string
+  body?: Document
+  text?: string
+  authorId?: string
+  authorName: string
+  createdAt: string
+  approvedByName?: string
+  approvedAt?: string
+}
+
+export type PageView = Page & {
+  spaceKey: string
+  watching: boolean
+  watchers: number
+  properties: PageProperties
+  ancestors: {
+    id: string
+    title: string
+  }[]
+  canEdit: boolean
+  restricted: boolean
+  approval: PageApproval
+}
+
+export type PasswordLink = {
+  /** One-time link to the set-password page */
+  link: string
+  purpose: 'invite' | 'reset'
+  emailSent: boolean
+}
+
+export type PrincipalType = 'user' | 'group'
+
+export type Priority = 'lowest' | 'low' | 'medium' | 'high' | 'highest'
+
+export type RecurrenceInput = {
+  /** May use {{date}}, {{year}}, {{month}} and {{quarter}} */
+  title: string
+  description?: string
+  /** Item type key */
+  type: string
+  /** Ring on the annual wheel */
+  category?: string
+  /** RFC 5545 RRULE subset: FREQ, INTERVAL, BYMONTH, BYMONTHDAY, BYDAY, COUNT, UNTIL */
+  rrule: string
+  startDate: string
+  /** Create the item this many days before it is due */
+  leadDays?: number
+  ownerId?: string | null
+  priority?: string
+  active?: boolean
+}
+
+export type RequirementRef = {
+  id: string
+  frameworkKey: string
+  frameworkName: string
+  ref: string
+  title: string
+}
+
+export type RestrictionPrincipal = {
+  type: PrincipalType
+  id: string
+  name?: string
+}
+
+export type Restrictions = {
+  view: RestrictionPrincipal[]
+  edit: RestrictionPrincipal[]
+}
+
+export type Risk = {
+  itemId: string
+  category: string
+  owner: UserRef | null
+  threat: string
+  vulnerability: string
+  assets: string
+  likelihood: number | null
+  impact: number | null
+  inherentScore: number | null
+  inherentLevel: RiskLevel | null
+  treatment: Treatment
+  treatmentPlan: string
+  residualLikelihood: number | null
+  residualImpact: number | null
+  residualScore: number | null
+  residualLevel: RiskLevel | null
+  aboveAppetite: boolean
+  reviewDate: string | null
+  reviewDue: boolean
+  acceptance: {
+    status: '' | 'pending' | 'approved' | 'rejected'
+    requestedBy: UserRef | null
+    decidedBy: UserRef | null
+    decidedAt: string | null
+    note: string
+  }
+  updatedAt: string | null
+}
+
+export type RiskInput = {
+  category?: string
+  ownerId?: string | null
+  threat?: string
+  vulnerability?: string
+  assets?: string
+  likelihood?: number | null
+  impact?: number | null
+  treatment?: Treatment
+  treatmentPlan?: string
+  residualLikelihood?: number | null
+  residualImpact?: number | null
+  reviewDate?: string | null
+}
+
+export type RiskLevel = {
+  name: string
+  color: string
+  min: number
+}
+
+export type RiskMatrix = {
+  /** Labels from lowest to highest */
+  likelihood: string[]
+  impact: string[]
+  levels: {
+    name: string
+    color: string
+    /** Lowest score in this level */
+    min: number
+  }[]
+  /** Highest score accepted without a global admin */
+  appetite: number
+  approver: 'space_admin' | 'admin'
+}
+
+export type RiskView = Risk & {
+  /** The user can approve or reject an acceptance */
+  canDecide: boolean
+  /** Acceptance above appetite needs a space admin */
+  needsAdmin: boolean
+}
+
+export type SavedView = SavedViewInput & {
+  id: string
+  ownerId: string
+  ownerName: string
+  updatedAt: string
+}
+
+export type SavedViewInput = {
+  kind?: 'list' | 'board'
+  name?: string
+  /** Item query for list views */
+  query?: string
+  /** Board settings such as type filter and swimlanes */
+  config?: Record<string, unknown>
+  shared?: boolean
+}
+
+export type Scoring = {
+  model: 'rice' | 'ice' | 'value_effort' | 'weighted'
+  /**
+   * Model inputs mapped to number or rating field keys. rice: reach, impact, confidence (%), effort;
+   * ice: impact, confidence, ease; value_effort: value, effort.
+   */
+  inputs?: Record<string, string>
+  /** Weighted model, score = sum(weight * value) */
+  criteria?: {
+    field: string
+    weight: number
+  }[]
+  /** Field key on the portfolio matrix's horizontal axis */
+  matrixX?: string
+  /** Field key on the vertical axis */
+  matrixY?: string
+}
+
+export type Space = {
+  id: string
+  key: string
+  name: string
+  description: string
+  type: SpaceType
+  createdBy?: string
+  createdAt: string
+  updatedAt: string
+  archivedAt?: string
+  /** False hides the space from the assistant and MCP clients */
+  aiEnabled: boolean
+  myRole?: SpaceRole
+}
+
+export type SpaceRole = 'viewer' | 'editor' | 'admin'
+
+export type SpaceType = 'product' | 'management-system' | 'team' | 'general'
+
+export type Status = {
+  /** Omit for a new status */
+  id: string
+  name: string
+  category: 'todo' | 'in_progress' | 'done'
+  position: number
+  wipLimit: number | null
+}
+
+export type TemplateProperties = {
+  status: PageStatus
+  classification: Classification
+  reviewIntervalMonths: number | null
+  custom: Record<string, string>
+}
+
+export type Transition = {
+  /** Status name; empty means from any status */
+  from: string
+  /** Status name */
+  to: string
+  name: string
+  requiredRole: 'editor' | 'admin' | null
+  requiredFields: string[]
+}
+
+export type Treatment = '' | 'mitigate' | 'accept' | 'transfer' | 'avoid'
+
+export type User = {
+  id: string
+  email: string
+  displayName: string
+  globalRole: 'admin' | 'member' | 'guest'
+  status: 'active' | 'disabled'
+  createdAt: string
+  lastLoginAt?: string
+}
+
+export type UserRef = {
+  id: string
+  displayName: string
+  email: string
+}
+
+export type WebhookDelivery = {
+  id: string
+  event: string
+  status: 'pending' | 'processed' | 'ignored' | 'failed'
+  result: string
+  receivedAt: string
+  processedAt: string | null
+  payload?: Record<string, unknown>
+}
+
+/** Dotted paths into the JSON payload, e.g. issue.labels.0.name. */
+export type WebhookMapping = {
+  /** Path of the event name */
+  event?: string
+  /** Path of a value containing an item key such as PROD-12 */
+  itemKey?: string
+  /** Custom field to match against the value at matchPath */
+  matchField?: string
+  matchPath?: string
+  /** Rule variables; {{name}} in rule actions takes the value at the path */
+  fields?: Record<string, string>
+  /** Create an item when nothing matches */
+  create?: {
+    /** Item type key */
+    type: string
+    /** Title template, e.g. Incident: {{title}} */
+    title: string
+    /** Only for these events; empty means any */
+    events?: string[]
+    /** Custom field that stores the matchPath value */
+    field?: string
+  } | null
+}
+
+export type Workflow = {
+  id: string
+  spaceId: string
+  name: string
+  statuses: Status[]
+  transitions: Transition[]
+}

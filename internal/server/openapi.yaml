@@ -2959,26 +2959,71 @@ components:
         title: { type: string }
         description: { type: string }
         ownerId: { type: string, format: uuid, nullable: true }
-        status: { type: string, enum: [planned, in_progress, implemented, not_applicable] }
-        effectiveness: { type: string, enum: ["", effective, partially_effective, ineffective] }
+        status: { $ref: "#/components/schemas/ControlStatus" }
+        effectiveness: { $ref: "#/components/schemas/Effectiveness" }
         testFrequencyMonths: { type: integer, nullable: true }
         lastTestedAt: { type: string, format: date, nullable: true }
         evidence: { type: string }
         requirementIds: { type: array, items: { type: string, format: uuid } }
         scheduleTests: { type: boolean, description: Create recurring test items every testFrequencyMonths }
+    ControlStatus:
+      type: string
+      enum: [planned, in_progress, implemented, not_applicable]
+    Effectiveness:
+      type: string
+      enum: ["", effective, partially_effective, ineffective]
+    ControlLinkKind:
+      type: string
+      enum: [mitigates, evidence, policy]
+    RequirementRef:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        frameworkKey: { type: string }
+        frameworkName: { type: string }
+        ref: { type: string }
+        title: { type: string }
+    ControlLink:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/ControlLinkKind" }
+        itemKey: { type: string, x-optional: true }
+        pageId: { type: string, format: uuid, x-optional: true }
+        title: { type: string }
+        spaceKey: { type: string }
+        done: { type: boolean }
+    ControlRef:
+      type: object
+      description: A control linked to an item
+      properties:
+        id: { type: string, format: uuid }
+        ref: { type: string }
+        title: { type: string }
+        spaceKey: { type: string }
+        status: { $ref: "#/components/schemas/ControlStatus" }
+        kind: { anyOf: [{ $ref: "#/components/schemas/ControlLinkKind" }, { const: "" }] }
     Control:
       type: object
       properties:
         id: { type: string, format: uuid }
+        spaceId: { type: string, format: uuid }
         spaceKey: { type: string }
         ref: { type: string }
         title: { type: string }
-        status: { type: string }
-        effectiveness: { type: string }
-        nextTestDue: { type: string, format: date, nullable: true }
+        description: { type: string }
+        owner: { anyOf: [{ anyOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }, { type: "null" }] }
+        status: { $ref: "#/components/schemas/ControlStatus" }
+        effectiveness: { $ref: "#/components/schemas/Effectiveness" }
+        testFrequencyMonths: { type: [integer, "null"] }
+        lastTestedAt: { type: [string, "null"], format: date }
+        nextTestDue: { type: [string, "null"], format: date }
         testOverdue: { type: boolean }
-        requirements: { type: array, items: { type: object } }
-        links: { type: array, items: { type: object } }
+        testsScheduled: { type: boolean, description: Recurring test items are scheduled }
+        evidence: { type: string }
+        requirements: { type: array, items: { $ref: "#/components/schemas/RequirementRef" } }
+        links: { type: array, items: { $ref: "#/components/schemas/ControlLink" } }
+        updatedAt: { type: string, format: date-time }
     RiskMatrix:
       type: object
       properties:
@@ -3004,24 +3049,58 @@ components:
         assets: { type: string }
         likelihood: { type: integer, nullable: true }
         impact: { type: integer, nullable: true }
-        treatment: { type: string, enum: ["", mitigate, accept, transfer, avoid] }
+        treatment: { $ref: "#/components/schemas/Treatment" }
         treatmentPlan: { type: string }
         residualLikelihood: { type: integer, nullable: true }
         residualImpact: { type: integer, nullable: true }
         reviewDate: { type: string, format: date, nullable: true }
+    RiskLevel:
+      type: object
+      properties:
+        name: { type: string }
+        color: { type: string }
+        min: { type: integer }
+    Treatment:
+      type: string
+      enum: ["", mitigate, accept, transfer, avoid]
     Risk:
+      type: object
+      properties:
+        itemId: { type: string, format: uuid }
+        category: { type: string }
+        owner: { anyOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
+        threat: { type: string }
+        vulnerability: { type: string }
+        assets: { type: string }
+        likelihood: { type: [integer, "null"] }
+        impact: { type: [integer, "null"] }
+        inherentScore: { type: [integer, "null"] }
+        inherentLevel: { anyOf: [{ $ref: "#/components/schemas/RiskLevel" }, { type: "null" }] }
+        treatment: { $ref: "#/components/schemas/Treatment" }
+        treatmentPlan: { type: string }
+        residualLikelihood: { type: [integer, "null"] }
+        residualImpact: { type: [integer, "null"] }
+        residualScore: { type: [integer, "null"] }
+        residualLevel: { anyOf: [{ $ref: "#/components/schemas/RiskLevel" }, { type: "null" }] }
+        aboveAppetite: { type: boolean }
+        reviewDate: { type: [string, "null"], format: date }
+        reviewDue: { type: boolean }
+        acceptance:
+          type: object
+          properties:
+            status: { type: string, enum: ["", pending, approved, rejected] }
+            requestedBy: { anyOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
+            decidedBy: { anyOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
+            decidedAt: { type: [string, "null"], format: date-time }
+            note: { type: string }
+        updatedAt: { type: [string, "null"], format: date-time }
+    RiskView:
       allOf:
-        - $ref: "#/components/schemas/RiskInput"
+        - $ref: "#/components/schemas/Risk"
         - type: object
           properties:
-            itemId: { type: string, format: uuid }
-            inherentScore: { type: integer, nullable: true }
-            residualScore: { type: integer, nullable: true }
-            aboveAppetite: { type: boolean }
-            reviewDue: { type: boolean }
-            acceptance: { type: object }
-            canDecide: { type: boolean }
-            needsAdmin: { type: boolean }
+            canDecide: { type: boolean, description: The user can approve or reject an acceptance }
+            needsAdmin: { type: boolean, description: Acceptance above appetite needs a space admin }
     NotificationSettings:
       type: object
       required: [email]
@@ -3046,7 +3125,7 @@ components:
         globalRole: { type: string, enum: [admin, member, guest] }
         status: { type: string, enum: [active, disabled] }
         createdAt: { type: string, format: date-time }
-        lastLoginAt: { type: string, format: date-time }
+        lastLoginAt: { type: string, format: date-time, x-optional: true }
 
     AdminUser:
       allOf:
@@ -3091,9 +3170,9 @@ components:
         prefix: { type: string }
         readOnly: { type: boolean }
         createdAt: { type: string, format: date-time }
-        expiresAt: { type: string, format: date-time }
-        lastUsedAt: { type: string, format: date-time }
-        revokedAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time, x-optional: true }
+        lastUsedAt: { type: string, format: date-time, x-optional: true }
+        revokedAt: { type: string, format: date-time, x-optional: true }
 
     Group:
       type: object
@@ -3143,12 +3222,12 @@ components:
         name: { type: string }
         description: { type: string }
         type: { $ref: "#/components/schemas/SpaceType" }
-        createdBy: { type: string, format: uuid }
+        createdBy: { type: string, format: uuid, x-optional: true }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
-        archivedAt: { type: string, format: date-time }
+        archivedAt: { type: string, format: date-time, x-optional: true }
         aiEnabled: { type: boolean, description: False hides the space from the assistant and MCP clients }
-        myRole: { $ref: "#/components/schemas/SpaceRole" }
+        myRole: { $ref: "#/components/schemas/SpaceRole", x-optional: true }
 
     Member:
       type: object
@@ -3157,7 +3236,7 @@ components:
         principalType: { $ref: "#/components/schemas/PrincipalType" }
         principalId: { type: string, format: uuid }
         name: { type: string }
-        email: { type: string }
+        email: { type: string, x-optional: true }
         role: { $ref: "#/components/schemas/SpaceRole" }
 
     Document:
@@ -3166,7 +3245,7 @@ components:
       required: [type]
       properties:
         type: { const: doc }
-        content: { type: array, items: { type: object } }
+        content: { type: array, items: { type: object }, x-optional: true }
 
     PageNode:
       type: object
@@ -3190,8 +3269,8 @@ components:
         title: { type: string }
         body: { $ref: "#/components/schemas/Document" }
         version: { type: integer }
-        createdBy: { type: string, format: uuid }
-        updatedBy: { type: string, format: uuid }
+        createdBy: { type: string, format: uuid, x-optional: true }
+        updatedBy: { type: string, format: uuid, x-optional: true }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
 
@@ -3199,7 +3278,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/Page"
         - type: object
-          required: [spaceKey, ancestors, canEdit, restricted, watching, watchers]
+          required: [spaceKey, ancestors, canEdit, restricted, watching, watchers, properties, approval]
           properties:
             spaceKey: { type: string }
             watching: { type: boolean }
@@ -3215,6 +3294,28 @@ components:
                   title: { type: string }
             canEdit: { type: boolean }
             restricted: { type: boolean }
+            approval: { $ref: "#/components/schemas/PageApproval" }
+    PageApproval:
+      type: object
+      properties:
+        required: { type: boolean, description: Changes go through approval }
+        approvers: { type: array, items: { $ref: "#/components/schemas/RestrictionPrincipal" } }
+        draft: { anyOf: [{ $ref: "#/components/schemas/PageDraft" }, { type: "null" }] }
+        canApprove: { type: boolean }
+        canManage: { type: boolean }
+    PageDraft:
+      type: object
+      properties:
+        title: { type: string }
+        body: { $ref: "#/components/schemas/Document", x-optional: true }
+        authorId: { type: [string, "null"], format: uuid }
+        authorName: { type: string }
+        baseVersion: { type: integer }
+        state: { type: string, enum: [pending, rejected] }
+        decidedByName: { type: string }
+        decisionComment: { type: string }
+        submittedAt: { type: string, format: date-time }
+        decidedAt: { type: [string, "null"], format: date-time }
 
     PageVersion:
       type: object
@@ -3222,11 +3323,13 @@ components:
       properties:
         version: { type: integer }
         title: { type: string }
-        body: { $ref: "#/components/schemas/Document" }
-        text: { type: string }
-        authorId: { type: string, format: uuid }
+        body: { $ref: "#/components/schemas/Document", x-optional: true }
+        text: { type: string, x-optional: true }
+        authorId: { type: string, format: uuid, x-optional: true }
         authorName: { type: string }
         createdAt: { type: string, format: date-time }
+        approvedByName: { type: string, x-optional: true }
+        approvedAt: { type: string, format: date-time, x-optional: true }
 
     ItemRestrictions:
       type: object
@@ -3251,7 +3354,7 @@ components:
       properties:
         type: { $ref: "#/components/schemas/PrincipalType" }
         id: { type: string, format: uuid }
-        name: { type: string, readOnly: true }
+        name: { type: string, readOnly: true, x-optional: true }
 
     Status:
       type: object
@@ -3295,29 +3398,32 @@ components:
         required: { type: boolean }
         group: { type: string, enum: ["", screening], description: Screening fields are shown as a checklist }
         createsType: { type: string, description: "yes_no fields: answering yes creates a linked item of this type" }
+        restrictedGroups: { type: array, items: { type: string, format: uuid }, description: Groups that may see and change the value; empty means everyone }
         createsTitle: { type: string, description: "Title template for that item; {{title}} and {{key}} expand" }
 
     Scoring:
-      type: [object, "null"]
+      type: object
       required: [model]
       properties:
         model: { type: string, enum: [rice, ice, value_effort, weighted] }
         inputs:
           type: object
+          x-optional: true
           additionalProperties: { type: string }
           description: |
             Model inputs mapped to number or rating field keys. rice: reach, impact, confidence (%), effort;
             ice: impact, confidence, ease; value_effort: value, effort.
         criteria:
           type: array
+          x-optional: true
           description: Weighted model, score = sum(weight * value)
           items:
             type: object
             properties:
               field: { type: string }
               weight: { type: number }
-        matrixX: { type: string, description: Field key on the portfolio matrix's horizontal axis }
-        matrixY: { type: string, description: Field key on the vertical axis }
+        matrixX: { type: string, description: Field key on the portfolio matrix's horizontal axis, x-optional: true }
+        matrixY: { type: string, description: Field key on the vertical axis, x-optional: true }
 
     ItemType:
       type: object
@@ -3332,7 +3438,7 @@ components:
         level: { type: integer, minimum: 0, maximum: 9, description: Parents must have a higher level }
         position: { type: integer, readOnly: true }
         fields: { type: array, items: { $ref: "#/components/schemas/FieldDef" } }
-        scoring: { $ref: "#/components/schemas/Scoring" }
+        scoring: { anyOf: [{ $ref: "#/components/schemas/Scoring" }, { type: "null" }] }
         risk: { type: boolean, description: Items get risk scoring and appear in the risk register }
         milestone: { type: boolean, description: Items show as a point at their due date on the timeline }
         dueInDays: { type: integer, minimum: 0, maximum: 365, description: "New items without a due date get one this many days out (0 = none)" }
@@ -3342,7 +3448,7 @@ components:
       enum: [lowest, low, medium, high, highest]
 
     UserRef:
-      type: [object, "null"]
+      type: object
       properties:
         id: { type: string, format: uuid }
         displayName: { type: string }
@@ -3385,9 +3491,9 @@ components:
         parentKey: { type: [string, "null"] }
         parentTitle: { type: [string, "null"] }
         title: { type: string }
-        description: { $ref: "#/components/schemas/Document" }
-        assignee: { $ref: "#/components/schemas/UserRef" }
-        reporter: { $ref: "#/components/schemas/UserRef" }
+        description: { $ref: "#/components/schemas/Document", x-optional: true }
+        assignee: { anyOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
+        reporter: { anyOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
         priority: { $ref: "#/components/schemas/Priority" }
         labels: { type: array, items: { type: string } }
         startDate: { type: [string, "null"], format: date }
@@ -3413,7 +3519,7 @@ components:
         itemKey: { type: string }
         itemTitle: { type: string }
         statusName: { type: string }
-        statusCategory: { type: string }
+        statusCategory: { type: string, enum: [todo, in_progress, done] }
         typeColor: { type: string }
 
     ItemView:
@@ -3431,7 +3537,7 @@ components:
             properties:
               id: { type: string, format: uuid }
               name: { type: string }
-              category: { type: string }
+              category: { type: string, enum: [todo, in_progress, done] }
               label: { type: string }
         children: { type: array, items: { $ref: "#/components/schemas/Item" } }
         links: { type: array, items: { $ref: "#/components/schemas/ItemLink" } }
@@ -3439,27 +3545,38 @@ components:
         myRole: { type: string, enum: [viewer, editor, admin] }
         fieldUsers: { type: object, additionalProperties: { $ref: "#/components/schemas/UserRef" } }
         externalLinks: { type: array, items: { $ref: "#/components/schemas/ExternalLink" } }
+        watching: { type: boolean }
+        watchers: { type: integer }
+        risk: { $ref: "#/components/schemas/RiskView", x-optional: true, description: Only for risk item types }
+        controls: { type: array, items: { $ref: "#/components/schemas/ControlRef" } }
+        restricted: { type: boolean, description: The item or its type has view restrictions }
 
     Comment:
       type: object
       properties:
         id: { type: string, format: uuid }
-        author: { $ref: "#/components/schemas/UserRef" }
+        author: { anyOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
         body: { $ref: "#/components/schemas/Document" }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
 
+    PageStatus:
+      type: string
+      enum: ["", draft, in_review, approved, retired]
+    Classification:
+      type: string
+      enum: ["", public, internal, confidential, restricted]
     PageProperties:
       type: object
       properties:
-        owner: { $ref: "#/components/schemas/UserRef" }
-        status: { type: string }
-        classification: { type: string }
+        owner: { anyOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
+        status: { $ref: "#/components/schemas/PageStatus" }
+        classification: { $ref: "#/components/schemas/Classification" }
         reviewDate: { type: string, format: date, nullable: true }
         reviewIntervalMonths: { type: integer, nullable: true }
         reviewDue: { type: boolean, description: The review date is today or earlier }
         lastReviewedAt: { type: string, format: date-time, nullable: true }
-        lastReviewedBy: { $ref: "#/components/schemas/UserRef" }
+        lastReviewedBy: { anyOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
         custom: { type: object, additionalProperties: { type: string } }
 
     PageTemplateInput:
@@ -3478,16 +3595,25 @@ components:
             reviewIntervalMonths: { type: integer, nullable: true }
             custom: { type: object, additionalProperties: { type: string } }
 
+    TemplateProperties:
+      type: object
+      properties:
+        status: { $ref: "#/components/schemas/PageStatus" }
+        classification: { $ref: "#/components/schemas/Classification" }
+        reviewIntervalMonths: { type: integer, nullable: true }
+        custom: { type: object, additionalProperties: { type: string } }
     PageTemplate:
-      allOf:
-        - $ref: "#/components/schemas/PageTemplateInput"
-        - type: object
-          required: [id, scope]
-          properties:
-            id: { type: string, description: "Built-in templates have ids starting with builtin-" }
-            spaceId: { type: string, format: uuid, nullable: true }
-            scope: { type: string, enum: [builtin, global, space] }
-            updatedAt: { type: string, format: date-time, nullable: true }
+      type: object
+      properties:
+        id: { type: string, description: "Built-in templates have ids starting with builtin-" }
+        spaceId: { type: string, format: uuid, nullable: true }
+        scope: { type: string, enum: [builtin, global, space] }
+        name: { type: string }
+        description: { type: string }
+        title: { type: string }
+        body: { $ref: "#/components/schemas/Document" }
+        properties: { $ref: "#/components/schemas/TemplateProperties" }
+        updatedAt: { type: string, format: date-time, nullable: true }
 
     Attachment:
       type: object
@@ -3501,7 +3627,7 @@ components:
         contentType: { type: string, description: Detected from the content, not trusted from the upload }
         size: { type: integer, format: int64 }
         sha256: { type: string }
-        uploadedBy: { $ref: "#/components/schemas/UserRef" }
+        uploadedBy: { anyOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
         createdAt: { type: string, format: date-time }
         url: { type: string, description: Download path }
 
@@ -3511,11 +3637,11 @@ components:
       properties:
         id: { type: string, format: uuid }
         parentId: { type: string, format: uuid, nullable: true }
-        author: { $ref: "#/components/schemas/UserRef" }
+        author: { anyOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
         body: { $ref: "#/components/schemas/Document" }
         quote: { type: string, description: "Page text the thread is anchored to; empty for replies and general comments" }
         resolvedAt: { type: string, format: date-time, nullable: true }
-        resolvedBy: { $ref: "#/components/schemas/UserRef" }
+        resolvedBy: { anyOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
 
@@ -3524,11 +3650,11 @@ components:
       required: [type]
       properties:
         type: { type: string, enum: [transition, assign, add_label, comment, update] }
-        status: { type: string, description: "transition: target status name" }
-        user: { type: string, description: "assign: user id, reporter or none" }
-        label: { type: string }
-        text: { type: string, description: "comment: text with {{url}}, {{ref}}, {{title}}, {{user}} placeholders from the event" }
-        patch: { type: object, additionalProperties: true, description: "update: an item patch" }
+        status: { type: string, description: "transition: target status name", x-optional: true }
+        user: { type: string, description: "assign: user id, reporter or none", x-optional: true }
+        label: { type: string, x-optional: true }
+        text: { type: string, description: "comment: text with {{url}}, {{ref}}, {{title}}, {{user}} placeholders from the event", x-optional: true }
+        patch: { type: object, additionalProperties: true, description: "update: an item patch", x-optional: true }
 
     AutomationRule:
       type: object
@@ -3559,28 +3685,30 @@ components:
         enabled: { type: boolean }
         createdAt: { type: string, format: date-time }
         webhookUrl: { type: string, description: URL to configure in GitLab }
-        secret: { type: string, description: Secret token for GitLab; only returned on create }
+        secret: { type: string, description: Secret token for GitLab; only returned on create, x-optional: true }
 
     WebhookMapping:
       type: object
       description: Dotted paths into the JSON payload, e.g. issue.labels.0.name.
       properties:
-        event: { type: string, description: Path of the event name }
-        itemKey: { type: string, description: Path of a value containing an item key such as PROD-12 }
-        matchField: { type: string, description: Custom field to match against the value at matchPath }
-        matchPath: { type: string }
+        event: { type: string, description: Path of the event name, x-optional: true }
+        itemKey: { type: string, description: Path of a value containing an item key such as PROD-12, x-optional: true }
+        matchField: { type: string, description: Custom field to match against the value at matchPath, x-optional: true }
+        matchPath: { type: string, x-optional: true }
         fields:
           type: object
+          x-optional: true
           additionalProperties: { type: string }
           description: Rule variables; {{name}} in rule actions takes the value at the path
         create:
           type: [object, "null"]
+          x-optional: true
           description: Create an item when nothing matches
           properties:
             type: { type: string, description: Item type key }
             title: { type: string, description: "Title template, e.g. Incident: {{title}}" }
-            events: { type: array, items: { type: string }, description: Only for these events; empty means any }
-            field: { type: string, description: Custom field that stores the matchPath value }
+            events: { type: array, items: { type: string }, description: Only for these events; empty means any, x-optional: true }
+            field: { type: string, description: Custom field that stores the matchPath value, x-optional: true }
 
     InboundWebhookInput:
       type: object
@@ -3600,7 +3728,7 @@ components:
         enabled: { type: boolean }
         createdAt: { type: string, format: date-time }
         webhookUrl: { type: string }
-        secret: { type: string, description: Only returned on create }
+        secret: { type: string, description: Only returned on create, x-optional: true }
 
     OutboundWebhookInput:
       type: object
@@ -3639,6 +3767,7 @@ components:
         sentAt: { type: [string, "null"], format: date-time }
         payload:
           type: object
+          x-optional: true
           description: "Envelope: id, event, occurredAt, space, actor and data"
 
     WebhookDelivery:
@@ -3650,7 +3779,7 @@ components:
         result: { type: string }
         receivedAt: { type: string, format: date-time }
         processedAt: { type: [string, "null"], format: date-time }
-        payload: { type: object }
+        payload: { type: object, x-optional: true }
 
     ExternalLink:
       type: object

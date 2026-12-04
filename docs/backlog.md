@@ -71,8 +71,6 @@ first. Milestones match section 13 of the [spec](spec.md).
 ## Later
 
 
-- Generate frontend TypeScript types from `openapi.yaml` (F-10 follow-up; the spec and a route test exist, types are hand-written for now).
-
 - OAuth 2.1 for MCP clients, SCIM provisioning, Graph-based group sync.
 - Jira and Confluence importers.
 - Outbound GitLab sync (create issues from stories, two-way status).

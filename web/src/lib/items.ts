@@ -44,7 +44,7 @@ export const typeColorClass: Record<string, string> = {
   pink: 'bg-pink-500',
 }
 
-export const typeColors = Object.keys(typeColorClass)
+export const typeColors = Object.keys(typeColorClass) as ItemType['color'][]
 
 export const categoryClass: Record<StatusCategory, string> = {
   todo: 'bg-slate-100 text-slate-700',
