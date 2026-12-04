@@ -15,7 +15,7 @@ This guide covers, in order:
 6. [Optional: email](#6-optional-email)
 7. [Optional: attachments in S3](#7-optional-attachments-in-s3)
 8. [Optional: GitLab](#8-optional-gitlab)
-9. [Optional: AI assistant (AWS Bedrock) and MCP](#9-optional-ai-assistant-aws-bedrock-and-mcp)
+9. [Optional: AI assistant and MCP](#9-optional-ai-assistant-and-mcp)
 10. [Operations: health, backups, upgrades](#10-operations)
 
 Every setting is an environment variable. The full list is in the
@@ -262,7 +262,7 @@ working.
 See [GitLab integration](../README.md#gitlab-integration) in the README. The
 GitLab server must be able to reach `PROWIKI_BASE_URL`.
 
-## 9. Optional: AI assistant (AWS Bedrock) and MCP
+## 9. Optional: AI assistant and MCP
 
 Nothing is sent to an AI model until an admin turns it on under
 **Administration > AI settings**. Spaces can opt out under their settings.
@@ -291,6 +291,22 @@ Nothing is sent to an AI model until an admin turns it on under
 3. Under **Administration > AI settings**, turn the assistant on, set the
    region and the model or inference profile id, and choose which write
    actions run without asking the user first.
+
+### Assistant (Claude API, OpenAI, Azure OpenAI or a compatible server)
+
+Set the API key as an environment variable, then choose the provider under
+**Administration > AI settings**:
+
+| Provider | Key variable | Settings |
+|---|---|---|
+| Claude API | `PROWIKI_ANTHROPIC_API_KEY` | Model (default `claude-opus-5-5`); optional gateway URL |
+| OpenAI | `PROWIKI_OPENAI_API_KEY` | Model, such as `gpt-5` |
+| OpenAI-compatible (vLLM, Ollama, LiteLLM) | `PROWIKI_OPENAI_API_KEY`, if the server needs one | Model and server URL, such as `http://ollama:11434/v1` |
+| Azure OpenAI | `PROWIKI_AZURE_OPENAI_API_KEY` | Resource endpoint, such as `https://my-resource.openai.azure.com`, and the deployment name |
+
+Azure OpenAI is called through its v1 API (`/openai/v1`), so no API version
+is needed. Keys are never stored in the database, and the settings page shows
+whether each one is set. The model must support tool (function) calling.
 
 Every assistant run is listed on the AI settings page, and every change it
 makes is in the audit log as the user who asked.

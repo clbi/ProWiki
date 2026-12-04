@@ -23,8 +23,8 @@ your data stays yours, and sign-in works with Entra ID, Keycloak or built-in acc
   and risk reviews, and creates the tasks for you ahead of time.
 - **Developers stay in GitLab.** Webhooks and automation rules move stories when branches, merge
   requests and pipelines change. Generic webhooks connect anything else.
-- **AI that works for you, on your terms.** Connect your own AWS Bedrock model to an in-app
-  assistant, or let GitHub Copilot and Claude query ProWiki over MCP. Every change is proposed,
+- **AI that works for you, on your terms.** Connect your own model (AWS Bedrock, the Claude API,
+  Azure OpenAI, OpenAI or a self-hosted OpenAI-compatible server) to an in-app assistant, or let GitHub Copilot and Claude query ProWiki over MCP. Every change is proposed,
   logged and attributed.
 - **Fine-grained access.** Roles per space, plus restrictions on single pages, items, item types and
   even individual fields.
@@ -46,7 +46,7 @@ your data stays yours, and sign-in works with Entra ID, Keycloak or built-in acc
 | Compliance | Framework library (ISO 27001, ISO 27701, GDPR, NIS2) or your own import, controls with owners, tests and evidence, Statement of Applicability, coverage |
 | Management systems | ISMS and PIMS templates, annual wheel, recurring work with lead time, control tests scheduled automatically |
 | Integrations | GitLab webhooks, generic inbound and outbound webhooks, automation rules, Excel and CSV exports, full space export |
-| AI | In-app assistant on AWS Bedrock with proposals you confirm, MCP server for Copilot and other clients, per-space opt-out, run log |
+| AI | In-app assistant on AWS Bedrock, the Claude API, Azure OpenAI, OpenAI or an OpenAI-compatible server, with proposals you confirm, MCP server for Copilot and other clients, per-space opt-out, run log |
 | Platform | Single binary with the frontend embedded, Postgres (Supabase works), OIDC with Entra ID and Keycloak, local accounts, API tokens, OpenAPI spec, audit log |
 
 ## User guide
@@ -111,6 +111,9 @@ follow the [deployment guide](docs/deployment.md).
 | `PROWIKI_S3_ACCESS_KEY_ID`, `PROWIKI_S3_SECRET_ACCESS_KEY` | (required with a bucket) | Credentials with put, get and delete rights on the bucket. |
 | `PROWIKI_S3_PATH_STYLE` | `false` | Use `endpoint/bucket/key` URLs (needed by MinIO and most self-hosted stores). |
 | `PROWIKI_S3_PREFIX` | | Prefix for object keys, e.g. `prowiki/`. |
+| `PROWIKI_ANTHROPIC_API_KEY` | (falls back to `ANTHROPIC_API_KEY`) | Key for the assistant when the provider is the Claude API. |
+| `PROWIKI_OPENAI_API_KEY` | (falls back to `OPENAI_API_KEY`) | Key for OpenAI, or for an OpenAI-compatible server that needs one. |
+| `PROWIKI_AZURE_OPENAI_API_KEY` | (falls back to `AZURE_OPENAI_API_KEY`) | Key for an Azure OpenAI resource. |
 | `PROWIKI_OIDC_PROVIDERS` | | Comma-separated provider ids, e.g. `entra,keycloak`. Each id is configured with the variables below. |
 
 ### Identity providers

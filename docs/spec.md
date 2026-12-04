@@ -280,10 +280,12 @@ Modeled after Confluence, with one model for pages and items.
 
 ### 8.1 In-app assistant (bring your own model)
 
-- Provider abstraction; first provider is AWS Bedrock (Converse API with tool
-  use), configured with region, model ID and credentials (IAM role, access
-  keys or environment). Other providers (Azure OpenAI, Anthropic API, OpenAI,
-  local OpenAI-compatible) can be added behind the same interface.
+- Provider abstraction with four providers: AWS Bedrock (Converse API with
+  tool use; region, model ID and the AWS credential chain), the Claude API
+  (official Anthropic SDK), OpenAI or any OpenAI-compatible server (Chat
+  Completions), and Azure OpenAI (v1 API, deployment name as the model). API
+  keys come from the environment, never from settings. Claude's reasoning
+  blocks travel with the conversation so tool use works with thinking on.
 - The assistant can use tools that map to the service layer: search, read
   pages and items, create and update items, transition, link, summarize,
   draft pages from templates, suggest risks for an idea, suggest control

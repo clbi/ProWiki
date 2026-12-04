@@ -76,4 +76,3 @@ first. Milestones match section 13 of the [spec](spec.md).
 - Outbound GitLab sync (create issues from stories, two-way status).
 - GitHub and Azure DevOps integrations.
 - Real-time collaborative editing.
-- More AI providers (Azure OpenAI, Anthropic API, OpenAI-compatible).

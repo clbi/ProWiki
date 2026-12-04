@@ -7,9 +7,17 @@ AI always acts as the signed-in user with their permissions, and every change it
 
 ## The assistant
 
-Administrators connect the in-app assistant to your own **AWS Bedrock** account under **AI settings**: pick
-the region and the model, and the server uses its AWS credentials (an instance or task role, web identity or
-access keys). Once it is on, everyone gets an **Assistant** panel.
+Administrators connect the in-app assistant to your own model under **AI settings**. Pick a provider:
+
+- **AWS Bedrock:** choose the region and the model. The server uses its AWS credentials (an instance or
+  task role, web identity or access keys).
+- **Claude API (Anthropic):** the model defaults to Claude Opus 5.5. Optionally set a gateway URL.
+- **Azure OpenAI:** enter the resource endpoint and the deployment name.
+- **OpenAI or OpenAI-compatible:** enter the model, and a server URL for self-hosted servers such as vLLM,
+  Ollama or LiteLLM.
+
+API keys live in the server environment, never in ProWiki, and the settings page shows whether one is set.
+The model must support tool use. Once the assistant is on, everyone gets an **Assistant** panel.
 
 Ask it things such as:
 
