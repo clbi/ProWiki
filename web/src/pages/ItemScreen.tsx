@@ -5,6 +5,7 @@ import { ArrowUpRight, CircleCheck, Eye, EyeOff, CircleDashed, CircleX, GitBranc
 import { type FormEvent, type ReactNode, useState } from 'react'
 import { Attachments } from '../components/Attachments'
 import { DocEditor, DocView } from '../components/Editor'
+import { RiskAssessment } from '../components/RiskBits'
 import { Avatar, CreateItem, PriorityIcon, StatusPill, TypeIcon, UserPicker } from '../components/ItemBits'
 import { Button, ErrorText, Input, Select } from '../components/ui'
 import { useUploader } from '../lib/attachments'
@@ -84,6 +85,7 @@ export function ItemScreen({ spaceKey, itemKey }: { spaceKey: string; itemKey: s
             onSave={(description) => patch.mutateAsync({ description })}
           />
         </Section>
+        {view.data.risk && <RiskAssessment view={view.data} />}
         <Attachments owner={`/items/${item.key}`} canEdit={canEdit} className="mt-6" />
 
         {type.fields.some((f) => f.group === 'screening') && <Screening view={view.data} canEdit={canEdit} onSave={(fields) => save({ fields })} />}

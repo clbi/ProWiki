@@ -1808,6 +1808,117 @@ paths:
         "202": { description: Queued }
         "400": { $ref: "#/components/responses/Error" }
 
+  /risk-matrix:
+    get:
+      operationId: getRiskMatrix
+      summary: The risk matrix used to score risks
+      responses:
+        "200": { $ref: "#/components/responses/RiskMatrix" }
+    put:
+      operationId: saveRiskMatrix
+      summary: Replace the risk matrix (admin). Refused if it would shrink below steps in use.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RiskMatrix" }
+      responses:
+        "200": { $ref: "#/components/responses/RiskMatrix" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /items/{item}/risk:
+    parameters:
+      - $ref: "#/components/parameters/ItemKey"
+    get:
+      operationId: getRisk
+      summary: Risk assessment of an item of a risk type
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Risk" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: updateRisk
+      summary: Assess a risk. Accepting it asks the approvers for a decision.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RiskInput" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Risk" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /items/{item}/risk/decision:
+    parameters:
+      - $ref: "#/components/parameters/ItemKey"
+    post:
+      operationId: decideRiskAcceptance
+      summary: Approve or reject a pending risk acceptance
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [approve]
+              properties:
+                approve: { type: boolean }
+                note: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Risk" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /risks:
+    get:
+      operationId: riskRegister
+      summary: Risk register and heat maps across visible spaces
+      parameters:
+        - { name: space, in: query, schema: { type: string }, description: Space key }
+        - { name: open, in: query, schema: { type: boolean }, description: Leave out done risks }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [matrix, risks, heat]
+                properties:
+                  matrix: { $ref: "#/components/schemas/RiskMatrix" }
+                  risks:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: "#/components/schemas/Risk"
+                        - type: object
+                          properties:
+                            key: { type: string }
+                            title: { type: string }
+                            spaceKey: { type: string }
+                            spaceName: { type: string }
+                            status: { type: string }
+                            statusCategory: { type: string }
+                  heat:
+                    type: object
+                    properties:
+                      inherent: { type: array, items: { type: array, items: { type: integer } } }
+                      residual: { type: array, items: { type: array, items: { type: integer } } }
+
 components:
   securitySchemes:
     session:
@@ -1863,6 +1974,16 @@ components:
             properties:
               file: { type: array, items: { type: string, format: binary } }
   responses:
+    RiskMatrix:
+      description: The risk matrix, and whether the caller may change it
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [matrix, canEdit]
+            properties:
+              matrix: { $ref: "#/components/schemas/RiskMatrix" }
+              canEdit: { type: boolean }
     AttachmentList:
       description: Attachments
       content:
@@ -1919,6 +2040,49 @@ components:
           schema: { $ref: "#/components/schemas/ItemView" }
 
   schemas:
+    RiskMatrix:
+      type: object
+      properties:
+        likelihood: { type: array, items: { type: string }, description: Labels from lowest to highest }
+        impact: { type: array, items: { type: string } }
+        levels:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              color: { type: string }
+              min: { type: integer, description: Lowest score in this level }
+        appetite: { type: integer, description: Highest score accepted without a global admin }
+        approver: { type: string, enum: [space_admin, admin] }
+    RiskInput:
+      type: object
+      properties:
+        category: { type: string }
+        ownerId: { type: string, format: uuid, nullable: true }
+        threat: { type: string }
+        vulnerability: { type: string }
+        assets: { type: string }
+        likelihood: { type: integer, nullable: true }
+        impact: { type: integer, nullable: true }
+        treatment: { type: string, enum: ["", mitigate, accept, transfer, avoid] }
+        treatmentPlan: { type: string }
+        residualLikelihood: { type: integer, nullable: true }
+        residualImpact: { type: integer, nullable: true }
+        reviewDate: { type: string, format: date, nullable: true }
+    Risk:
+      allOf:
+        - $ref: "#/components/schemas/RiskInput"
+        - type: object
+          properties:
+            itemId: { type: string, format: uuid }
+            inherentScore: { type: integer, nullable: true }
+            residualScore: { type: integer, nullable: true }
+            aboveAppetite: { type: boolean }
+            reviewDue: { type: boolean }
+            acceptance: { type: object }
+            canDecide: { type: boolean }
+            needsAdmin: { type: boolean }
     NotificationSettings:
       type: object
       required: [email]

@@ -87,6 +87,11 @@ func ideaType() ItemType {
 	}
 }
 
+func riskType() ItemType {
+	return ItemType{Key: "risk", Name: "Risk", Color: "red", Risk: true,
+		Description: "A risk with likelihood, impact, treatment and residual score. Shows in the risk register."}
+}
+
 func simpleWorkflow() Workflow {
 	return Workflow{
 		Name:        "Simple",
@@ -114,6 +119,7 @@ func SeedDefaults(ctx context.Context, db identity.DB, spaceID, spaceType string
 			{Key: "bug", Name: "Bug", Color: "red", Fields: []FieldDef{
 				{Key: "severity", Name: "Severity", Type: "select", Options: []string{"Minor", "Major", "Critical"}},
 			}},
+			riskType(),
 		}
 	case "management-system":
 		wf = processWorkflow()
@@ -128,6 +134,7 @@ func SeedDefaults(ctx context.Context, db identity.DB, spaceID, spaceType string
 				{Key: "audit", Name: "Audit", Type: "text"},
 				{Key: "requirement", Name: "Requirement", Type: "text"},
 			}},
+			riskType(),
 		}
 	default:
 		wf = simpleWorkflow()

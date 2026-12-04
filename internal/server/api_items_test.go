@@ -42,7 +42,7 @@ func TestItemsAPI(t *testing.T) {
 
 	// Seeded defaults for a product space.
 	var types struct{ ItemTypes []struct{ Key string } }
-	if code := owner.do("GET", "/api/v1/spaces/PROD/item-types", "", &types); code != 200 || len(types.ItemTypes) != 6 || types.ItemTypes[0].Key != "initiative" {
+	if code := owner.do("GET", "/api/v1/spaces/PROD/item-types", "", &types); code != 200 || len(types.ItemTypes) != 7 || types.ItemTypes[0].Key != "initiative" {
 		t.Fatalf("item types: %d %+v", code, types)
 	}
 	var wfs struct {
