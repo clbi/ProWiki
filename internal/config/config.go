@@ -30,7 +30,31 @@ type Config struct {
 	ShutdownTimeout time.Duration
 	// DevMode enables development helpers. Never enable in production.
 	DevMode bool
+
+	// OIDCProviders are the configured identity providers, in display order.
+	OIDCProviders []OIDCProvider
+	// BootstrapAdminEmail always gets the admin role when signing in.
+	BootstrapAdminEmail string
+	// DefaultRole is the global role for users created at first login.
+	DefaultRole string
+	// SessionTTL is how long a browser session lasts without activity.
+	SessionTTL time.Duration
 }
+
+// OIDCProvider configures one OpenID Connect identity provider.
+type OIDCProvider struct {
+	ID           string // short id used in URLs, e.g. "entra"
+	Type         string // entra, keycloak or generic
+	Name         string // shown on the login page
+	Issuer       string // issuer URL
+	ClientID     string
+	ClientSecret string
+	GroupsClaim  string   // token claim holding group ids
+	Scopes       []string // requested scopes
+}
+
+// SecureCookies reports whether cookies should be marked Secure.
+func (c Config) SecureCookies() bool { return strings.HasPrefix(c.BaseURL, "https://") }
 
 // Load reads configuration from the environment.
 func Load() (Config, error) {
@@ -61,6 +85,21 @@ func load(getenv func(string) string) (Config, error) {
 	}
 	if err := c.LogLevel.UnmarshalText([]byte(valueOr(getenv("PROWIKI_LOG_LEVEL"), "info"))); err != nil {
 		return c, fmt.Errorf("PROWIKI_LOG_LEVEL: %w", err)
+	}
+
+	c.BootstrapAdminEmail = strings.TrimSpace(getenv("PROWIKI_BOOTSTRAP_ADMIN_EMAIL"))
+	c.DefaultRole = valueOr(getenv("PROWIKI_DEFAULT_ROLE"), "member")
+	if c.DefaultRole != "member" && c.DefaultRole != "guest" {
+		return c, fmt.Errorf("PROWIKI_DEFAULT_ROLE must be member or guest")
+	}
+	c.SessionTTL = 8 * time.Hour
+	if v := getenv("PROWIKI_SESSION_TTL"); v != "" {
+		if c.SessionTTL, err = time.ParseDuration(v); err != nil {
+			return c, fmt.Errorf("PROWIKI_SESSION_TTL: %w", err)
+		}
+	}
+	if c.OIDCProviders, err = loadProviders(getenv); err != nil {
+		return c, err
 	}
 
 	if c.DatabaseURL == "" {
@@ -99,4 +138,55 @@ func validIdentifier(s string) bool {
 		}
 	}
 	return true
+}
+
+// loadProviders reads PROWIKI_OIDC_PROVIDERS (comma-separated ids) and
+// PROWIKI_OIDC_<ID>_* settings for each.
+func loadProviders(getenv func(string) string) ([]OIDCProvider, error) {
+	var out []OIDCProvider
+	for _, id := range strings.Split(getenv("PROWIKI_OIDC_PROVIDERS"), ",") {
+		id = strings.TrimSpace(strings.ToLower(id))
+		if id == "" {
+			continue
+		}
+		if !validIdentifier(id) {
+			return nil, fmt.Errorf("PROWIKI_OIDC_PROVIDERS: invalid id %q", id)
+		}
+		key := func(k string) string { return getenv("PROWIKI_OIDC_" + strings.ToUpper(id) + "_" + k) }
+		p := OIDCProvider{
+			ID:           id,
+			Type:         valueOr(key("TYPE"), id),
+			Name:         key("NAME"),
+			Issuer:       strings.TrimRight(key("ISSUER"), "/"),
+			ClientID:     key("CLIENT_ID"),
+			ClientSecret: key("CLIENT_SECRET"),
+			GroupsClaim:  valueOr(key("GROUPS_CLAIM"), "groups"),
+		}
+		switch p.Type {
+		case "entra":
+			if p.Issuer == "" {
+				tenant := key("TENANT_ID")
+				if tenant == "" {
+					return nil, fmt.Errorf("provider %s: set PROWIKI_OIDC_%s_TENANT_ID or _ISSUER", id, strings.ToUpper(id))
+				}
+				p.Issuer = "https://login.microsoftonline.com/" + tenant + "/v2.0"
+			}
+			p.Name = valueOr(p.Name, "Microsoft")
+		case "keycloak":
+			p.Name = valueOr(p.Name, "Keycloak")
+		case "generic":
+			p.Name = valueOr(p.Name, id)
+		default:
+			return nil, fmt.Errorf("provider %s: type must be entra, keycloak or generic", id)
+		}
+		if p.Issuer == "" || p.ClientID == "" || p.ClientSecret == "" {
+			return nil, fmt.Errorf("provider %s: issuer, client id and client secret are required", id)
+		}
+		p.Scopes = []string{"openid", "profile", "email"}
+		if extra := key("SCOPES"); extra != "" {
+			p.Scopes = strings.Fields(strings.ReplaceAll(extra, ",", " "))
+		}
+		out = append(out, p)
+	}
+	return out, nil
 }

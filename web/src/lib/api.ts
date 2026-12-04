@@ -11,18 +11,54 @@ export class ApiRequestError extends Error {
   }
 }
 
-/** Calls the ProWiki REST API. Session cookies are sent automatically. */
-export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`/api/v1${path}`, {
-    ...init,
-    headers: { Accept: 'application/json', ...init?.headers },
-    credentials: 'same-origin',
-  })
+const safeMethods = new Set(['GET', 'HEAD', 'OPTIONS'])
+
+/** Calls ProWiki. Session cookies are sent automatically; state-changing
+ * requests carry the CSRF header the server requires for cookie auth. */
+export async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
+  const method = (init.method ?? 'GET').toUpperCase()
+  const headers = new Headers(init.headers)
+  headers.set('Accept', 'application/json')
+  if (!safeMethods.has(method)) headers.set('X-ProWiki-CSRF', '1')
+  if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
+
+  const res = await fetch(url, { ...init, method, headers, credentials: 'same-origin' })
   if (!res.ok) {
     const body = await res.json().catch(() => ({ error: { code: 'unknown', message: res.statusText } }))
     throw new ApiRequestError(res.status, body.error)
   }
+  if (res.status === 204) return undefined as T
   return res.json() as Promise<T>
 }
 
+/** Calls the REST API under /api/v1. */
+export function api<T>(path: string, init?: RequestInit): Promise<T> {
+  return request<T>(`/api/v1${path}`, init)
+}
+
 export type Meta = { name: string; version: string }
+
+export type User = {
+  id: string
+  email: string
+  displayName: string
+  globalRole: 'admin' | 'member' | 'guest'
+}
+
+export type Me = { user: User; groupIds: string[] }
+
+export type Providers = {
+  providers: { id: string; name: string; type: string }[]
+  devLogin: boolean
+}
+
+export type ApiToken = {
+  id: string
+  name: string
+  prefix: string
+  readOnly: boolean
+  createdAt: string
+  expiresAt?: string
+  lastUsedAt?: string
+  revokedAt?: string
+}

@@ -12,7 +12,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/clbi/prowiki/internal/audit"
+	"github.com/clbi/prowiki/internal/auth"
 	"github.com/clbi/prowiki/internal/config"
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/server"
@@ -55,13 +58,19 @@ func run() error {
 			return err
 		}
 	}
-	go maintainAuditPartitions(ctx, pool, log)
+	go maintain(ctx, pool, log)
+	authSvc := auth.NewService(cfg, pool, log)
+	if len(cfg.OIDCProviders) == 0 && !cfg.DevMode {
+		log.Warn("no identity providers configured; set PROWIKI_OIDC_PROVIDERS so users can sign in")
+	}
 
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
 		Handler: server.New(server.Deps{
 			Log:      log,
 			DB:       pool,
+			Pool:     pool,
+			Auth:     authSvc,
 			Frontend: web.Handler(),
 			Version:  version,
 		}),
@@ -98,13 +107,17 @@ func newLogger(cfg config.Config) *slog.Logger {
 	return slog.New(slog.NewJSONHandler(os.Stdout, opts))
 }
 
-// maintainAuditPartitions keeps monthly audit partitions created ahead of time.
-func maintainAuditPartitions(ctx context.Context, pool audit.Execer, log *slog.Logger) {
-	ticker := time.NewTicker(12 * time.Hour)
+// maintain runs periodic housekeeping: audit partitions ahead of time and
+// removal of expired sessions and login states.
+func maintain(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger) {
+	ticker := time.NewTicker(time.Hour)
 	defer ticker.Stop()
 	for {
 		if err := audit.EnsurePartitions(ctx, pool, 2); err != nil && ctx.Err() == nil {
 			log.Warn("could not create audit partitions", "error", err)
+		}
+		if err := auth.DeleteExpired(ctx, pool); err != nil && ctx.Err() == nil {
+			log.Warn("could not delete expired sessions", "error", err)
 		}
 		select {
 		case <-ctx.Done():

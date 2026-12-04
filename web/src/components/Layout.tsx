@@ -1,14 +1,19 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { Link, Outlet } from '@tanstack/react-router'
 import {
   BookOpen,
   CalendarSync,
   KanbanSquare,
+  KeyRound,
   Lightbulb,
+  LogOut,
   type LucideIcon,
   Search,
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react'
+import { request } from '../lib/api'
+import { useMe } from '../lib/session'
 
 type NavItem = { label: string; icon: LucideIcon; to?: string }
 
@@ -22,6 +27,15 @@ const nav: NavItem[] = [
 ]
 
 export function Layout() {
+  const me = useMe()
+  const qc = useQueryClient()
+
+  async function signOut() {
+    await request('/auth/logout', { method: 'POST' })
+    qc.clear()
+    window.location.href = '/login'
+  }
+
   return (
     <div className="flex h-full">
       <aside className="flex w-60 shrink-0 flex-col border-r border-slate-200 bg-white">
@@ -65,6 +79,19 @@ export function Layout() {
               className="w-full rounded-md border border-slate-200 bg-slate-50 py-1.5 pr-3 pl-9 text-sm outline-none focus:border-brand-500 focus:bg-white focus:ring-2 focus:ring-brand-100"
             />
           </label>
+          <div className="ml-auto flex items-center gap-1 text-sm">
+            <span className="mr-2 text-slate-700" data-testid="current-user">
+              {me.user.displayName}
+            </span>
+            <Link to="/settings/tokens" title="API tokens" className="rounded-md p-2 text-slate-500 hover:bg-slate-100">
+              <KeyRound className="size-4" aria-hidden />
+              <span className="sr-only">API tokens</span>
+            </Link>
+            <button onClick={signOut} title="Sign out" className="rounded-md p-2 text-slate-500 hover:bg-slate-100">
+              <LogOut className="size-4" aria-hidden />
+              <span className="sr-only">Sign out</span>
+            </button>
+          </div>
         </header>
         <main className="flex-1 overflow-auto p-8">
           <Outlet />
