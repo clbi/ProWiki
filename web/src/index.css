@@ -22,7 +22,13 @@ body {
 
 /* Rich text editor */
 .tiptap {
-  @apply min-h-64 outline-none;
+  @apply outline-none;
+}
+.tiptap[contenteditable='true'] {
+  @apply min-h-64;
+}
+.editor-compact .tiptap[contenteditable='true'] {
+  @apply min-h-20;
 }
 .tiptap p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);

@@ -486,6 +486,374 @@ paths:
               schema: { $ref: "#/components/schemas/Restrictions" }
         "400": { $ref: "#/components/responses/Error" }
 
+  /spaces/{key}/workflows:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+    get:
+      operationId: listWorkflows
+      summary: Workflows of a space with statuses and transitions
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [workflows]
+                properties:
+                  workflows: { type: array, items: { $ref: "#/components/schemas/Workflow" } }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createWorkflow
+      summary: Create a workflow (space admin). The first status is where new items start.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Workflow" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Workflow" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /spaces/{key}/workflows/{id}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      operationId: updateWorkflow
+      summary: |
+        Replace a workflow (space admin). Statuses keep their identity by id, so renames keep items.
+        Removing a status that still has items is rejected.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Workflow" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Workflow" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteWorkflow
+      summary: Delete a workflow that no item type uses (space admin)
+      responses:
+        "204": { description: Deleted }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /spaces/{key}/item-types:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+    get:
+      operationId: listItemTypes
+      summary: Item types of a space with their custom fields
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [itemTypes]
+                properties:
+                  itemTypes: { type: array, items: { $ref: "#/components/schemas/ItemType" } }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createItemType
+      summary: Create an item type (space admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ItemType" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ItemType" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /spaces/{key}/item-types/{type}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+      - { name: type, in: path, required: true, schema: { type: string } }
+    put:
+      operationId: updateItemType
+      summary: |
+        Replace an item type's settings and fields (space admin). The key cannot change. A new workflow
+        must have a status with the same name for every status the type's items use.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ItemType" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ItemType" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteItemType
+      summary: Delete an item type without items (space admin)
+      responses:
+        "204": { description: Deleted }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /spaces/{key}/items:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+    get:
+      operationId: querySpaceItems
+      summary: Items in a space matching a query
+      parameters:
+        - $ref: "#/components/parameters/Query"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200": { $ref: "#/components/responses/ItemList" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createItem
+      summary: Create an item (space editor)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewItem" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Item" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /items:
+    get:
+      operationId: queryItems
+      summary: Items in all spaces the caller can view matching a query
+      parameters:
+        - $ref: "#/components/parameters/Query"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200": { $ref: "#/components/responses/ItemList" }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /items/{item}:
+    parameters:
+      - $ref: "#/components/parameters/ItemKey"
+    get:
+      operationId: getItem
+      summary: An item with its type, workflow, allowed transitions, children and links
+      responses:
+        "200": { $ref: "#/components/responses/ItemView" }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: updateItem
+      summary: |
+        Change an item (space editor). Only properties present change; null clears a value. Custom
+        field values in `fields` are merged. Send `baseVersion` to reject stale updates with 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+                description: { $ref: "#/components/schemas/Document" }
+                assigneeId: { type: [string, "null"], format: uuid }
+                priority: { $ref: "#/components/schemas/Priority" }
+                labels: { type: array, items: { type: string } }
+                startDate: { type: [string, "null"], format: date }
+                dueDate: { type: [string, "null"], format: date }
+                estimate: { type: [number, "null"] }
+                parent: { type: [string, "null"], description: Parent item key }
+                fields: { type: object, additionalProperties: true }
+                baseVersion: { type: integer }
+      responses:
+        "200": { $ref: "#/components/responses/ItemView" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteItem
+      summary: Delete an item (space editor). Children lose their parent.
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /items/{item}/transition:
+    parameters:
+      - $ref: "#/components/parameters/ItemKey"
+    post:
+      operationId: transitionItem
+      summary: |
+        Move an item to a status (id or name) if a transition allows it and its conditions hold, and
+        optionally place it between two items in the column (board drag and drop).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { type: string }
+                after: { type: string, format: uuid, description: Item id that ends up just above }
+                before: { type: string, format: uuid, description: Item id that ends up just below }
+      responses:
+        "200": { $ref: "#/components/responses/ItemView" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /items/{item}/history:
+    parameters:
+      - $ref: "#/components/parameters/ItemKey"
+    get:
+      operationId: getItemHistory
+      summary: Changes to an item, newest first
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [history]
+                properties:
+                  history:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        actor: { $ref: "#/components/schemas/UserRef" }
+                        createdAt: { type: string, format: date-time }
+                        changes:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              field: { type: string }
+                              from: {}
+                              to: {}
+
+  /items/{item}/comments:
+    parameters:
+      - $ref: "#/components/parameters/ItemKey"
+    get:
+      operationId: listItemComments
+      summary: Comments on an item, oldest first
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [comments]
+                properties:
+                  comments: { type: array, items: { $ref: "#/components/schemas/Comment" } }
+    post:
+      operationId: addItemComment
+      summary: Comment on an item (space editor)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { $ref: "#/components/schemas/Document" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Comment" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /items/{item}/comments/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ItemKey"
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      operationId: updateItemComment
+      summary: Edit your own comment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { $ref: "#/components/schemas/Document" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Comment" }
+        "403": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteItemComment
+      summary: Delete your own comment (space admins can delete any)
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /items/{item}/links:
+    parameters:
+      - $ref: "#/components/parameters/ItemKey"
+    post:
+      operationId: addItemLink
+      summary: Link this item to another item the caller can view
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, target]
+              properties:
+                type: { type: string, enum: [blocks, relates_to, duplicates, mitigates, implements, evidence_for] }
+                target: { type: string, description: Target item key }
+      responses:
+        "200": { $ref: "#/components/responses/ItemView" }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /items/{item}/links/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ItemKey"
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      operationId: removeItemLink
+      summary: Remove a link
+      responses:
+        "200": { $ref: "#/components/responses/ItemView" }
+        "404": { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     session:
@@ -509,6 +877,28 @@ components:
       required: true
       schema: { type: string, format: uuid }
 
+    ItemKey:
+      name: item
+      in: path
+      required: true
+      schema: { type: string, pattern: "^[A-Za-z][A-Za-z0-9]{1,9}-[0-9]+$" }
+      example: ISMS-12
+
+    Query:
+      name: q
+      in: query
+      description: |
+        Query language, e.g. `type = story AND status != done AND assignee = me() ORDER BY priority DESC`.
+        Operators: = != < <= > >= ~ (contains) !~ IN (...) NOT IN (...) IS [NOT] EMPTY, with AND, OR, NOT
+        and parentheses. Dates accept 2026-12-31, today() or offsets such as -7d, +2w, 3m.
+        Custom fields are referred to by key (optionally `cf.key`).
+      schema: { type: string }
+
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 1000, default: 200 }
+
   responses:
     Error:
       description: Error
@@ -524,6 +914,23 @@ components:
                 properties:
                   code: { type: string }
                   message: { type: string }
+
+    ItemList:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [items, truncated]
+            properties:
+              items: { type: array, items: { $ref: "#/components/schemas/Item" } }
+              truncated: { type: boolean, description: More items matched than the limit }
+
+    ItemView:
+      description: OK
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ItemView" }
 
   schemas:
     Meta:
@@ -700,3 +1107,166 @@ components:
         type: { $ref: "#/components/schemas/PrincipalType" }
         id: { type: string, format: uuid }
         name: { type: string, readOnly: true }
+
+    Status:
+      type: object
+      required: [name, category]
+      properties:
+        id: { type: string, format: uuid, description: Omit for a new status }
+        name: { type: string, maxLength: 60 }
+        category: { type: string, enum: [todo, in_progress, done] }
+        position: { type: integer, readOnly: true }
+        wipLimit: { type: [integer, "null"], minimum: 1 }
+
+    Transition:
+      type: object
+      required: [to]
+      properties:
+        from: { type: string, description: Status name; empty means from any status }
+        to: { type: string, description: Status name }
+        name: { type: string }
+        requiredRole: { type: [string, "null"], enum: [editor, admin, null] }
+        requiredFields: { type: array, items: { type: string } }
+
+    Workflow:
+      type: object
+      required: [name, statuses]
+      properties:
+        id: { type: string, format: uuid, readOnly: true }
+        spaceId: { type: string, format: uuid, readOnly: true }
+        name: { type: string, maxLength: 100 }
+        statuses: { type: array, minItems: 1, items: { $ref: "#/components/schemas/Status" } }
+        transitions: { type: array, items: { $ref: "#/components/schemas/Transition" } }
+
+    FieldDef:
+      type: object
+      required: [key, name, type]
+      properties:
+        id: { type: string, format: uuid }
+        key: { type: string, pattern: "^[a-z][a-z0-9_]{0,39}$" }
+        name: { type: string }
+        type: { type: string, enum: [text, number, select, multi_select, user, date, url, rating] }
+        options: { type: array, items: { type: string } }
+        required: { type: boolean }
+
+    ItemType:
+      type: object
+      required: [key, name, workflowId]
+      properties:
+        id: { type: string, format: uuid, readOnly: true }
+        key: { type: string, pattern: "^[a-z][a-z0-9-]{0,29}$" }
+        name: { type: string }
+        description: { type: string }
+        color: { type: string, enum: [slate, red, orange, amber, green, teal, sky, blue, violet, pink] }
+        workflowId: { type: string, format: uuid }
+        level: { type: integer, minimum: 0, maximum: 9, description: Parents must have a higher level }
+        position: { type: integer, readOnly: true }
+        fields: { type: array, items: { $ref: "#/components/schemas/FieldDef" } }
+
+    Priority:
+      type: string
+      enum: [lowest, low, medium, high, highest]
+
+    UserRef:
+      type: [object, "null"]
+      properties:
+        id: { type: string, format: uuid }
+        displayName: { type: string }
+        email: { type: string }
+
+    NewItem:
+      type: object
+      required: [type, title]
+      properties:
+        type: { type: string, description: Item type key }
+        title: { type: string, maxLength: 500 }
+        description: { $ref: "#/components/schemas/Document" }
+        status: { type: string, description: Start status (id or name); defaults to the workflow's first }
+        assigneeId: { type: [string, "null"], format: uuid }
+        priority: { $ref: "#/components/schemas/Priority" }
+        labels: { type: array, items: { type: string } }
+        startDate: { type: [string, "null"], format: date }
+        dueDate: { type: [string, "null"], format: date }
+        estimate: { type: [number, "null"] }
+        parent: { type: [string, "null"], description: Parent item key }
+        fields: { type: object, additionalProperties: true }
+
+    Item:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        key: { type: string, example: PROD-12 }
+        spaceId: { type: string, format: uuid }
+        spaceKey: { type: string }
+        number: { type: integer }
+        typeId: { type: string, format: uuid }
+        typeKey: { type: string }
+        typeName: { type: string }
+        typeColor: { type: string }
+        typeLevel: { type: integer }
+        statusId: { type: string, format: uuid }
+        statusName: { type: string }
+        statusCategory: { type: string, enum: [todo, in_progress, done] }
+        parentId: { type: [string, "null"] }
+        parentKey: { type: [string, "null"] }
+        parentTitle: { type: [string, "null"] }
+        title: { type: string }
+        description: { $ref: "#/components/schemas/Document" }
+        assignee: { $ref: "#/components/schemas/UserRef" }
+        reporter: { $ref: "#/components/schemas/UserRef" }
+        priority: { $ref: "#/components/schemas/Priority" }
+        labels: { type: array, items: { type: string } }
+        startDate: { type: [string, "null"], format: date }
+        dueDate: { type: [string, "null"], format: date }
+        estimate: { type: [number, "null"] }
+        fields: { type: object, additionalProperties: true }
+        rank: { type: number }
+        version: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        resolvedAt: { type: [string, "null"], format: date-time }
+
+    ItemLink:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        type: { type: string }
+        label: { type: string, example: is blocked by }
+        outward: { type: boolean }
+        itemId: { type: string, format: uuid }
+        itemKey: { type: string }
+        itemTitle: { type: string }
+        statusName: { type: string }
+        statusCategory: { type: string }
+        typeColor: { type: string }
+
+    ItemView:
+      type: object
+      required: [item, type, statuses, transitions, children, links, canEdit, myRole]
+      properties:
+        item: { $ref: "#/components/schemas/Item" }
+        type: { $ref: "#/components/schemas/ItemType" }
+        statuses: { type: array, items: { $ref: "#/components/schemas/Status" } }
+        transitions:
+          type: array
+          description: Statuses the item can move to now
+          items:
+            type: object
+            properties:
+              id: { type: string, format: uuid }
+              name: { type: string }
+              category: { type: string }
+              label: { type: string }
+        children: { type: array, items: { $ref: "#/components/schemas/Item" } }
+        links: { type: array, items: { $ref: "#/components/schemas/ItemLink" } }
+        canEdit: { type: boolean }
+        myRole: { type: string, enum: [viewer, editor, admin] }
+
+    Comment:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        author: { $ref: "#/components/schemas/UserRef" }
+        body: { $ref: "#/components/schemas/Document" }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }

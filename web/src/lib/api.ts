@@ -129,3 +129,99 @@ export type PageVersion = {
 
 export type RestrictionPrincipal = { type: 'user' | 'group'; id: string; name?: string }
 export type Restrictions = { view: RestrictionPrincipal[]; edit: RestrictionPrincipal[] }
+
+export type StatusCategory = 'todo' | 'in_progress' | 'done'
+
+export type Status = { id: string; name: string; category: StatusCategory; position: number; wipLimit: number | null }
+
+export type Transition = { from: string; to: string; name: string; requiredRole: 'editor' | 'admin' | null; requiredFields: string[] }
+
+export type Workflow = { id: string; spaceId: string; name: string; statuses: Status[]; transitions: Transition[] }
+
+export type FieldType = 'text' | 'number' | 'select' | 'multi_select' | 'user' | 'date' | 'url' | 'rating'
+
+export type FieldDef = { id: string; key: string; name: string; type: FieldType; options: string[]; required: boolean }
+
+export type ItemType = {
+  id: string
+  key: string
+  name: string
+  description: string
+  color: string
+  workflowId: string
+  level: number
+  position: number
+  fields: FieldDef[]
+}
+
+export type Priority = 'lowest' | 'low' | 'medium' | 'high' | 'highest'
+
+export type UserRef = { id: string; displayName: string; email: string }
+
+export type Item = {
+  id: string
+  key: string
+  spaceId: string
+  spaceKey: string
+  number: number
+  typeId: string
+  typeKey: string
+  typeName: string
+  typeColor: string
+  typeLevel: number
+  statusId: string
+  statusName: string
+  statusCategory: StatusCategory
+  parentId: string | null
+  parentKey: string | null
+  parentTitle: string | null
+  title: string
+  description?: Doc | null
+  assignee: UserRef | null
+  reporter: UserRef | null
+  priority: Priority
+  labels: string[]
+  startDate: string | null
+  dueDate: string | null
+  estimate: number | null
+  fields: Record<string, unknown>
+  rank: number
+  version: number
+  createdAt: string
+  updatedAt: string
+  resolvedAt: string | null
+}
+
+export type ItemLink = {
+  id: string
+  type: string
+  label: string
+  outward: boolean
+  itemId: string
+  itemKey: string
+  itemTitle: string
+  statusName: string
+  statusCategory: StatusCategory
+  typeColor: string
+}
+
+export type ItemView = {
+  item: Item
+  type: ItemType
+  statuses: Status[]
+  transitions: { id: string; name: string; category: StatusCategory; label: string }[]
+  children: Item[]
+  links: ItemLink[]
+  canEdit: boolean
+  myRole: SpaceRole
+  fieldUsers: Record<string, UserRef>
+}
+
+export type Comment = { id: string; author: UserRef | null; body: Doc; createdAt: string; updatedAt: string }
+
+export type HistoryEntry = {
+  id: number
+  actor: UserRef | null
+  createdAt: string
+  changes: { field: string; from: unknown; to: unknown }[]
+}

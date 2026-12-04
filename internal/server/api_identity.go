@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -13,6 +14,7 @@ import (
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/identity"
+	"github.com/clbi/prowiki/internal/items"
 	"github.com/clbi/prowiki/internal/pages"
 )
 
@@ -222,10 +224,10 @@ func (a *api) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, identity.ErrNotFound), errors.Is(err, authz.ErrForbidden):
 		// Forbidden reads as not found so hidden spaces and pages are not revealed.
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "not found")
-	case errors.Is(err, pages.ErrVersionConflict):
-		httpx.WriteError(w, http.StatusConflict, "version_conflict", "the page was changed by someone else; reload to see the latest version")
+	case errors.Is(err, pages.ErrVersionConflict), errors.Is(err, items.ErrVersionConflict):
+		httpx.WriteError(w, http.StatusConflict, "version_conflict", strings.TrimPrefix(err.Error(), identity.ErrConflict.Error()+": "))
 	case errors.Is(err, identity.ErrConflict):
-		httpx.WriteError(w, http.StatusConflict, "conflict", "already exists")
+		httpx.WriteError(w, http.StatusConflict, "conflict", strings.TrimPrefix(err.Error(), identity.ErrConflict.Error()+": "))
 	case errors.Is(err, identity.ErrInvalid):
 		httpx.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
 	default:
