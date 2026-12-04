@@ -25,9 +25,17 @@ import (
 // ProviderFactory builds the model provider from the AI settings.
 type ProviderFactory func(ctx context.Context, s settings.AI) (ai.Provider, error)
 
-func defaultProvider(ctx context.Context, s settings.AI) (ai.Provider, error) {
+func defaultProvider(ctx context.Context, s settings.AI, keys ai.Keys) (ai.Provider, error) {
 	if !s.AssistantReady() {
 		return nil, ai.ErrNotConfigured
+	}
+	switch s.Provider {
+	case settings.ProviderAnthropic:
+		return ai.NewAnthropic(keys.Anthropic, s.Model, s.BaseURL)
+	case settings.ProviderOpenAI:
+		return ai.NewOpenAI(keys.OpenAI, s.Model, s.BaseURL)
+	case settings.ProviderAzureOpenAI:
+		return ai.NewAzureOpenAI(keys.AzureOpenAI, s.Model, s.BaseURL)
 	}
 	return ai.NewBedrock(ctx, s.BedrockRegion, s.BedrockModel)
 }
@@ -52,7 +60,7 @@ func (a *api) handleAssistantInfo(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"enabled": s.AssistantReady(), "model": s.BedrockModel})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"enabled": s.AssistantReady(), "model": s.ActiveModel()})
 }
 
 type chatContext struct {
@@ -211,7 +219,7 @@ func (a *api) aiProvider(ctx context.Context, s settings.AI) (ai.Provider, error
 	if a.newProvider != nil {
 		return a.newProvider(ctx, s)
 	}
-	return defaultProvider(ctx, s)
+	return defaultProvider(ctx, s, a.aiKeys)
 }
 
 func (a *api) assistantPrompt(p auth.Principal, c *chatContext) string {

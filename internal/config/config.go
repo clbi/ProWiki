@@ -70,6 +70,12 @@ type Config struct {
 	S3SecretAccessKey string
 	S3PathStyle       bool
 	S3Prefix          string
+
+	// API keys for the assistant's model providers. Bedrock uses the AWS
+	// credential chain instead.
+	AnthropicAPIKey   string
+	OpenAIAPIKey      string
+	AzureOpenAIAPIKey string
 }
 
 // OIDCProvider configures one OpenID Connect identity provider.
@@ -147,6 +153,9 @@ func load(getenv func(string) string) (Config, error) {
 	if err := loadAttachments(&c, getenv); err != nil {
 		return c, err
 	}
+	c.AnthropicAPIKey = valueOr(getenv("PROWIKI_ANTHROPIC_API_KEY"), getenv("ANTHROPIC_API_KEY"))
+	c.OpenAIAPIKey = valueOr(getenv("PROWIKI_OPENAI_API_KEY"), getenv("OPENAI_API_KEY"))
+	c.AzureOpenAIAPIKey = valueOr(getenv("PROWIKI_AZURE_OPENAI_API_KEY"), getenv("AZURE_OPENAI_API_KEY"))
 
 	if c.DatabaseURL == "" {
 		return c, fmt.Errorf("PROWIKI_DATABASE_URL is required")

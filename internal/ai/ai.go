@@ -22,12 +22,24 @@ type Message struct {
 	Content []Block `json:"content"`
 }
 
-// Block is one part of a message: text, a tool call by the model, or the
-// result of a tool call.
+// Block is one part of a message: text, a tool call by the model, the
+// result of a tool call, or the model's reasoning.
 type Block struct {
 	Text       string      `json:"text,omitempty"`
 	ToolUse    *ToolUse    `json:"toolUse,omitempty"`
 	ToolResult *ToolResult `json:"toolResult,omitempty"`
+	Thinking   *Thinking   `json:"thinking,omitempty"`
+}
+
+// Thinking is reasoning the model did before answering. Claude models
+// require it to be sent back unchanged with tool results, so it travels with
+// the conversation. Provider names who made it: other providers skip it.
+type Thinking struct {
+	Provider  string `json:"provider"`
+	Text      string `json:"text,omitempty"`
+	Signature string `json:"signature,omitempty"`
+	// Redacted is encrypted reasoning, as the provider sent it.
+	Redacted string `json:"redacted,omitempty"`
 }
 
 // ToolUse is the model asking to run a tool.
@@ -79,6 +91,14 @@ type Provider interface {
 	// Name and Model identify the provider and model for the run log.
 	Name() string
 	Model() string
+}
+
+// Keys are the API keys for the model providers, read from the
+// environment. Bedrock uses the AWS credential chain instead.
+type Keys struct {
+	Anthropic   string
+	OpenAI      string
+	AzureOpenAI string
 }
 
 // ErrNotConfigured is returned when no provider is set up.

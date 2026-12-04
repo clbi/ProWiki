@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/clbi/prowiki/internal/ai"
 	"github.com/clbi/prowiki/internal/attachments"
 	"github.com/clbi/prowiki/internal/audit"
 	"github.com/clbi/prowiki/internal/auth"
@@ -142,6 +143,7 @@ func run() error {
 			Attachments:            files,
 			LocalAccounts:          cfg.LocalAccounts,
 			Mailer:                 mailer,
+			AIKeys:                 ai.Keys{Anthropic: cfg.AnthropicAPIKey, OpenAI: cfg.OpenAIAPIKey, AzureOpenAI: cfg.AzureOpenAIAPIKey},
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
