@@ -36,7 +36,8 @@ All configuration is through environment variables.
 | `PROWIKI_LOG_FORMAT` | `json` | `json` or `text`. |
 | `PROWIKI_SHUTDOWN_TIMEOUT` | `15s` | Grace period for in-flight requests on shutdown. |
 | `PROWIKI_DEV_MODE` | `false` | Development helpers, including a password-less sign-in form. Never enable in production. |
-| `PROWIKI_BOOTSTRAP_ADMIN_EMAIL` | | This user always gets the admin role at sign-in. Use it to set up a new install. |
+| `PROWIKI_BOOTSTRAP_ADMIN_EMAIL` | | This user always gets the admin role at sign-in. Use it to set up a new install. With local accounts, ProWiki creates this user and logs a one-time link to set the password. |
+| `PROWIKI_LOCAL_ACCOUNTS` | on when no OIDC provider is set | Email and password sign-in with accounts managed under Administration > Users. |
 | `PROWIKI_DEFAULT_ROLE` | `member` | Global role for users created at first sign-in (`member` or `guest`). |
 | `PROWIKI_SESSION_TTL` | `8h` | Session lifetime since last activity. |
 | `PROWIKI_MEMBERS_CAN_CREATE_SPACES` | `true` | Let users with the member role create spaces (admins always can). |

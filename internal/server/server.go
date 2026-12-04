@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/clbi/prowiki/internal/attachments"
+	"github.com/clbi/prowiki/internal/auth"
 	"github.com/clbi/prowiki/internal/httpx"
 )
 
@@ -47,6 +48,10 @@ type Deps struct {
 	Attachments attachments.Service
 	// AIProvider builds the assistant's model provider; nil uses Bedrock.
 	AIProvider ProviderFactory
+	// LocalAccounts enables password accounts managed on the users page.
+	LocalAccounts bool
+	// Mailer sends invite emails when EmailEnabled is set.
+	Mailer auth.Mailer
 }
 
 type api struct {
@@ -58,6 +63,8 @@ type api struct {
 	attachments            attachments.Service
 	version                string
 	newProvider            ProviderFactory
+	localAccounts          bool
+	mailer                 auth.Mailer
 	mux                    http.Handler // for tools, which call the API in-process
 }
 
@@ -92,8 +99,9 @@ func New(d Deps) http.Handler {
 	if d.Pool != nil {
 		a := &api{log: d.Log, pool: d.Pool, membersCanCreateSpaces: d.MembersCanCreateSpaces, baseURL: strings.TrimSuffix(d.BaseURL, "/"),
 			emailEnabled: d.EmailEnabled, attachments: d.Attachments, version: d.Version,
-			newProvider: d.AIProvider, mux: mux}
+			newProvider: d.AIProvider, mux: mux, localAccounts: d.LocalAccounts, mailer: d.Mailer}
 		a.identityRoutes(mux)
+		a.userRoutes(mux)
 		a.spaceRoutes(mux)
 		a.pageRoutes(mux)
 		a.itemRoutes(mux)

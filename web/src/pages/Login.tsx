@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { type FormEvent, useState } from 'react'
-import { type Providers, request } from '../lib/api'
+import { ApiRequestError, type Providers, request } from '../lib/api'
+import { safeRedirect } from '../lib/passwords'
 
 const errorText: Record<string, string> = {
   expired: 'The sign-in took too long. Please try again.',
@@ -16,6 +17,7 @@ export function Login({ error, redirect }: { error?: string; redirect?: string }
   const providers = useQuery({ queryKey: ['providers'], queryFn: () => request<Providers>('/auth/providers') })
   const [email, setEmail] = useState('')
   const target = encodeURIComponent(redirect ?? '/')
+  const p = providers.data
 
   async function devLogin(e: FormEvent) {
     e.preventDefault()
@@ -38,6 +40,8 @@ export function Login({ error, redirect }: { error?: string; redirect?: string }
           </p>
         )}
         <div className="mt-6 space-y-2">
+          {p?.localLogin && <PasswordForm redirect={redirect} reset={!!p.passwordReset} />}
+          {p?.localLogin && p.providers.length > 0 && <p className="py-2 text-center text-xs text-slate-500">or</p>}
           {providers.data?.providers.map((p) => (
             <a
               key={p.id}
@@ -47,7 +51,7 @@ export function Login({ error, redirect }: { error?: string; redirect?: string }
               Continue with {p.name}
             </a>
           ))}
-          {providers.data && providers.data.providers.length === 0 && !providers.data.devLogin && (
+          {p && p.providers.length === 0 && !p.devLogin && !p.localLogin && (
             <p className="text-sm text-slate-600">No identity provider is configured. Ask an administrator.</p>
           )}
         </div>
@@ -75,5 +79,65 @@ export function Login({ error, redirect }: { error?: string; redirect?: string }
         )}
       </div>
     </div>
+  )
+}
+
+const field =
+  'mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100'
+
+function PasswordForm({ redirect, reset }: { redirect?: string; reset: boolean }) {
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      await request('/auth/password/login', { method: 'POST', body: JSON.stringify({ email, password }) })
+      window.location.href = safeRedirect(redirect)
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'Something went wrong. Please try again.')
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-3">
+      {error && (
+        <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+          {error}
+        </p>
+      )}
+      <label className="block text-sm font-medium">
+        Email
+        <input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} className={field} />
+      </label>
+      <label className="block text-sm font-medium">
+        Password
+        <input
+          type="password"
+          autoComplete="current-password"
+          required
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          className={field}
+        />
+      </label>
+      <button
+        type="submit"
+        disabled={busy}
+        className="w-full rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
+      >
+        Sign in
+      </button>
+      {reset && (
+        <a href="/forgot-password" className="block text-center text-sm text-brand-600 hover:underline">
+          Forgot your password?
+        </a>
+      )}
+    </form>
   )
 }

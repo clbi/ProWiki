@@ -36,7 +36,13 @@ func (a *api) handleMe(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"user": p.User, "groupIds": nonNil(p.GroupIDs)})
+	hasPassword, err := auth.HasPassword(r.Context(), a.pool, p.User.ID)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"user": p.User, "groupIds": nonNil(p.GroupIDs),
+		"hasPassword": hasPassword, "localAccounts": a.localAccounts})
 }
 
 func (a *api) handleListTokens(w http.ResponseWriter, r *http.Request) {

@@ -35,6 +35,9 @@ type Config struct {
 	OIDCProviders []OIDCProvider
 	// BootstrapAdminEmail always gets the admin role when signing in.
 	BootstrapAdminEmail string
+	// LocalAccounts enables email and password sign-in with accounts stored
+	// in ProWiki. On by default when no OIDC provider is configured.
+	LocalAccounts bool
 	// DefaultRole is the global role for users created at first login.
 	DefaultRole string
 	// SessionTTL is how long a browser session lasts without activity.
@@ -137,6 +140,9 @@ func load(getenv func(string) string) (Config, error) {
 	}
 	if err := loadSMTP(&c, getenv); err != nil {
 		return c, err
+	}
+	if c.LocalAccounts, err = parseBool(getenv("PROWIKI_LOCAL_ACCOUNTS"), len(c.OIDCProviders) == 0); err != nil {
+		return c, fmt.Errorf("PROWIKI_LOCAL_ACCOUNTS: %w", err)
 	}
 	if err := loadAttachments(&c, getenv); err != nil {
 		return c, err
