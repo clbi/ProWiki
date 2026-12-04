@@ -1,0 +1,335 @@
+package auth
+
+import (
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/oauth2"
+
+	"github.com/clbi/prowiki/internal/audit"
+	"github.com/clbi/prowiki/internal/config"
+	"github.com/clbi/prowiki/internal/db"
+	"github.com/clbi/prowiki/internal/httpx"
+	"github.com/clbi/prowiki/internal/identity"
+)
+
+const (
+	// SessionCookie holds the browser session token.
+	SessionCookie = "prowiki_session"
+	// CSRFHeader must be sent on state-changing requests that use the session cookie.
+	CSRFHeader = "X-ProWiki-CSRF"
+
+	loginStateTTL = 10 * time.Minute
+)
+
+// Service authenticates requests and serves the /auth endpoints.
+type Service struct {
+	pool      *pgxpool.Pool
+	log       *slog.Logger
+	providers map[string]*provider
+	order     []string
+	opts      identity.LoginOptions
+	ttl       time.Duration
+	secure    bool
+	devLogin  bool
+}
+
+// NewService creates the auth service from configuration.
+func NewService(cfg config.Config, pool *pgxpool.Pool, log *slog.Logger) *Service {
+	s := &Service{
+		pool:      pool,
+		log:       log,
+		providers: map[string]*provider{},
+		opts:      identity.LoginOptions{BootstrapAdminEmail: cfg.BootstrapAdminEmail, DefaultRole: cfg.DefaultRole},
+		ttl:       cfg.SessionTTL,
+		secure:    cfg.SecureCookies(),
+		devLogin:  cfg.DevMode,
+	}
+	for _, p := range cfg.OIDCProviders {
+		s.providers[p.ID] = &provider{cfg: p, redirectURL: cfg.BaseURL + "/auth/callback/" + p.ID}
+		s.order = append(s.order, p.ID)
+	}
+	return s
+}
+
+// Routes registers the /auth endpoints on mux.
+func (s *Service) Routes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /auth/providers", s.handleProviders)
+	mux.HandleFunc("GET /auth/login/{provider}", s.handleLogin)
+	mux.HandleFunc("GET /auth/callback/{provider}", s.handleCallback)
+	mux.HandleFunc("POST /auth/logout", s.handleLogout)
+	if s.devLogin {
+		mux.HandleFunc("POST /auth/dev-login", s.handleDevLogin)
+	}
+}
+
+// Middleware authenticates the request from a bearer token or the session
+// cookie and stores the Principal and audit actor in the context. Anonymous
+// requests pass through; handlers decide whether they need a user.
+func (s *Service) Middleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		var p Principal
+		var actor audit.Actor
+
+		if h := r.Header.Get("Authorization"); h != "" {
+			secret, ok := strings.CutPrefix(h, "Bearer ")
+			if !ok {
+				httpx.WriteError(w, http.StatusUnauthorized, "unauthenticated", "use a bearer token")
+				return
+			}
+			u, t, err := LookupToken(ctx, s.pool, strings.TrimSpace(secret))
+			if err != nil {
+				s.authFailed(w, r, err)
+				return
+			}
+			p = Principal{User: u, TokenID: t.ID, ReadOnly: t.ReadOnly}
+			actor = audit.Actor{ID: &p.User.ID, Type: audit.ActorAPI, Source: audit.SourceAPI}
+			if p.ReadOnly && !safeMethod(r.Method) {
+				httpx.WriteError(w, http.StatusForbidden, "read_only_token", "this token is read-only")
+				return
+			}
+		} else if c, err := r.Cookie(SessionCookie); err == nil && c.Value != "" {
+			u, err := LookupSession(ctx, s.pool, c.Value, s.ttl)
+			if errors.Is(err, ErrUnauthenticated) {
+				s.clearCookie(w)
+				next.ServeHTTP(w, r)
+				return
+			}
+			if err != nil {
+				s.authFailed(w, r, err)
+				return
+			}
+			// Browsers cannot send custom headers cross-site without CORS
+			// approval, so requiring one blocks CSRF on cookie-auth requests.
+			if !safeMethod(r.Method) && r.Header.Get(CSRFHeader) == "" {
+				httpx.WriteError(w, http.StatusForbidden, "csrf", "missing "+CSRFHeader+" header")
+				return
+			}
+			p = Principal{User: u}
+			actor = audit.Actor{ID: &p.User.ID, Type: audit.ActorUser, Source: audit.SourceUI}
+		} else {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		groups, err := identity.GroupIDs(ctx, s.pool, p.User.ID)
+		if err != nil {
+			s.authFailed(w, r, err)
+			return
+		}
+		p.GroupIDs = groups
+		ctx = WithPrincipal(audit.WithActor(ctx, actor), p)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func (s *Service) authFailed(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, ErrUnauthenticated) {
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthenticated", "invalid or expired credentials")
+		return
+	}
+	s.log.ErrorContext(r.Context(), "authentication failed", "error", err)
+	httpx.WriteError(w, http.StatusInternalServerError, "internal", "internal server error")
+}
+
+type providerInfo struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Type string `json:"type"`
+}
+
+func (s *Service) handleProviders(w http.ResponseWriter, r *http.Request) {
+	out := struct {
+		Providers []providerInfo `json:"providers"`
+		DevLogin  bool           `json:"devLogin"`
+	}{Providers: []providerInfo{}, DevLogin: s.devLogin}
+	for _, id := range s.order {
+		c := s.providers[id].cfg
+		out.Providers = append(out.Providers, providerInfo{ID: c.ID, Name: c.Name, Type: c.Type})
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+func (s *Service) handleLogin(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.providers[r.PathValue("provider")]
+	if !ok {
+		httpx.WriteError(w, http.StatusNotFound, "not_found", "unknown identity provider")
+		return
+	}
+	oauth, _, err := p.init(r.Context())
+	if err != nil {
+		s.log.ErrorContext(r.Context(), "identity provider unavailable", "provider", p.cfg.ID, "error", err)
+		redirectLoginError(w, r, "provider_unavailable")
+		return
+	}
+	state, nonce, verifier := randomToken(24), randomToken(24), oauth2.GenerateVerifier()
+	_, err = s.pool.Exec(r.Context(), `
+		INSERT INTO oidc_states (state, provider, nonce, verifier, redirect_to, expires_at)
+		VALUES ($1, $2, $3, $4, $5, now() + $6::interval)`,
+		state, p.cfg.ID, nonce, verifier, SafeRedirect(r.URL.Query().Get("redirect")), loginStateTTL.String())
+	if err != nil {
+		s.log.ErrorContext(r.Context(), "store login state", "error", err)
+		redirectLoginError(w, r, "internal")
+		return
+	}
+	http.Redirect(w, r, oauth.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier), oauth2.SetAuthURLParam("nonce", nonce)), http.StatusFound)
+}
+
+func (s *Service) handleCallback(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	p, ok := s.providers[r.PathValue("provider")]
+	if !ok {
+		httpx.WriteError(w, http.StatusNotFound, "not_found", "unknown identity provider")
+		return
+	}
+	q := r.URL.Query()
+	if e := q.Get("error"); e != "" {
+		s.log.WarnContext(ctx, "identity provider returned an error", "provider", p.cfg.ID, "error", e, "description", q.Get("error_description"))
+		redirectLoginError(w, r, "provider_error")
+		return
+	}
+
+	var nonce, verifier, redirectTo string
+	err := s.pool.QueryRow(ctx, `
+		DELETE FROM oidc_states WHERE state = $1 AND provider = $2 AND expires_at > now()
+		RETURNING nonce, verifier, redirect_to`, q.Get("state"), p.cfg.ID).Scan(&nonce, &verifier, &redirectTo)
+	if errors.Is(err, pgx.ErrNoRows) {
+		redirectLoginError(w, r, "expired")
+		return
+	}
+	if err != nil {
+		s.log.ErrorContext(ctx, "load login state", "error", err)
+		redirectLoginError(w, r, "internal")
+		return
+	}
+
+	oauth, verifierOIDC, err := p.init(ctx)
+	if err != nil {
+		redirectLoginError(w, r, "provider_unavailable")
+		return
+	}
+	tok, err := oauth.Exchange(ctx, q.Get("code"), oauth2.VerifierOption(verifier))
+	if err != nil {
+		s.log.WarnContext(ctx, "code exchange failed", "provider", p.cfg.ID, "error", err)
+		redirectLoginError(w, r, "exchange_failed")
+		return
+	}
+	rawID, _ := tok.Extra("id_token").(string)
+	idTok, err := verifierOIDC.Verify(ctx, rawID)
+	if err != nil || idTok.Nonce != nonce {
+		s.log.WarnContext(ctx, "id token rejected", "provider", p.cfg.ID, "error", err)
+		redirectLoginError(w, r, "invalid_token")
+		return
+	}
+	login, overage, err := p.claims(idTok)
+	if err != nil {
+		s.log.WarnContext(ctx, "could not read token claims", "provider", p.cfg.ID, "error", err)
+		redirectLoginError(w, r, "invalid_token")
+		return
+	}
+	if overage {
+		s.log.WarnContext(ctx, errGroupOverage.Error(), "provider", p.cfg.ID, "subject", login.Subject)
+	}
+	s.finishLogin(w, r, login, redirectTo)
+}
+
+// finishLogin provisions the user, starts a session and redirects.
+func (s *Service) finishLogin(w http.ResponseWriter, r *http.Request, login identity.Login, redirectTo string) {
+	ctx := audit.WithActor(r.Context(), audit.SystemActor)
+	var token string
+	err := db.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
+		u, err := identity.UpsertLogin(ctx, tx, login, s.opts)
+		if err != nil {
+			return err
+		}
+		token, err = CreateSession(ctx, tx, u.ID, s.ttl, r.UserAgent(), clientIP(r))
+		return err
+	})
+	switch {
+	case errors.Is(err, identity.ErrDisabled):
+		redirectLoginError(w, r, "disabled")
+		return
+	case err != nil:
+		s.log.ErrorContext(ctx, "login failed", "provider", login.Provider, "error", err)
+		redirectLoginError(w, r, "internal")
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     SessionCookie,
+		Value:    token,
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   s.secure,
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   int((7 * 24 * time.Hour).Seconds()), // server-side expiry is authoritative
+	})
+	http.Redirect(w, r, redirectTo, http.StatusFound)
+}
+
+func (s *Service) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if c, err := r.Cookie(SessionCookie); err == nil {
+		if err := DeleteSession(r.Context(), s.pool, c.Value); err != nil {
+			s.log.ErrorContext(r.Context(), "delete session", "error", err)
+		}
+	}
+	s.clearCookie(w)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleDevLogin signs in as any email. Only registered in dev mode.
+func (s *Service) handleDevLogin(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Email  string   `json:"email"`
+		Name   string   `json:"name"`
+		Groups []string `json:"groups"`
+	}
+	if !httpx.DecodeJSON(w, r, &body) {
+		return
+	}
+	if !strings.Contains(body.Email, "@") {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid", "email is required")
+		return
+	}
+	login := identity.Login{Provider: "dev", Subject: strings.ToLower(body.Email), Email: body.Email, Name: body.Name, Groups: body.Groups}
+	s.finishLogin(w, r, login, "/")
+}
+
+func (s *Service) clearCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: s.secure, SameSite: http.SameSiteLaxMode})
+}
+
+// SafeRedirect returns path if it is a local path, otherwise "/".
+func SafeRedirect(path string) string {
+	if path == "" || !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") || strings.Contains(path, "\\") {
+		return "/"
+	}
+	u, err := url.Parse(path)
+	if err != nil || u.IsAbs() || u.Host != "" {
+		return "/"
+	}
+	return path
+}
+
+func redirectLoginError(w http.ResponseWriter, r *http.Request, code string) {
+	http.Redirect(w, r, "/login?error="+url.QueryEscape(code), http.StatusFound)
+}
+
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+func safeMethod(m string) bool {
+	return m == http.MethodGet || m == http.MethodHead || m == http.MethodOptions
+}

@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"runtime/debug"
 	"time"
+
+	"github.com/clbi/prowiki/internal/httpx"
 )
 
 type middleware func(http.Handler) http.Handler
@@ -94,7 +96,7 @@ func recoverPanics(log *slog.Logger) middleware {
 					}
 					log.ErrorContext(r.Context(), "panic in handler",
 						"panic", v, "stack", string(debug.Stack()), "request_id", RequestID(r.Context()))
-					writeError(w, http.StatusInternalServerError, "internal", "internal server error")
+					httpx.WriteError(w, http.StatusInternalServerError, "internal", "internal server error")
 				}
 			}()
 			next.ServeHTTP(w, r)

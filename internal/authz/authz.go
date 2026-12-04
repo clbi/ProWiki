@@ -1,0 +1,166 @@
+// Package authz decides what a principal may do (ADR 0004).
+//
+// Every permission check in ProWiki goes through this package, so the UI,
+// REST API, MCP, AI and search apply the same rules. Handlers must not query
+// protected data without it.
+package authz
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/clbi/prowiki/internal/auth"
+	"github.com/clbi/prowiki/internal/identity"
+)
+
+// Role is a space role. Higher values include the lower ones.
+type Role int
+
+const (
+	RoleNone Role = iota
+	RoleViewer
+	RoleEditor
+	RoleAdmin
+)
+
+// String returns the role name used in the API and database.
+func (r Role) String() string {
+	switch r {
+	case RoleViewer:
+		return "viewer"
+	case RoleEditor:
+		return "editor"
+	case RoleAdmin:
+		return "admin"
+	default:
+		return "none"
+	}
+}
+
+// MarshalText encodes the role as its name.
+func (r Role) MarshalText() ([]byte, error) { return []byte(r.String()), nil }
+
+// ParseRole parses a space role name. "none" is not accepted.
+func ParseRole(s string) (Role, error) {
+	switch s {
+	case "viewer":
+		return RoleViewer, nil
+	case "editor":
+		return RoleEditor, nil
+	case "admin":
+		return RoleAdmin, nil
+	}
+	return RoleNone, fmt.Errorf("%w: role must be viewer, editor or admin", identity.ErrInvalid)
+}
+
+// Action is something a principal can do in a space.
+type Action int
+
+const (
+	// ViewSpace allows reading the space, its pages and items.
+	ViewSpace Action = iota
+	// EditContent allows creating and editing pages and items.
+	EditContent
+	// AdminSpace allows managing members, settings, workflows and templates.
+	AdminSpace
+)
+
+// Allows reports whether role r permits action a.
+func (r Role) Allows(a Action) bool {
+	switch a {
+	case ViewSpace:
+		return r >= RoleViewer
+	case EditContent:
+		return r >= RoleEditor
+	case AdminSpace:
+		return r >= RoleAdmin
+	}
+	return false
+}
+
+// ErrForbidden is returned when the principal lacks permission. Callers
+// that must not reveal whether an object exists should map it to 404.
+var ErrForbidden = errors.New("forbidden")
+
+// SpaceRole returns the principal's effective role in a space: global admins
+// are admins everywhere; others get the highest role granted to them or to
+// one of their groups.
+func SpaceRole(ctx context.Context, db identity.DB, p auth.Principal, spaceID string) (Role, error) {
+	if p.User.IsAdmin() {
+		return RoleAdmin, nil
+	}
+	var name *string
+	err := db.QueryRow(ctx, `
+		SELECT role FROM space_members
+		WHERE space_id = $1 AND (
+			(principal_type = 'user' AND principal_id = $2) OR
+			(principal_type = 'group' AND principal_id = ANY($3::uuid[])))
+		ORDER BY CASE role WHEN 'admin' THEN 3 WHEN 'editor' THEN 2 ELSE 1 END DESC
+		LIMIT 1`, spaceID, p.User.ID, groupIDs(p)).Scan(&name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return RoleNone, nil
+	}
+	if err != nil {
+		return RoleNone, err
+	}
+	r, _ := ParseRole(*name)
+	return effective(p, r), nil
+}
+
+// effective applies limits from the credential: read-only tokens never act
+// above viewer.
+func effective(p auth.Principal, r Role) Role {
+	if p.ReadOnly && r > RoleViewer {
+		return RoleViewer
+	}
+	return r
+}
+
+// Require returns ErrForbidden unless the principal may do a in the space.
+func Require(ctx context.Context, db identity.DB, p auth.Principal, spaceID string, a Action) (Role, error) {
+	r, err := SpaceRole(ctx, db, p, spaceID)
+	if err != nil {
+		return RoleNone, err
+	}
+	if !r.Allows(a) {
+		return r, ErrForbidden
+	}
+	return r, nil
+}
+
+// SpaceFilter returns a SQL condition, with its arguments numbered from
+// argOffset+1, that is true for spaces (aliased as alias) the principal may
+// view. Use it in list and search queries so hidden spaces are never loaded.
+func SpaceFilter(p auth.Principal, alias string, argOffset int) (string, []any) {
+	if p.User.IsAdmin() {
+		return "TRUE", nil
+	}
+	cond := fmt.Sprintf(`EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = %s.id AND (
+		(m.principal_type = 'user' AND m.principal_id = $%d) OR
+		(m.principal_type = 'group' AND m.principal_id = ANY($%d::uuid[]))))`, alias, argOffset+1, argOffset+2)
+	return cond, []any{p.User.ID, groupIDs(p)}
+}
+
+// CanCreateSpace reports whether the principal may create spaces.
+func CanCreateSpace(p auth.Principal, membersMayCreate bool) bool {
+	if p.ReadOnly {
+		return false
+	}
+	switch p.User.GlobalRole {
+	case identity.RoleAdmin:
+		return true
+	case identity.RoleMember:
+		return membersMayCreate
+	}
+	return false
+}
+
+func groupIDs(p auth.Principal) []string {
+	if p.GroupIDs == nil {
+		return []string{}
+	}
+	return p.GroupIDs
+}

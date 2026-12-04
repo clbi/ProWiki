@@ -1,0 +1,160 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Trash2, Users } from 'lucide-react'
+import { type FormEvent, useState } from 'react'
+import { Button, ErrorText, Input, Select } from '../components/ui'
+import { api, type Group, type Member, type SpaceRole, type User } from '../lib/api'
+import { spaceQuery, spaceTypeLabel } from '../lib/spaces'
+
+const roles: SpaceRole[] = ['viewer', 'editor', 'admin']
+
+export function SpacePage({ spaceKey }: { spaceKey: string }) {
+  const space = useQuery(spaceQuery(spaceKey))
+
+  if (space.isError) return <p className="text-slate-600">This space does not exist or you do not have access.</p>
+  if (!space.data) return null
+  const s = space.data
+  return (
+    <div className="mx-auto max-w-4xl">
+      <div className="flex items-center gap-2">
+        <span className="rounded bg-brand-50 px-1.5 py-0.5 font-mono text-sm font-semibold text-brand-700">{s.key}</span>
+        <h1 className="text-2xl font-semibold tracking-tight">{s.name}</h1>
+      </div>
+      <p className="mt-1 text-sm text-slate-500">
+        {spaceTypeLabel[s.type]} space · your role: {s.myRole}
+      </p>
+      {s.description && <p className="mt-4 text-slate-700">{s.description}</p>}
+      <p className="mt-6 rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">
+        Pages, boards and registers for this space arrive in the next milestone.
+      </p>
+      <Members spaceKey={s.key} canManage={s.myRole === 'admin'} />
+    </div>
+  )
+}
+
+function Members({ spaceKey, canManage }: { spaceKey: string; canManage: boolean }) {
+  const qc = useQueryClient()
+  const key = ['spaces', spaceKey, 'members']
+  const members = useQuery({ queryKey: key, queryFn: () => api<{ members: Member[] }>(`/spaces/${spaceKey}/members`) })
+  const invalidate = () => qc.invalidateQueries({ queryKey: key })
+
+  const setRole = useMutation({
+    mutationFn: (m: { principalType: string; principalId: string; role: SpaceRole }) =>
+      api(`/spaces/${spaceKey}/members`, { method: 'PUT', body: JSON.stringify(m) }),
+    onSuccess: invalidate,
+  })
+  const remove = useMutation({
+    mutationFn: (m: Member) => api(`/spaces/${spaceKey}/members/${m.principalType}/${m.principalId}`, { method: 'DELETE' }),
+    onSuccess: invalidate,
+  })
+
+  return (
+    <section className="mt-8">
+      <h2 className="flex items-center gap-2 text-lg font-semibold">
+        <Users className="size-5" aria-hidden /> Members
+      </h2>
+      <ErrorText error={setRole.error ?? remove.error} />
+      <table className="mt-3 w-full overflow-hidden rounded-lg border border-slate-200 bg-white text-left text-sm">
+        <tbody>
+          {members.data?.members.map((m) => (
+            <tr key={m.principalType + m.principalId} className="border-t border-slate-100 first:border-0">
+              <td className="px-4 py-2">
+                <div className="font-medium">{m.name}</div>
+                <div className="text-xs text-slate-500">{m.principalType === 'group' ? 'Group' : m.email}</div>
+              </td>
+              <td className="w-40 px-4 py-2">
+                {canManage ? (
+                  <Select
+                    aria-label={`Role for ${m.name}`}
+                    className="w-full"
+                    value={m.role}
+                    onChange={(e) => setRole.mutate({ ...m, role: e.target.value as SpaceRole })}
+                  >
+                    {roles.map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
+                  </Select>
+                ) : (
+                  <span className="capitalize">{m.role}</span>
+                )}
+              </td>
+              {canManage && (
+                <td className="w-12 px-2 py-2 text-right">
+                  <Button variant="danger" aria-label={`Remove ${m.name}`} onClick={() => remove.mutate(m)}>
+                    <Trash2 className="size-4" aria-hidden />
+                  </Button>
+                </td>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {canManage && <AddMember onAdd={(m) => setRole.mutateAsync(m)} />}
+    </section>
+  )
+}
+
+function AddMember({ onAdd }: { onAdd: (m: { principalType: string; principalId: string; role: SpaceRole }) => Promise<unknown> }) {
+  const [kind, setKind] = useState<'user' | 'group'>('user')
+  const [q, setQ] = useState('')
+  const [selected, setSelected] = useState('')
+  const [role, setRole] = useState<SpaceRole>('viewer')
+  const users = useQuery({
+    queryKey: ['users', q],
+    queryFn: () => api<{ users: User[] }>(`/users?q=${encodeURIComponent(q)}`),
+    enabled: kind === 'user' && q.length >= 2,
+  })
+  const groups = useQuery({ queryKey: ['groups'], queryFn: () => api<{ groups: Group[] }>('/groups'), enabled: kind === 'group' })
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    if (!selected) return
+    await onAdd({ principalType: kind, principalId: selected, role })
+    setSelected('')
+    setQ('')
+  }
+
+  return (
+    <form onSubmit={submit} className="mt-3 flex flex-wrap items-end gap-2 rounded-lg border border-slate-200 bg-white p-3">
+      <Select aria-label="Member type" value={kind} onChange={(e) => { setKind(e.target.value as 'user' | 'group'); setSelected('') }} className="w-28">
+        <option value="user">User</option>
+        <option value="group">Group</option>
+      </Select>
+      {kind === 'user' ? (
+        <div className="min-w-56 flex-1">
+          <Input aria-label="Find user" className="w-full" placeholder="Search name or email" value={q} onChange={(e) => setQ(e.target.value)} />
+          {users.data && users.data.users.length > 0 && (
+            <Select aria-label="User" value={selected} onChange={(e) => setSelected(e.target.value)} className="mt-2 w-full">
+              <option value="">Choose a user…</option>
+              {users.data.users.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.displayName} ({u.email})
+                </option>
+              ))}
+            </Select>
+          )}
+        </div>
+      ) : (
+        <Select aria-label="Group" value={selected} onChange={(e) => setSelected(e.target.value)} className="min-w-56 flex-1">
+          <option value="">Choose a group…</option>
+          {groups.data?.groups.map((g) => (
+            <option key={g.id} value={g.id}>
+              {g.name}
+            </option>
+          ))}
+        </Select>
+      )}
+      <Select aria-label="Role" value={role} onChange={(e) => setRole(e.target.value as SpaceRole)} className="w-32">
+        {roles.map((r) => (
+          <option key={r} value={r}>
+            {r}
+          </option>
+        ))}
+      </Select>
+      <Button type="submit" disabled={!selected}>
+        Add
+      </Button>
+    </form>
+  )
+}

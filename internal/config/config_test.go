@@ -50,3 +50,47 @@ func TestBaseURLTrailingSlash(t *testing.T) {
 		t.Fatalf("got %q", c.BaseURL)
 	}
 }
+
+func TestLoadProviders(t *testing.T) {
+	c, err := load(env(map[string]string{
+		"PROWIKI_DATABASE_URL":             "x",
+		"PROWIKI_OIDC_PROVIDERS":           "entra, kc",
+		"PROWIKI_OIDC_ENTRA_TENANT_ID":     "t1",
+		"PROWIKI_OIDC_ENTRA_CLIENT_ID":     "id",
+		"PROWIKI_OIDC_ENTRA_CLIENT_SECRET": "secret",
+		"PROWIKI_OIDC_KC_TYPE":             "keycloak",
+		"PROWIKI_OIDC_KC_ISSUER":           "https://kc.example.com/realms/acme/",
+		"PROWIKI_OIDC_KC_CLIENT_ID":        "prowiki",
+		"PROWIKI_OIDC_KC_CLIENT_SECRET":    "s",
+		"PROWIKI_OIDC_KC_GROUPS_CLAIM":     "roles",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.OIDCProviders) != 2 {
+		t.Fatalf("got %d providers", len(c.OIDCProviders))
+	}
+	e, k := c.OIDCProviders[0], c.OIDCProviders[1]
+	if e.Issuer != "https://login.microsoftonline.com/t1/v2.0" || e.Name != "Microsoft" || e.GroupsClaim != "groups" {
+		t.Fatalf("entra: %+v", e)
+	}
+	if k.Issuer != "https://kc.example.com/realms/acme" || k.Name != "Keycloak" || k.GroupsClaim != "roles" {
+		t.Fatalf("keycloak: %+v", k)
+	}
+}
+
+func TestLoadProvidersErrors(t *testing.T) {
+	cases := map[string]map[string]string{
+		"entra without tenant": {"PROWIKI_OIDC_PROVIDERS": "entra", "PROWIKI_OIDC_ENTRA_CLIENT_ID": "a", "PROWIKI_OIDC_ENTRA_CLIENT_SECRET": "b"},
+		"missing secret":       {"PROWIKI_OIDC_PROVIDERS": "kc", "PROWIKI_OIDC_KC_TYPE": "keycloak", "PROWIKI_OIDC_KC_ISSUER": "https://x", "PROWIKI_OIDC_KC_CLIENT_ID": "a"},
+		"unknown type":         {"PROWIKI_OIDC_PROVIDERS": "x", "PROWIKI_OIDC_X_TYPE": "saml"},
+	}
+	for name, m := range cases {
+		t.Run(name, func(t *testing.T) {
+			m["PROWIKI_DATABASE_URL"] = "x"
+			if _, err := load(env(m)); err == nil {
+				t.Fatal("expected error")
+			}
+		})
+	}
+}

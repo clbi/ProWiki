@@ -35,7 +35,37 @@ All configuration is through environment variables.
 | `PROWIKI_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. |
 | `PROWIKI_LOG_FORMAT` | `json` | `json` or `text`. |
 | `PROWIKI_SHUTDOWN_TIMEOUT` | `15s` | Grace period for in-flight requests on shutdown. |
-| `PROWIKI_DEV_MODE` | `false` | Development helpers. Never enable in production. |
+| `PROWIKI_DEV_MODE` | `false` | Development helpers, including a password-less sign-in form. Never enable in production. |
+| `PROWIKI_BOOTSTRAP_ADMIN_EMAIL` | | This user always gets the admin role at sign-in. Use it to set up a new install. |
+| `PROWIKI_DEFAULT_ROLE` | `member` | Global role for users created at first sign-in (`member` or `guest`). |
+| `PROWIKI_SESSION_TTL` | `8h` | Session lifetime since last activity. |
+| `PROWIKI_MEMBERS_CAN_CREATE_SPACES` | `true` | Let users with the member role create spaces (admins always can). |
+| `PROWIKI_OIDC_PROVIDERS` | | Comma-separated provider ids, e.g. `entra,keycloak`. Each id is configured with the variables below. |
+
+### Identity providers
+
+For each id in `PROWIKI_OIDC_PROVIDERS`, set `PROWIKI_OIDC_<ID>_...`:
+
+| Suffix | Description |
+|---|---|
+| `TYPE` | `entra`, `keycloak` or `generic`. Defaults to the id. |
+| `ISSUER` | Issuer URL. For Keycloak: `https://<host>/realms/<realm>`. |
+| `TENANT_ID` | Entra only: sets the issuer to `https://login.microsoftonline.com/<tenant>/v2.0`. |
+| `CLIENT_ID`, `CLIENT_SECRET` | Client registered at the IdP. |
+| `GROUPS_CLAIM` | Claim holding groups, default `groups`. Dotted paths work, e.g. `realm_access.roles`. |
+| `NAME` | Button label on the sign-in page. |
+| `SCOPES` | Override requested scopes (default `openid profile email`). |
+
+Register the redirect URI `<PROWIKI_BASE_URL>/auth/callback/<id>` at the IdP.
+
+- **Entra ID:** add a "groups" claim to the ID token (Token configuration > Add groups claim). Group
+  values are object ids; map them to ProWiki groups under `/api/v1/admin/group-mappings`. If a user is
+  in more than 200 groups Entra leaves the claim out; assign groups to the application instead.
+- **Keycloak:** add a "Group Membership" mapper (claim `groups`) to the client, or use
+  `realm_access.roles` to map realm roles.
+
+The REST API is described in [internal/server/openapi.yaml](internal/server/openapi.yaml), also served at
+`/api/v1/openapi.yaml`. A test checks that every documented operation is served.
 
 Health endpoints: `/healthz` (process is up) and `/readyz` (database reachable).
 
@@ -57,6 +87,10 @@ gets its own temporary schema.
 | `internal/config` | Environment configuration |
 | `internal/db` | Connection pool, embedded migrations, transactions |
 | `internal/audit` | Append-only audit log |
+| `internal/auth` | OIDC sign-in, sessions, API tokens, request authentication |
+| `internal/identity` | Users, groups, IdP group mappings |
+| `internal/authz` | Permission engine (space roles, SQL filters) |
+| `internal/spaces` | Spaces and members |
 | `internal/server` | HTTP routes and middleware |
 | `internal/web` | Embedded frontend (built into `internal/web/dist`) |
 | `web` | React + TypeScript frontend (Vite, Tailwind, TanStack) |
