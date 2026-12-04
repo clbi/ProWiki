@@ -19,6 +19,8 @@ import { SpaceControls } from './pages/SpaceControls'
 import { SoA } from './pages/SoA'
 import { Recurring } from './pages/Recurring'
 import { Wheel, type WheelView } from './pages/Wheel'
+import { Timeline } from './pages/Timeline'
+import type { GroupBy, Zoom } from './lib/timeline'
 import { Spaces } from './pages/Spaces'
 import { Tokens } from './pages/Tokens'
 import { meQuery } from './lib/session'
@@ -214,10 +216,39 @@ const wheelRoute = createRoute({
     return <Wheel year={year ?? new Date().getFullYear()} space={space ?? ''} view={view ?? 'wheel'} />
   },
 })
+type TimelineParams = { q?: string; group?: GroupBy; zoom?: Zoom; all?: boolean }
+const timelineSearch = (s: Record<string, unknown>): TimelineParams => ({
+  q: typeof s.q === 'string' && s.q ? s.q : undefined,
+  group: s.group === 'space' || s.group === 'assignee' || s.group === 'type' || s.group === 'none' ? s.group : undefined,
+  zoom: s.zoom === 'weeks' || s.zoom === 'quarters' ? s.zoom : undefined,
+  all: s.all === true || s.all === 'true' ? true : undefined,
+})
+const spaceTimelineRoute = createRoute({
+  getParentRoute: () => spaceRoute,
+  path: 'timeline',
+  validateSearch: timelineSearch,
+  component: function SpaceTimelineRoute() {
+    const { key } = spaceRoute.useParams()
+    const { q, group, zoom, all } = spaceTimelineRoute.useSearch()
+    return <Timeline key={`${key}|${q}`} inSpace space={key} q={q ?? ''} group={group ?? 'parent'} zoom={zoom ?? 'months'} all={!!all} />
+  },
+})
+const timelineRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/timeline',
+  validateSearch: (s: Record<string, unknown>): TimelineParams & { space?: string } => ({
+    space: typeof s.space === 'string' && s.space ? s.space : undefined,
+    ...timelineSearch(s),
+  }),
+  component: function TimelineRoute() {
+    const { space, q, group, zoom, all } = timelineRoute.useSearch()
+    return <Timeline key={`${space}|${q}`} space={space ?? ''} q={q ?? ''} group={group ?? 'parent'} zoom={zoom ?? 'months'} all={!!all} />
+  },
+})
 const tokensRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/tokens', component: Tokens })
 const notificationSettingsRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/notifications', component: NotificationSettings })
 
-export const routeTree = rootRoute.addChildren([loginRoute, appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, risksRoute, controlsRoute, wheelRoute, searchRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, registerRoute, spaceControlsRoute, soaRoute, recurringRoute, settingsRoute]), tokensRoute, notificationSettingsRoute])])
+export const routeTree = rootRoute.addChildren([loginRoute, appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, risksRoute, controlsRoute, wheelRoute, timelineRoute, searchRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, registerRoute, spaceControlsRoute, soaRoute, recurringRoute, spaceTimelineRoute, settingsRoute]), tokensRoute, notificationSettingsRoute])])
 
 export function createAppRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient } })

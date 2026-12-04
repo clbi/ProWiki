@@ -6,7 +6,7 @@ import { type FormEvent, useState } from 'react'
 import { UserPicker } from '../components/ItemBits'
 import { Button, ErrorText, Input, Select } from '../components/ui'
 import { api, type Priority, type Recurrence, type RecurrenceInput, type UserRef } from '../lib/api'
-import { itemTypesQuery, priorities } from '../lib/items'
+import { itemTypesQuery, priorities, typeColorClass } from '../lib/items'
 import {
   defaultSchedule,
   describeRule,
@@ -85,7 +85,7 @@ function RecurrenceRow({ spaceKey, r, canEdit, onEdit }: { spaceKey: string; r: 
         <div className="flex items-center gap-2">
           {r.controlId ? <ShieldCheck className="size-4 text-teal-600" aria-label="Control test" /> : <Repeat className="size-4 text-slate-400" aria-hidden />}
           <span className="font-medium">{r.title}</span>
-          <span className="rounded px-1.5 py-0.5 text-xs text-white" style={{ background: r.typeColor }}>
+          <span className={clsx('rounded px-1.5 py-0.5 text-xs text-white', typeColorClass[r.typeColor] ?? 'bg-slate-500')}>
             {r.typeName}
           </span>
           {!r.active && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">Paused</span>}

@@ -212,26 +212,39 @@ const (
 // handleQueryItems runs a query over the items the caller can see, in one
 // space (/spaces/{key}/items) or all spaces (/items).
 func (a *api) handleQueryItems(w http.ResponseWriter, r *http.Request) {
+	_, list, truncated, ok := a.queryItems(w, r, "", defaultItemLimit)
+	if !ok {
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": nonNil(list), "truncated": truncated})
+}
+
+// queryItems runs the q parameter over the items the caller can see, in the
+// space named by the path or the space parameter, or in all spaces. extra is
+// an SQL condition on i (items) that takes no arguments.
+func (a *api) queryItems(w http.ResponseWriter, r *http.Request, extra string, limit int) (auth.Principal, []items.Item, bool, bool) {
 	var p auth.Principal
 	var spaceID string
-	if r.PathValue("key") != "" {
+	if r.PathValue("key") != "" || r.URL.Query().Get("space") != "" {
+		if r.PathValue("key") == "" {
+			r.SetPathValue("key", r.URL.Query().Get("space"))
+		}
 		pr, sp, _, ok := a.loadSpace(w, r, authz.ViewSpace)
 		if !ok {
-			return
+			return p, nil, false, false
 		}
 		p, spaceID = pr, sp.ID
 	} else {
 		var ok bool
 		if p, ok = requireUser(w, r); !ok {
-			return
+			return p, nil, false, false
 		}
 	}
-	limit := defaultItemLimit
 	if v := r.URL.Query().Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 {
 			httpx.WriteError(w, http.StatusBadRequest, "invalid", "limit must be a positive number")
-			return
+			return p, nil, false, false
 		}
 		limit = min(n, maxItemLimit)
 	}
@@ -242,15 +255,18 @@ func (a *api) handleQueryItems(w http.ResponseWriter, r *http.Request) {
 		args = append(args, spaceID)
 		where += fmt.Sprintf(" AND i.space_id = $%d", len(args))
 	}
+	if extra != "" {
+		where += " AND (" + extra + ")"
+	}
 	q, err := query.Compile(r.URL.Query().Get("q"), query.Env{UserID: p.User.ID, Now: time.Now(), ArgOffset: len(args)})
 	if err != nil {
 		var qe *query.Error
 		if errors.As(err, &qe) {
 			httpx.WriteError(w, http.StatusBadRequest, "invalid_query", qe.Error())
-			return
+			return p, nil, false, false
 		}
 		a.fail(w, r, err)
-		return
+		return p, nil, false, false
 	}
 	args = append(args, q.Args...)
 	order := q.OrderBy
@@ -261,18 +277,18 @@ func (a *api) handleQueryItems(w http.ResponseWriter, r *http.Request) {
 		", i.id LIMIT "+strconv.Itoa(limit+1), args...)
 	if err != nil {
 		a.fail(w, r, err)
-		return
+		return p, nil, false, false
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (items.Item, error) { return items.ScanItem(r) })
 	if err != nil {
 		a.fail(w, r, err)
-		return
+		return p, nil, false, false
 	}
 	truncated := len(list) > limit
 	if truncated {
 		list = list[:limit]
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": nonNil(list), "truncated": truncated})
+	return p, list, truncated, true
 }
 
 func (a *api) handleCreateItem(w http.ResponseWriter, r *http.Request) {

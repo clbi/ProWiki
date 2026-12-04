@@ -2180,6 +2180,33 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { type: object } } } }
         "400": { $ref: "#/components/responses/Error" }
 
+  /timeline:
+    get:
+      operationId: timeline
+      summary: Items for the timeline, with blocks links between them, milestone types and the spaces the caller can reschedule in
+      parameters:
+        - { name: q, in: query, schema: { type: string }, description: Query language filter }
+        - { name: space, in: query, schema: { type: string }, description: Space key }
+        - { name: limit, in: query, schema: { type: integer, maximum: 1000 } }
+      responses:
+        "200": { $ref: "#/components/responses/Timeline" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /spaces/{key}/timeline:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+    get:
+      operationId: spaceTimeline
+      summary: The timeline of one space
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, maximum: 1000 } }
+      responses:
+        "200": { $ref: "#/components/responses/Timeline" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     session:
@@ -2235,6 +2262,20 @@ components:
             properties:
               file: { type: array, items: { type: string, format: binary } }
   responses:
+    Timeline:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              items: { type: array, items: { $ref: "#/components/schemas/Item" } }
+              truncated: { type: boolean }
+              links:
+                type: array
+                items: { type: object, properties: { id: { type: string }, from: { type: string, format: uuid }, to: { type: string, format: uuid } } }
+              milestoneTypes: { type: array, items: { type: string, format: uuid } }
+              editableSpaces: { type: array, items: { type: string, format: uuid } }
     RiskMatrix:
       description: The risk matrix, and whether the caller may change it
       content:
@@ -2661,6 +2702,8 @@ components:
         position: { type: integer, readOnly: true }
         fields: { type: array, items: { $ref: "#/components/schemas/FieldDef" } }
         scoring: { $ref: "#/components/schemas/Scoring" }
+        risk: { type: boolean, description: Items get risk scoring and appear in the risk register }
+        milestone: { type: boolean, description: Items show as a point at their due date on the timeline }
 
     Priority:
       type: string
