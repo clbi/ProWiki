@@ -15,6 +15,7 @@ import (
 	"github.com/clbi/prowiki/internal/attachments"
 	"github.com/clbi/prowiki/internal/auth"
 	"github.com/clbi/prowiki/internal/httpx"
+	"github.com/clbi/prowiki/internal/scim"
 )
 
 //go:embed openapi.yaml
@@ -57,6 +58,8 @@ type Deps struct {
 	OAuthMetadataClient *http.Client
 	// WebhookAllowPrivate lets outbound requests reach private addresses.
 	WebhookAllowPrivate bool
+	// DefaultRole is the global role of users created by SCIM provisioning.
+	DefaultRole string
 	// LocalAccounts enables password accounts managed on the users page.
 	LocalAccounts bool
 	// Mailer sends invite emails when EmailEnabled is set.
@@ -107,7 +110,7 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "no such endpoint")
 	})
-	var oauth http.Handler
+	var oauth, scimHandler http.Handler
 	if d.Pool != nil {
 		a := &api{log: d.Log, pool: d.Pool, membersCanCreateSpaces: d.MembersCanCreateSpaces, baseURL: strings.TrimSuffix(d.BaseURL, "/"),
 			emailEnabled: d.EmailEnabled, attachments: d.Attachments, version: d.Version,
@@ -142,6 +145,8 @@ func New(d Deps) http.Handler {
 			a.metadataClient = defaultMetadataClient(d.WebhookAllowPrivate)
 		}
 		oauth = a.oauthPublic()
+		a.scimRoutes(mux)
+		scimHandler = &scim.Handler{Pool: d.Pool, Log: d.Log, BaseURL: a.baseURL, DefaultRole: d.DefaultRole}
 	}
 
 	mux.Handle("/", d.Frontend)
@@ -157,6 +162,11 @@ func New(d Deps) http.Handler {
 		root = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if isOAuthPublicPath(r.URL.Path) {
 				oauth.ServeHTTP(w, r)
+				return
+			}
+			// SCIM clients authenticate with provisioning tokens instead.
+			if r.URL.Path == scim.Prefix || strings.HasPrefix(r.URL.Path, scim.Prefix+"/") {
+				scimHandler.ServeHTTP(w, r)
 				return
 			}
 			authed.ServeHTTP(w, r)

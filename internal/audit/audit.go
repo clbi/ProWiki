@@ -23,6 +23,7 @@ const (
 	ActorWebhook ActorType = "webhook"
 	ActorMCP     ActorType = "mcp"
 	ActorAI      ActorType = "ai"
+	ActorSCIM    ActorType = "scim"
 )
 
 // Source says which entry point a change came through.
@@ -34,6 +35,7 @@ const (
 	SourceWebhook Source = "webhook"
 	SourceMCP     Source = "mcp"
 	SourceAI      Source = "ai"
+	SourceSCIM    Source = "scim"
 	SourceSystem  Source = "system"
 )
 

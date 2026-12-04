@@ -697,6 +697,15 @@ export type RiskView = Risk & {
   needsAdmin: boolean
 }
 
+export type SCIMToken = {
+  id: string
+  name: string
+  prefix: string
+  createdAt: string
+  lastUsedAt?: string
+  revokedAt?: string
+}
+
 export type SavedView = SavedViewInput & {
   id: string
   ownerId: string

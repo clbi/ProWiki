@@ -130,6 +130,35 @@ Entra leaves the claim out; in that case, under **Enterprise applications >
 ProWiki > Properties**, assign groups to the application and change the
 groups claim to **Groups assigned to the application**.
 
+#### Provisioning users and groups with SCIM (optional)
+
+With SCIM, Entra creates users before their first sign-in, disables them when
+they leave, and keeps group members up to date, without group claims or
+mappings.
+
+1. In ProWiki, under **Administration > Users > Provisioning (SCIM)**, create
+   a token and copy it.
+2. In Entra, under **Enterprise applications > ProWiki > Provisioning**, set
+   the mode to **Automatic**, the tenant URL to
+   `https://prowiki.example.com/scim/v2` and the secret token to the token.
+   **Test connection**, then save.
+3. Assign the users and groups that should have access, and start
+   provisioning.
+
+How it maps:
+
+- `userName` and the primary email become the user's email; `active` is the
+  status. Removing a user from the app disables them in ProWiki and signs
+  them out; their history stays.
+- Existing users are matched by email and taken over.
+- A provisioned group takes over a ProWiki group with the same name, so give
+  space roles to groups before or after provisioning. Members set by SCIM are
+  marked **provisioned** and kept apart from members added in ProWiki.
+- Removing a group from the app removes its provisioned members but keeps the
+  group and its space roles.
+- Every change is in the audit log with source `scim`. Okta and other SCIM
+  2.0 clients work the same way.
+
 ### Keycloak
 
 1. In your realm, create a client: type **OpenID Connect**, client
