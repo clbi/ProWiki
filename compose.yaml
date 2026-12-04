@@ -1,0 +1,31 @@
+# Local development: Postgres plus ProWiki built from source.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: prowiki
+      POSTGRES_PASSWORD: prowiki
+      POSTGRES_DB: prowiki
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U prowiki"]
+      interval: 2s
+      retries: 20
+
+  prowiki:
+    build: .
+    environment:
+      PROWIKI_DATABASE_URL: postgres://prowiki:prowiki@postgres:5432/prowiki?sslmode=disable
+      PROWIKI_BASE_URL: http://localhost:8080
+      PROWIKI_LOG_FORMAT: text
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:
