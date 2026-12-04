@@ -99,6 +99,7 @@ func New(d Deps) http.Handler {
 		a.pageCommentRoutes(mux)
 		a.attachmentRoutes(mux)
 		a.pageTemplateRoutes(mux)
+		a.riskRoutes(mux)
 	}
 
 	mux.Handle("/", d.Frontend)

@@ -242,6 +242,7 @@ export type ItemType = {
   position: number
   fields: FieldDef[]
   scoring: Scoring | null
+  risk: boolean
 }
 
 export type Priority = 'lowest' | 'low' | 'medium' | 'high' | 'highest'
@@ -310,6 +311,7 @@ export type ItemView = {
   externalLinks: ExternalLink[]
   watching: boolean
   watchers: number
+  risk?: RiskView
 }
 
 export type Comment = { id: string; author: UserRef | null; body: Doc; createdAt: string; updatedAt: string }
@@ -475,3 +477,49 @@ export type AppNotification = {
 }
 
 export type NotificationSettings = { email: 'off' | 'instant' | 'daily'; emailEnabled: boolean }
+
+export type RiskLevel = { name: string; color: string; min: number }
+
+export type RiskMatrix = {
+  likelihood: string[]
+  impact: string[]
+  levels: RiskLevel[]
+  appetite: number
+  approver: 'space_admin' | 'admin'
+}
+
+export type Treatment = '' | 'mitigate' | 'accept' | 'transfer' | 'avoid'
+
+export type RiskInput = {
+  category: string
+  ownerId: string | null
+  threat: string
+  vulnerability: string
+  assets: string
+  likelihood: number | null
+  impact: number | null
+  treatment: Treatment
+  treatmentPlan: string
+  residualLikelihood: number | null
+  residualImpact: number | null
+  reviewDate: string | null
+}
+
+export type Risk = Omit<RiskInput, 'ownerId'> & {
+  itemId: string
+  owner: UserRef | null
+  inherentScore: number | null
+  inherentLevel: RiskLevel | null
+  residualScore: number | null
+  residualLevel: RiskLevel | null
+  aboveAppetite: boolean
+  reviewDue: boolean
+  acceptance: { status: '' | 'pending' | 'approved' | 'rejected'; requestedBy: UserRef | null; decidedBy: UserRef | null; decidedAt: string | null; note: string }
+  updatedAt: string | null
+}
+
+export type RiskView = Risk & { canDecide: boolean; needsAdmin: boolean }
+
+export type RiskRow = Risk & { key: string; title: string; spaceKey: string; spaceName: string; status: string; statusCategory: StatusCategory }
+
+export type RiskRegister = { matrix: RiskMatrix; risks: RiskRow[]; heat: { inherent: number[][]; residual: number[][] } }

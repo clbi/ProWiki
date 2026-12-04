@@ -81,6 +81,7 @@ function ItemTypes({ spaceKey }: { spaceKey: string }) {
     position: 0,
     fields: [],
     scoring: null,
+    risk: false,
   }
   const hasIdeas = types.data.some((t) => t.key === 'idea')
   return (
@@ -290,6 +291,10 @@ function TypeForm({
         </Button>
       </div>
       <ScoringForm fields={t.fields} scoring={t.scoring} onChange={(scoring) => set({ scoring })} />
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={t.risk} onChange={(e) => set({ risk: e.target.checked })} />
+        Risk type: items get a risk assessment and appear in the risk register
+      </label>
       <ErrorText error={save.error ?? remove.error} />
       <div className="flex gap-2">
         <Button onClick={() => save.mutate()}>{isNew ? 'Create type' : 'Save'}</Button>

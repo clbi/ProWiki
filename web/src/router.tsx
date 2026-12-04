@@ -13,6 +13,7 @@ import { NotificationSettings } from './pages/NotificationSettings'
 import type { SearchKind } from './lib/api'
 import { SpaceSettings } from './pages/SpaceSettings'
 import { PageRegister } from './pages/PageRegister'
+import { Risks, type RisksView } from './pages/Risks'
 import { Spaces } from './pages/Spaces'
 import { Tokens } from './pages/Tokens'
 import { meQuery } from './lib/session'
@@ -147,10 +148,23 @@ const ideasRoute = createRoute({
     return <Ideas space={space ?? ''} view={view ?? 'ranked'} />
   },
 })
+const risksRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/risks',
+  validateSearch: (s: Record<string, unknown>): { space?: string; all?: boolean; view?: RisksView } => ({
+    space: typeof s.space === 'string' && s.space ? s.space : undefined,
+    all: s.all === true || s.all === 'true' ? true : undefined,
+    view: s.view === 'matrix' ? s.view : undefined,
+  }),
+  component: function RisksRoute() {
+    const { space, all, view } = risksRoute.useSearch()
+    return <Risks space={space ?? ''} open={!all} view={view ?? 'register'} />
+  },
+})
 const tokensRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/tokens', component: Tokens })
 const notificationSettingsRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/notifications', component: NotificationSettings })
 
-export const routeTree = rootRoute.addChildren([loginRoute, appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, searchRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, registerRoute, settingsRoute]), tokensRoute, notificationSettingsRoute])])
+export const routeTree = rootRoute.addChildren([loginRoute, appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, risksRoute, searchRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, registerRoute, settingsRoute]), tokensRoute, notificationSettingsRoute])])
 
 export function createAppRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient } })

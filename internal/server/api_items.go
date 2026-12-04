@@ -17,6 +17,7 @@ import (
 	"github.com/clbi/prowiki/internal/identity"
 	"github.com/clbi/prowiki/internal/items"
 	"github.com/clbi/prowiki/internal/query"
+	"github.com/clbi/prowiki/internal/risks"
 )
 
 func (a *api) itemRoutes(mux *http.ServeMux) {
@@ -345,6 +346,8 @@ type itemView struct {
 	// Whether the caller watches the item, and how many users do.
 	Watching bool `json:"watching"`
 	Watchers int  `json:"watchers"`
+	// Risk assessment, for items of risk types.
+	Risk *riskView `json:"risk,omitempty"`
 }
 
 func (a *api) handleGetItem(w http.ResponseWriter, r *http.Request) {
@@ -411,8 +414,23 @@ func (a *api) writeItem(w http.ResponseWriter, r *http.Request, p auth.Principal
 		a.fail(w, r, err)
 		return
 	}
+	var risk *riskView
+	if typ.Risk {
+		m, err := risks.GetMatrix(ctx, a.pool)
+		if err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		rk, err := risks.Get(ctx, a.pool, m, it.ID)
+		if err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		v := a.riskView(r, role, m, rk)
+		risk = &v
+	}
 	httpx.WriteJSON(w, http.StatusOK, itemView{
-		Watching: watching, Watchers: watchers,
+		Watching: watching, Watchers: watchers, Risk: risk,
 		Item: it, Type: typ, Statuses: wf.Statuses, Transitions: next,
 		Children: nonNil(children), Links: nonNil(links),
 		CanEdit: role.Allows(authz.EditContent), MyRole: role, FieldUsers: fieldUsers, ExternalLinks: nonNil(external),
