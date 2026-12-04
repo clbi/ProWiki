@@ -101,6 +101,7 @@ func New(d Deps) http.Handler {
 		a.pageTemplateRoutes(mux)
 		a.riskRoutes(mux)
 		a.controlRoutes(mux)
+		a.recurrenceRoutes(mux)
 	}
 
 	mux.Handle("/", d.Frontend)

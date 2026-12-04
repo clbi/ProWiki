@@ -258,6 +258,11 @@ function ControlEditor({
               <Input aria-label="Last tested" type="date" value={form.lastTestedAt ?? ''} onChange={(e) => set({ lastTestedAt: e.target.value || null })} className="w-full min-w-0 py-1" />
             </label>
           </div>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={form.scheduleTests} disabled={!form.testFrequencyMonths} onChange={(e) => set({ scheduleTests: e.target.checked })} />
+            Create test items
+            <span className="text-xs text-slate-500">(a control test item is created ahead of each due test and its result updates effectiveness)</span>
+          </label>
           {control?.nextTestDue && (
             <p className={clsx('text-xs', control.testOverdue ? 'font-medium text-red-700' : 'text-slate-500')}>
               Next test due {control.nextTestDue}

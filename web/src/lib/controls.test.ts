@@ -16,6 +16,7 @@ const control = (ref: string, extra: Partial<Control> = {}): Control => ({
   lastTestedAt: null,
   nextTestDue: null,
   testOverdue: false,
+  testsScheduled: false,
   evidence: '',
   requirements: [],
   links: [],

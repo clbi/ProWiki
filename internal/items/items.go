@@ -567,6 +567,11 @@ func Move(ctx context.Context, db identity.DB, id, toStatus string, role authz.R
 	if err != nil {
 		return Item{}, err
 	}
+	for _, h := range transitionHooks {
+		if err := h(ctx, db, after); err != nil {
+			return Item{}, err
+		}
+	}
 	if err := outbound.Emit(ctx, db, after.SpaceID, "item.transitioned", map[string]any{"item": after, "from": it.StatusName, "to": to.Name}); err != nil {
 		return Item{}, err
 	}

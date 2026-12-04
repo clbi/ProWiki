@@ -56,3 +56,12 @@ func emit(ctx context.Context, db identity.DB, it Item, trigger string, data map
 	}
 	return jobs.Enqueue(ctx, db, JobItemEvent, Event{ItemID: it.ID, SpaceID: it.SpaceID, Trigger: trigger, Data: data, Depth: d})
 }
+
+// TransitionHook runs in the transaction of every status change, after the
+// item has its new status. Other packages register hooks at start-up.
+type TransitionHook func(ctx context.Context, db identity.DB, it Item) error
+
+var transitionHooks []TransitionHook
+
+// OnTransition registers a hook. Call it from an init function.
+func OnTransition(h TransitionHook) { transitionHooks = append(transitionHooks, h) }

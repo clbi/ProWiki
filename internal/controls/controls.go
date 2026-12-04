@@ -42,6 +42,7 @@ type Control struct {
 	LastTestedAt        *string          `json:"lastTestedAt"`
 	NextTestDue         *string          `json:"nextTestDue"`
 	TestOverdue         bool             `json:"testOverdue"`
+	TestsScheduled      bool             `json:"testsScheduled"`
 	Evidence            string           `json:"evidence"`
 	Requirements        []RequirementRef `json:"requirements"`
 	Links               []Link           `json:"links"`
@@ -72,6 +73,8 @@ type Input struct {
 	LastTestedAt        *string  `json:"lastTestedAt"`
 	Evidence            string   `json:"evidence"`
 	RequirementIDs      []string `json:"requirementIds"`
+	// ScheduleTests creates recurring test items every TestFrequencyMonths.
+	ScheduleTests bool `json:"scheduleTests"`
 }
 
 func contains(list []string, v string) bool {
@@ -124,6 +127,7 @@ const controlColumns = `c.id, c.space_id, s.key, c.ref, c.title, c.description, 
 	to_char(c.last_tested_at + make_interval(months => c.test_frequency_months), 'YYYY-MM-DD'),
 	coalesce(c.last_tested_at + make_interval(months => c.test_frequency_months) < current_date, false)
 		OR (c.test_frequency_months IS NOT NULL AND c.last_tested_at IS NULL AND c.status = 'implemented'),
+	EXISTS (SELECT 1 FROM recurrences tr WHERE tr.control_id = c.id AND tr.active),
 	c.evidence, c.updated_at, o.id, o.display_name, o.email`
 
 const controlFrom = ` FROM controls c JOIN spaces s ON s.id = c.space_id LEFT JOIN users o ON o.id = c.owner_id`
@@ -132,7 +136,7 @@ func scanControl(row pgx.Row) (Control, error) {
 	var c Control
 	var oid, oname, oemail *string
 	err := row.Scan(&c.ID, &c.SpaceID, &c.SpaceKey, &c.Ref, &c.Title, &c.Description, &c.Status, &c.Effectiveness,
-		&c.TestFrequencyMonths, &c.LastTestedAt, &c.NextTestDue, &c.TestOverdue, &c.Evidence, &c.UpdatedAt, &oid, &oname, &oemail)
+		&c.TestFrequencyMonths, &c.LastTestedAt, &c.NextTestDue, &c.TestOverdue, &c.TestsScheduled, &c.Evidence, &c.UpdatedAt, &oid, &oname, &oemail)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, identity.ErrNotFound
 	}

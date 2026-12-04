@@ -17,6 +17,8 @@ import { Risks, type RisksView } from './pages/Risks'
 import { Controls, type ControlsView } from './pages/Controls'
 import { SpaceControls } from './pages/SpaceControls'
 import { SoA } from './pages/SoA'
+import { Recurring } from './pages/Recurring'
+import { Wheel, type WheelView } from './pages/Wheel'
 import { Spaces } from './pages/Spaces'
 import { Tokens } from './pages/Tokens'
 import { meQuery } from './lib/session'
@@ -136,6 +138,14 @@ const soaRoute = createRoute({
     return <SoA spaceKey={key} framework={framework ?? ''} />
   },
 })
+const recurringRoute = createRoute({
+  getParentRoute: () => spaceRoute,
+  path: 'recurring',
+  component: function RecurringRoute() {
+    const { key } = spaceRoute.useParams()
+    return <Recurring key={key} spaceKey={key} />
+  },
+})
 const settingsRoute = createRoute({
   getParentRoute: () => spaceRoute,
   path: 'settings',
@@ -191,10 +201,23 @@ const controlsRoute = createRoute({
     return <Controls view={view ?? 'overview'} />
   },
 })
+const wheelRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/wheel',
+  validateSearch: (s: Record<string, unknown>): { year?: number; space?: string; view?: WheelView } => ({
+    year: Number.isInteger(Number(s.year)) && Number(s.year) >= 2000 && Number(s.year) <= 2100 ? Number(s.year) : undefined,
+    space: typeof s.space === 'string' && s.space ? s.space : undefined,
+    view: s.view === 'calendar' || s.view === 'list' ? s.view : undefined,
+  }),
+  component: function WheelRoute() {
+    const { year, space, view } = wheelRoute.useSearch()
+    return <Wheel year={year ?? new Date().getFullYear()} space={space ?? ''} view={view ?? 'wheel'} />
+  },
+})
 const tokensRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/tokens', component: Tokens })
 const notificationSettingsRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/notifications', component: NotificationSettings })
 
-export const routeTree = rootRoute.addChildren([loginRoute, appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, risksRoute, controlsRoute, searchRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, registerRoute, spaceControlsRoute, soaRoute, settingsRoute]), tokensRoute, notificationSettingsRoute])])
+export const routeTree = rootRoute.addChildren([loginRoute, appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, risksRoute, controlsRoute, wheelRoute, searchRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, registerRoute, spaceControlsRoute, soaRoute, recurringRoute, settingsRoute]), tokensRoute, notificationSettingsRoute])])
 
 export function createAppRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient } })

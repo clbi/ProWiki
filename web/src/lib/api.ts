@@ -564,6 +564,7 @@ export type Control = {
   lastTestedAt: string | null
   nextTestDue: string | null
   testOverdue: boolean
+  testsScheduled: boolean
   evidence: string
   requirements: RequirementRef[]
   links: ControlLink[]
@@ -581,6 +582,7 @@ export type ControlInput = {
   lastTestedAt: string | null
   evidence: string
   requirementIds: string[]
+  scheduleTests: boolean
 }
 
 export type ControlRef = { id: string; ref: string; title: string; spaceKey: string; status: ControlStatus; kind?: ControlLinkKind }
@@ -599,4 +601,56 @@ export type Posture = {
   summary: SoASummary
   controls: number
   testsOverdue: number
+}
+
+export type Occurrence = { dueDate: string; itemKey: string | null; status: string; done: boolean }
+
+export type Recurrence = {
+  id: string
+  spaceId: string
+  spaceKey: string
+  title: string
+  description: string
+  type: string
+  typeName: string
+  typeColor: string
+  category: string
+  rrule: string
+  startDate: string
+  leadDays: number
+  owner: UserRef | null
+  priority: Priority
+  active: boolean
+  controlId: string | null
+  controlRef: string | null
+  upcoming: string[]
+  recent: Occurrence[]
+  updatedAt: string
+}
+
+export type RecurrenceInput = {
+  title: string
+  description: string
+  type: string
+  category: string
+  rrule: string
+  startDate: string
+  leadDays: number
+  ownerId: string | null
+  priority: Priority
+  active: boolean
+}
+
+export type WheelEvent = {
+  date: string
+  title: string
+  category: string
+  kind: 'recurrence' | 'page_review' | 'risk_review'
+  spaceKey: string
+  itemKey?: string
+  pageId?: string
+  recurrenceId?: string
+  status?: string
+  done: boolean
+  planned: boolean
 }

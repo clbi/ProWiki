@@ -15,6 +15,7 @@ import (
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/identity"
 	"github.com/clbi/prowiki/internal/items"
+	"github.com/clbi/prowiki/internal/recurrences"
 )
 
 // Frameworks, controls and the Statement of Applicability (G-04..G-06).
@@ -246,13 +247,35 @@ func (a *api) handleCreateControl(w http.ResponseWriter, r *http.Request) {
 	}
 	var c controls.Control
 	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) (err error) {
-		c, err = controls.Create(r.Context(), tx, s.ID, p.User.ID, in)
-		return err
+		if c, err = controls.Create(r.Context(), tx, s.ID, p.User.ID, in); err != nil {
+			return err
+		}
+		return recurrences.SyncControlTests(r.Context(), tx, c.ID, in.ScheduleTests, p.User.ID, today())
 	}); err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusCreated, c)
+	a.runControlTests(r, c.ID, in.ScheduleTests)
+	a.writeControl(w, r, p, c.ID, http.StatusCreated)
+}
+
+// runControlTests creates test items that are already due, so a newly
+// scheduled test shows up without waiting for the hourly run.
+func (a *api) runControlTests(r *http.Request, controlID string, enabled bool) {
+	if !enabled {
+		return
+	}
+	var id string
+	if err := a.pool.QueryRow(r.Context(), `SELECT id FROM recurrences WHERE control_id = $1 AND active`, controlID).Scan(&id); err != nil {
+		return
+	}
+	rec, err := recurrences.Get(r.Context(), a.pool, id, today())
+	if err == nil {
+		_, err = recurrences.RunNow(r.Context(), a.pool, rec, today())
+	}
+	if err != nil {
+		a.log.WarnContext(r.Context(), "control test run failed", "control", controlID, "error", err)
+	}
 }
 
 // loadControl returns a control in a space where the caller may do action.
@@ -314,12 +337,15 @@ func (a *api) handleUpdateControl(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
-		_, err := controls.Update(r.Context(), tx, c, in)
-		return err
+		if _, err := controls.Update(r.Context(), tx, c, in); err != nil {
+			return err
+		}
+		return recurrences.SyncControlTests(r.Context(), tx, c.ID, in.ScheduleTests, p.User.ID, today())
 	}); err != nil {
 		a.fail(w, r, err)
 		return
 	}
+	a.runControlTests(r, c.ID, in.ScheduleTests)
 	a.writeControl(w, r, p, c.ID, http.StatusOK)
 }
 
