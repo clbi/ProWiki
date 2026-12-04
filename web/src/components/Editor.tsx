@@ -24,6 +24,7 @@ import {
   Undo,
 } from 'lucide-react'
 import type { Doc } from '../lib/api'
+import { MentionExtension } from './mention'
 
 const extensions = [
   StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
@@ -31,6 +32,7 @@ const extensions = [
   TaskItem.configure({ nested: true }),
   TableKit.configure({ table: { resizable: false } }),
   Placeholder.configure({ placeholder: 'Write something…' }),
+  MentionExtension,
 ]
 
 const prose = 'prose prose-slate max-w-none prose-headings:tracking-tight prose-a:text-brand-600'

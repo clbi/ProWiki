@@ -13,6 +13,7 @@ import {
   ShieldCheck,
 } from 'lucide-react'
 import { request } from '../lib/api'
+import { NotificationBell } from './Notifications'
 import { QuickSearch } from './SearchBits'
 import { useMe } from '../lib/session'
 
@@ -75,6 +76,7 @@ export function Layout() {
         <header className="flex h-14 items-center gap-4 border-b border-slate-200 bg-white px-6">
           <QuickSearch />
           <div className="ml-auto flex items-center gap-1 text-sm">
+            <NotificationBell />
             <span className="mr-2 text-slate-700" data-testid="current-user">
               {me.user.displayName}
             </span>

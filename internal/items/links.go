@@ -181,6 +181,9 @@ func AddComment(ctx context.Context, db identity.DB, it Item, authorID string, b
 	if err != nil {
 		return Comment{}, err
 	}
+	if err := onComment(ctx, db, it, authorID, b, text); err != nil {
+		return Comment{}, err
+	}
 	return c, audit.Record(ctx, db, audit.Entry{Action: "comment.create", ObjectType: "comment", ObjectID: id, SpaceID: &it.SpaceID,
 		Metadata: map[string]any{"item": it.Key}})
 }

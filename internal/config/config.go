@@ -41,6 +41,17 @@ type Config struct {
 	SessionTTL time.Duration
 	// MembersCanCreateSpaces lets users with the member role create spaces.
 	MembersCanCreateSpaces bool
+
+	// SMTP sends notification email; an empty host turns email off.
+	SMTPHost     string
+	SMTPPort     int
+	SMTPUsername string
+	SMTPPassword string
+	SMTPFrom     string
+	// SMTPTLS is starttls, tls or none.
+	SMTPTLS string
+	// DigestHour is the hour of day (server time zone) for daily digests.
+	DigestHour int
 }
 
 // OIDCProvider configures one OpenID Connect identity provider.
@@ -104,6 +115,9 @@ func load(getenv func(string) string) (Config, error) {
 		}
 	}
 	if c.OIDCProviders, err = loadProviders(getenv); err != nil {
+		return c, err
+	}
+	if err := loadSMTP(&c, getenv); err != nil {
 		return c, err
 	}
 
@@ -194,4 +208,33 @@ func loadProviders(getenv func(string) string) ([]OIDCProvider, error) {
 		out = append(out, p)
 	}
 	return out, nil
+}
+
+func loadSMTP(c *Config, getenv func(string) string) error {
+	c.SMTPHost = strings.TrimSpace(getenv("PROWIKI_SMTP_HOST"))
+	c.SMTPUsername = getenv("PROWIKI_SMTP_USERNAME")
+	c.SMTPPassword = getenv("PROWIKI_SMTP_PASSWORD")
+	c.SMTPFrom = strings.TrimSpace(getenv("PROWIKI_SMTP_FROM"))
+	c.SMTPTLS = valueOr(getenv("PROWIKI_SMTP_TLS"), "starttls")
+	if c.SMTPTLS != "starttls" && c.SMTPTLS != "tls" && c.SMTPTLS != "none" {
+		return fmt.Errorf("PROWIKI_SMTP_TLS must be starttls, tls or none")
+	}
+	defPort := "587"
+	if c.SMTPTLS == "tls" {
+		defPort = "465"
+	}
+	port, err := strconv.Atoi(valueOr(getenv("PROWIKI_SMTP_PORT"), defPort))
+	if err != nil || port < 1 || port > 65535 {
+		return fmt.Errorf("PROWIKI_SMTP_PORT must be a port number")
+	}
+	c.SMTPPort = port
+	if c.SMTPHost != "" && c.SMTPFrom == "" {
+		return fmt.Errorf("PROWIKI_SMTP_FROM is required when PROWIKI_SMTP_HOST is set")
+	}
+	hour, err := strconv.Atoi(valueOr(getenv("PROWIKI_DIGEST_HOUR"), "7"))
+	if err != nil || hour < 0 || hour > 23 {
+		return fmt.Errorf("PROWIKI_DIGEST_HOUR must be 0 to 23")
+	}
+	c.DigestHour = hour
+	return nil
 }

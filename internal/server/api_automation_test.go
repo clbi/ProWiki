@@ -26,9 +26,9 @@ func drain(t *testing.T, pool *pgxpool.Pool) {
 		t.Fatal(err)
 	}
 	var failed int
-	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM jobs WHERE done_at IS NULL`).Scan(&failed); err != nil || failed != 0 {
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM jobs WHERE done_at IS NULL AND kind <> 'notify.email'`).Scan(&failed); err != nil || failed != 0 {
 		var msg *string
-		_ = pool.QueryRow(context.Background(), `SELECT last_error FROM jobs WHERE done_at IS NULL LIMIT 1`).Scan(&msg)
+		_ = pool.QueryRow(context.Background(), `SELECT last_error FROM jobs WHERE done_at IS NULL AND kind <> 'notify.email' LIMIT 1`).Scan(&msg)
 		t.Fatalf("unfinished jobs: %d %v %v", failed, err, msg)
 	}
 }

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import clsx from 'clsx'
-import { ArrowUpRight, CircleCheck, CircleDashed, CircleX, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, Link2, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { ArrowUpRight, CircleCheck, Eye, EyeOff, CircleDashed, CircleX, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, Link2, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { type FormEvent, type ReactNode, useState } from 'react'
 import { DocEditor, DocView } from '../components/Editor'
 import { Avatar, CreateItem, PriorityIcon, StatusPill, TypeIcon, UserPicker } from '../components/ItemBits'
@@ -106,6 +106,7 @@ export function ItemScreen({ spaceKey, itemKey }: { spaceKey: string; itemKey: s
             <StatusPill name={item.statusName} category={item.statusCategory} />
           )}
         </div>
+        <WatchButton view={view.data} onView={onView} />
         {type.scoring && <Discovery view={view.data} spaceKey={spaceKey} onView={onView} />}
         <dl className="space-y-3 rounded-lg border border-slate-200 bg-white p-4 text-sm">
           <Row label="Assignee">
@@ -848,5 +849,28 @@ function Discovery({ view, spaceKey, onView }: { view: ItemView; spaceKey: strin
       )}
       <ErrorText error={promote.error} />
     </div>
+  )
+}
+
+function WatchButton({ view, onView }: { view: ItemView; onView: (v: ItemView) => void }) {
+  const watch = useMutation({
+    mutationFn: () => api<{ watching: boolean; watchers: number }>(`/items/${view.item.key}/watch`, { method: view.watching ? 'DELETE' : 'PUT' }),
+    onSuccess: (w) => onView({ ...view, ...w }),
+  })
+  const Icon = view.watching ? EyeOff : Eye
+  return (
+    <button
+      type="button"
+      aria-pressed={view.watching}
+      className="flex w-full items-center gap-2 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
+      onClick={() => watch.mutate()}
+      disabled={watch.isPending}
+    >
+      <Icon className="size-4 text-slate-500" aria-hidden />
+      {view.watching ? 'Stop watching' : 'Watch'}
+      <span className="ml-auto text-xs text-slate-500">
+        {view.watchers} {view.watchers === 1 ? 'watcher' : 'watchers'}
+      </span>
+    </button>
   )
 }

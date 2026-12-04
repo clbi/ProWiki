@@ -22,6 +22,7 @@ import (
 	"github.com/clbi/prowiki/internal/gitlab"
 	"github.com/clbi/prowiki/internal/items"
 	"github.com/clbi/prowiki/internal/jobs"
+	"github.com/clbi/prowiki/internal/notify"
 	"github.com/clbi/prowiki/internal/server"
 	"github.com/clbi/prowiki/internal/web"
 )
@@ -62,11 +63,25 @@ func run() error {
 			return err
 		}
 	}
-	go maintain(ctx, pool, log)
+	var mailer notify.Mailer = notify.LogMailer{Log: func(to, subject string) {
+		log.Debug("email not sent: SMTP is not configured", "to", to, "subject", subject)
+	}}
+	if cfg.SMTPHost != "" {
+		mailer = notify.SMTP{Config: notify.SMTPConfig{Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername,
+			Password: cfg.SMTPPassword, From: cfg.SMTPFrom, TLS: cfg.SMTPTLS}}
+	}
+	go maintain(ctx, pool, log, func(ctx context.Context) {
+		if cfg.SMTPHost != "" && time.Now().Hour() == cfg.DigestHour {
+			if err := notify.SendDigests(ctx, pool, mailer, cfg.BaseURL); err != nil && ctx.Err() == nil {
+				log.Warn("could not send notification digests", "error", err)
+			}
+		}
+	})
 
 	worker := jobs.NewWorker(pool, log)
 	worker.Handle(items.JobItemEvent, automation.HandleItemEvent(pool))
 	worker.Handle(gitlab.JobDelivery, gitlab.HandleDelivery(pool))
+	worker.Handle(notify.JobEmail, notify.HandleEmail(pool, mailer, cfg.BaseURL))
 	workerDone := make(chan struct{})
 	go func() {
 		worker.Run(ctx, 2)
@@ -89,6 +104,7 @@ func run() error {
 
 			MembersCanCreateSpaces: cfg.MembersCanCreateSpaces,
 			BaseURL:                cfg.BaseURL,
+			EmailEnabled:           cfg.SMTPHost != "",
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
@@ -129,7 +145,7 @@ func newLogger(cfg config.Config) *slog.Logger {
 
 // maintain runs periodic housekeeping: audit partitions ahead of time and
 // removal of expired sessions and login states.
-func maintain(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger) {
+func maintain(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger, hourly func(context.Context)) {
 	ticker := time.NewTicker(time.Hour)
 	defer ticker.Stop()
 	for {
@@ -142,6 +158,7 @@ func maintain(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger) {
 		if err := jobs.Cleanup(ctx, pool, 7*24*time.Hour); err != nil && ctx.Err() == nil {
 			log.Warn("could not clean up jobs", "error", err)
 		}
+		hourly(ctx)
 		select {
 		case <-ctx.Done():
 			return

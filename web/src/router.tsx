@@ -9,6 +9,7 @@ import { Login } from './pages/Login'
 import { SpaceLayout, SpaceOverview } from './pages/Space'
 import { Ideas, type IdeasView } from './pages/Ideas'
 import { SearchPage } from './pages/Search'
+import { NotificationSettings } from './pages/NotificationSettings'
 import type { SearchKind } from './lib/api'
 import { SpaceSettings } from './pages/SpaceSettings'
 import { Spaces } from './pages/Spaces'
@@ -138,8 +139,9 @@ const ideasRoute = createRoute({
   },
 })
 const tokensRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/tokens', component: Tokens })
+const notificationSettingsRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/notifications', component: NotificationSettings })
 
-export const routeTree = rootRoute.addChildren([loginRoute, appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, searchRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, settingsRoute]), tokensRoute])])
+export const routeTree = rootRoute.addChildren([loginRoute, appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, searchRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, settingsRoute]), tokensRoute, notificationSettingsRoute])])
 
 export function createAppRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient } })
