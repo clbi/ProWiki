@@ -3,10 +3,12 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { diffWords } from 'diff'
 import { History, Lock, Pencil, Trash2, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { Attachments } from '../components/Attachments'
 import { DocEditor, DocView } from '../components/Editor'
 import { PageComments, PageWatchButton } from '../components/PageComments'
 import { RestrictionsPanel } from '../components/RestrictionsPanel'
 import { Button, ErrorText } from '../components/ui'
+import { useUploader } from '../lib/attachments'
 import { api, ApiRequestError, type Doc, type PageVersion, type PageView } from '../lib/api'
 import { pageCommentsQuery, pageQuery, pageTreeQuery } from '../lib/pages'
 
@@ -76,6 +78,7 @@ export function PageScreen({ spaceKey, pageId, edit }: { spaceKey: string; pageI
             <div className="mt-6">
               <DocView doc={p.body} anchors={anchors} onQuote={setQuote} onAnchorClick={(id) => setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 }))} />
             </div>
+            <Attachments owner={`/pages/${p.id}`} canEdit={p.canEdit} className="mt-10" />
             <PageComments page={p} quote={quote} onQuoteDone={() => setQuote(null)} focus={focus} />
             {p.canEdit && <DeletePage page={p} spaceKey={spaceKey} />}
           </>
@@ -89,6 +92,7 @@ export function PageScreen({ spaceKey, pageId, edit }: { spaceKey: string; pageI
 
 function PageEditor({ page, onDone }: { page: PageView; onDone: () => void }) {
   const qc = useQueryClient()
+  const upload = useUploader(`/pages/${page.id}`)
   const [title, setTitle] = useState(page.title)
   const [doc, setDoc] = useState<Doc>(page.body)
   const save = useMutation({
@@ -115,7 +119,7 @@ function PageEditor({ page, onDone }: { page: PageView; onDone: () => void }) {
         placeholder="Page title"
         className="mb-3 w-full bg-transparent text-3xl font-semibold tracking-tight outline-none placeholder:text-slate-300"
       />
-      <DocEditor doc={page.body} onChange={setDoc} />
+      <DocEditor doc={page.body} onChange={setDoc} upload={upload} />
       <div className="mt-3 flex items-center gap-2">
         <Button onClick={() => save.mutate()} disabled={save.isPending || !title.trim()}>
           Save

@@ -56,6 +56,17 @@ type Config struct {
 	// WebhookAllowPrivate lets outbound webhooks reach private and loopback
 	// addresses. Off by default so space admins cannot probe the network.
 	WebhookAllowPrivate bool
+
+	// AttachmentMaxBytes is the largest accepted attachment.
+	AttachmentMaxBytes int64
+	// S3 stores attachment content in a bucket; an empty bucket keeps it in Postgres.
+	S3Endpoint        string
+	S3Region          string
+	S3Bucket          string
+	S3AccessKeyID     string
+	S3SecretAccessKey string
+	S3PathStyle       bool
+	S3Prefix          string
 }
 
 // OIDCProvider configures one OpenID Connect identity provider.
@@ -125,6 +136,9 @@ func load(getenv func(string) string) (Config, error) {
 		return c, err
 	}
 	if err := loadSMTP(&c, getenv); err != nil {
+		return c, err
+	}
+	if err := loadAttachments(&c, getenv); err != nil {
 		return c, err
 	}
 
@@ -243,5 +257,32 @@ func loadSMTP(c *Config, getenv func(string) string) error {
 		return fmt.Errorf("PROWIKI_DIGEST_HOUR must be 0 to 23")
 	}
 	c.DigestHour = hour
+	return nil
+}
+
+func loadAttachments(c *Config, getenv func(string) string) error {
+	mb, err := strconv.Atoi(valueOr(getenv("PROWIKI_ATTACHMENT_MAX_MB"), "25"))
+	if err != nil || mb < 1 || mb > 5120 {
+		return fmt.Errorf("PROWIKI_ATTACHMENT_MAX_MB must be 1 to 5120")
+	}
+	c.AttachmentMaxBytes = int64(mb) << 20
+	c.S3Bucket = strings.TrimSpace(getenv("PROWIKI_S3_BUCKET"))
+	c.S3Endpoint = strings.TrimSpace(getenv("PROWIKI_S3_ENDPOINT"))
+	c.S3Region = valueOr(strings.TrimSpace(getenv("PROWIKI_S3_REGION")), "us-east-1")
+	c.S3AccessKeyID = getenv("PROWIKI_S3_ACCESS_KEY_ID")
+	c.S3SecretAccessKey = getenv("PROWIKI_S3_SECRET_ACCESS_KEY")
+	c.S3Prefix = getenv("PROWIKI_S3_PREFIX")
+	if c.S3PathStyle, err = parseBool(getenv("PROWIKI_S3_PATH_STYLE"), false); err != nil {
+		return fmt.Errorf("PROWIKI_S3_PATH_STYLE: %w", err)
+	}
+	if c.S3Bucket == "" {
+		return nil
+	}
+	if c.S3Endpoint == "" {
+		c.S3Endpoint = "https://s3." + c.S3Region + ".amazonaws.com"
+	}
+	if c.S3AccessKeyID == "" || c.S3SecretAccessKey == "" {
+		return fmt.Errorf("PROWIKI_S3_ACCESS_KEY_ID and PROWIKI_S3_SECRET_ACCESS_KEY are required when PROWIKI_S3_BUCKET is set")
+	}
 	return nil
 }

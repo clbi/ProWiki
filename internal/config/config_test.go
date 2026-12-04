@@ -31,6 +31,8 @@ func TestLoadErrors(t *testing.T) {
 		"bad level":    {"PROWIKI_DATABASE_URL": "x", "PROWIKI_LOG_LEVEL": "loud"},
 		"bad format":   {"PROWIKI_DATABASE_URL": "x", "PROWIKI_LOG_FORMAT": "xml"},
 		"bad duration": {"PROWIKI_DATABASE_URL": "x", "PROWIKI_SHUTDOWN_TIMEOUT": "soon"},
+		"bad max size": {"PROWIKI_DATABASE_URL": "x", "PROWIKI_ATTACHMENT_MAX_MB": "0"},
+		"s3 no keys":   {"PROWIKI_DATABASE_URL": "x", "PROWIKI_S3_BUCKET": "files"},
 	}
 	for name, m := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -38,6 +40,18 @@ func TestLoadErrors(t *testing.T) {
 				t.Fatal("expected error")
 			}
 		})
+	}
+}
+
+func TestLoadAttachments(t *testing.T) {
+	c, err := load(env(map[string]string{"PROWIKI_DATABASE_URL": "x"}))
+	if err != nil || c.AttachmentMaxBytes != 25<<20 || c.S3Bucket != "" {
+		t.Fatalf("defaults: %v %+v", err, c)
+	}
+	c, err = load(env(map[string]string{"PROWIKI_DATABASE_URL": "x", "PROWIKI_ATTACHMENT_MAX_MB": "100", "PROWIKI_S3_BUCKET": "files",
+		"PROWIKI_S3_REGION": "eu-north-1", "PROWIKI_S3_ACCESS_KEY_ID": "k", "PROWIKI_S3_SECRET_ACCESS_KEY": "s"}))
+	if err != nil || c.AttachmentMaxBytes != 100<<20 || c.S3Endpoint != "https://s3.eu-north-1.amazonaws.com" {
+		t.Fatalf("s3: %v %+v", err, c)
 	}
 }
 

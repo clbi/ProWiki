@@ -20,7 +20,8 @@ export async function request<T>(url: string, init: RequestInit = {}): Promise<T
   const headers = new Headers(init.headers)
   headers.set('Accept', 'application/json')
   if (!safeMethods.has(method)) headers.set('X-ProWiki-CSRF', '1')
-  if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
+  // FormData sets its own multipart content type with the boundary.
+  if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
 
   const res = await fetch(url, { ...init, method, headers, credentials: 'same-origin' })
   if (!res.ok) {
@@ -131,6 +132,20 @@ export type PageComment = {
   resolvedBy: UserRef | null
   createdAt: string
   updatedAt: string
+}
+
+export type Attachment = {
+  id: string
+  spaceId: string
+  pageId: string | null
+  itemId: string | null
+  filename: string
+  contentType: string
+  size: number
+  sha256: string
+  uploadedBy: UserRef | null
+  createdAt: string
+  url: string
 }
 
 export type PageVersion = {

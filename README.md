@@ -47,6 +47,13 @@ All configuration is through environment variables.
 | `PROWIKI_SMTP_FROM` | (required with a host) | Sender address, e.g. `ProWiki <prowiki@example.com>`. |
 | `PROWIKI_DIGEST_HOUR` | `7` | Hour of day (server time zone) when daily digests are sent. |
 | `PROWIKI_WEBHOOK_ALLOW_PRIVATE` | `false` | Let outbound webhooks call private and loopback addresses. Off so space admins cannot reach internal services. |
+| `PROWIKI_ATTACHMENT_MAX_MB` | `25` | Largest file users can attach to pages and items. |
+| `PROWIKI_S3_BUCKET` | | Store attachment content in this S3-compatible bucket instead of Postgres. Files uploaded before stay where they are. |
+| `PROWIKI_S3_ENDPOINT` | `https://s3.<region>.amazonaws.com` | Endpoint of the S3-compatible store, e.g. MinIO or Cloudflare R2. |
+| `PROWIKI_S3_REGION` | `us-east-1` | Region used for request signing. |
+| `PROWIKI_S3_ACCESS_KEY_ID`, `PROWIKI_S3_SECRET_ACCESS_KEY` | (required with a bucket) | Credentials with put, get and delete rights on the bucket. |
+| `PROWIKI_S3_PATH_STYLE` | `false` | Use `endpoint/bucket/key` URLs (needed by MinIO and most self-hosted stores). |
+| `PROWIKI_S3_PREFIX` | | Prefix for object keys, e.g. `prowiki/`. |
 | `PROWIKI_OIDC_PROVIDERS` | | Comma-separated provider ids, e.g. `entra,keycloak`. Each id is configured with the variables below. |
 
 ### Identity providers
