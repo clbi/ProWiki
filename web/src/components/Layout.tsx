@@ -14,6 +14,7 @@ import {
   ShieldCheck,
 } from 'lucide-react'
 import { request } from '../lib/api'
+import { Assistant } from './Assistant'
 import { NotificationBell } from './Notifications'
 import { QuickSearch } from './SearchBits'
 import { useMe } from '../lib/session'
@@ -95,6 +96,7 @@ export function Layout() {
         <main className="flex-1 overflow-auto p-8">
           <Outlet />
         </main>
+        <Assistant />
       </div>
     </div>
   )

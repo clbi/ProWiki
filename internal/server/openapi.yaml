@@ -242,7 +242,7 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
     patch:
       operationId: updateSpace
-      summary: Update name or description (space admin)
+      summary: Update name, description or AI opt-out (space admin)
       requestBody:
         required: true
         content:
@@ -252,6 +252,7 @@ paths:
               properties:
                 name: { type: string, minLength: 1, maxLength: 200 }
                 description: { type: string }
+                aiEnabled: { type: boolean }
       responses:
         "200":
           description: OK
@@ -2301,6 +2302,62 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/AISettings" }
 
+  /assistant:
+    get:
+      operationId: assistantInfo
+      summary: Whether the in-app assistant is on
+      responses:
+        "200":
+          description: Assistant status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enabled: { type: boolean }
+                  model: { type: string }
+
+  /assistant/chat:
+    post:
+      operationId: assistantChat
+      summary: Send a turn to the assistant and stream the answer
+      description: |
+        The client keeps the conversation and sends it with every turn. The
+        answer streams as server-sent events: `run` (run id), `text` (delta),
+        `tool` (a tool starts, finishes or is proposed), `error`, and `done`
+        with the updated `messages` and, when tools that change data wait
+        for confirmation, `pending`. To continue a pending turn, send the
+        messages, `pending` and `decisions` (tool use id to true or false).
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [messages]
+              properties:
+                messages: { type: array, items: { type: object } }
+                context:
+                  type: object
+                  properties:
+                    spaceKey: { type: string }
+                    pageId: { type: string }
+                    itemKey: { type: string }
+                pending: { type: object }
+                decisions: { type: object, additionalProperties: { type: boolean } }
+      responses:
+        "200":
+          description: Event stream
+          content:
+            text/event-stream: {}
+        "403": { description: The assistant is off }
+
+  /admin/ai-runs:
+    get:
+      operationId: listAIRuns
+      summary: The latest 100 assistant runs (admins)
+      responses:
+        "200": { description: Runs }
+
   /space-templates:
     get:
       operationId: listSpaceTemplates
@@ -2491,6 +2548,11 @@ components:
       properties:
         mcpEnabled: { type: boolean, description: Turns the MCP server at /mcp on }
         mcpWrite: { type: boolean, description: Lets MCP clients use tools that change data }
+        assistantEnabled: { type: boolean }
+        provider: { type: string, enum: [bedrock] }
+        bedrockRegion: { type: string }
+        bedrockModel: { type: string, description: Model or inference profile id }
+        autoApply: { type: array, items: { type: string }, description: Write tools the assistant runs without asking }
     RecurrenceInput:
       type: object
       required: [title, type, rrule, startDate]
@@ -2677,6 +2739,7 @@ components:
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
         archivedAt: { type: string, format: date-time }
+        aiEnabled: { type: boolean, description: False hides the space from the assistant and MCP clients }
         myRole: { $ref: "#/components/schemas/SpaceRole" }
 
     Member:

@@ -88,12 +88,13 @@ func VisiblePages(ctx context.Context, db identity.DB, p auth.Principal, ids []s
 		)
 		SELECT h.id FROM pages h
 		WHERE h.id = ANY($1::uuid[]) AND h.deleted_at IS NULL
+		AND (NOT $5 OR EXISTS (SELECT 1 FROM spaces s WHERE s.id = h.space_id AND s.ai_enabled))
 		AND ($4 OR EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = h.space_id AND (
 			(m.principal_type = 'user' AND m.principal_id = $2) OR (m.principal_type = 'group' AND m.principal_id = ANY($3::uuid[])))))
 		AND ($4 OR NOT EXISTS (SELECT 1 FROM chain c WHERE c.hit = h.id AND `+BlockedSQL("c.id", "view", "$2", "$3")+`)
 			OR EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = h.space_id AND m.role = 'admin' AND (
 				(m.principal_type = 'user' AND m.principal_id = $2) OR (m.principal_type = 'group' AND m.principal_id = ANY($3::uuid[])))))`,
-		ids, p.User.ID, groupIDs(p), p.User.IsAdmin())
+		ids, p.User.ID, groupIDs(p), p.User.IsAdmin(), p.AI)
 	if err != nil {
 		return nil, err
 	}

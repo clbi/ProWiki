@@ -1,4 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { api } from '../lib/api'
 import { useMe } from '../lib/session'
@@ -9,7 +10,6 @@ type McpInfo = {
   url: string
   tools: { name: string; title: string; description: string; write: boolean }[]
 }
-type AiSettings = { mcpEnabled: boolean; mcpWrite: boolean }
 
 /** How to connect an MCP client such as GitHub Copilot, and the admin switches. */
 export function McpSettings() {
@@ -68,41 +68,14 @@ export function McpSettings() {
       ) : (
         <p className="mt-1 text-sm text-slate-600">An administrator has turned the MCP server off.</p>
       )}
-      {me.user.globalRole === 'admin' && <AdminSwitches />}
+      {me.user.globalRole === 'admin' && (
+        <p className="mt-4 text-sm">
+          <Link to="/settings/ai" className="text-brand-600 hover:underline">
+            AI settings
+          </Link>{' '}
+          <span className="text-slate-500">(administrators): turn the MCP server, its write tools and the assistant on or off.</span>
+        </p>
+      )}
     </section>
-  )
-}
-
-function AdminSwitches() {
-  const qc = useQueryClient()
-  const settings = useQuery({ queryKey: ['ai-settings'], queryFn: () => api<AiSettings>('/admin/ai-settings') })
-  const save = useMutation({
-    mutationFn: (s: AiSettings) => api<AiSettings>('/admin/ai-settings', { method: 'PUT', body: JSON.stringify(s) }),
-    onMutate: (s) => qc.setQueryData(['ai-settings'], s),
-    onError: () => qc.invalidateQueries({ queryKey: ['ai-settings'] }),
-    onSuccess: (s) => {
-      qc.setQueryData(['ai-settings'], s)
-      qc.invalidateQueries({ queryKey: ['mcp'] })
-    },
-  })
-  const s = settings.data
-  if (!s) return null
-  return (
-    <div className="mt-4 rounded-lg border border-slate-200 bg-white p-4 text-sm">
-      <div className="font-medium">Administration</div>
-      <label className="mt-2 flex items-center gap-2">
-        <input type="checkbox" checked={s.mcpEnabled} disabled={save.isPending} onChange={(e) => save.mutate({ ...s, mcpEnabled: e.target.checked })} />
-        MCP server on
-      </label>
-      <label className="mt-1 flex items-center gap-2">
-        <input
-          type="checkbox"
-          checked={s.mcpWrite}
-          disabled={save.isPending || !s.mcpEnabled}
-          onChange={(e) => save.mutate({ ...s, mcpWrite: e.target.checked })}
-        />
-        Allow tools that change data (create, update, move and comment)
-      </label>
-    </div>
   )
 }

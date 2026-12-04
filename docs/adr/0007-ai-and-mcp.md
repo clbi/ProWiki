@@ -32,3 +32,12 @@ query ProWiki from assistants such as GitHub Copilot.
 - The MCP server runs stateless with JSON responses, so it needs no session
   storage and works behind any load balancer.
 - AI settings live in the `app_settings` table (key `ai`), changed by admins.
+
+## Notes (2026-12-04, G-15/G-16)
+- `internal/ai` holds the `Provider` interface, the Bedrock provider
+  (ConverseStream via the AWS SDK for Go v2, default credential chain only)
+  and the assistant loop. The server keeps no conversation state: the client
+  sends the transcript each turn, and a turn that proposes changes returns a
+  `pending` object the client sends back with the user's decisions.
+- A flag on the principal (`Principal.AI`) makes `authz` hide spaces with
+  `ai_enabled = false`, for both the assistant and MCP.
