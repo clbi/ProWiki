@@ -98,6 +98,7 @@ func New(d Deps) http.Handler {
 		a.webhookRoutes(mux)
 		a.pageCommentRoutes(mux)
 		a.attachmentRoutes(mux)
+		a.pageTemplateRoutes(mux)
 	}
 
 	mux.Handle("/", d.Frontend)

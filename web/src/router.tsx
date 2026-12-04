@@ -12,6 +12,7 @@ import { SearchPage } from './pages/Search'
 import { NotificationSettings } from './pages/NotificationSettings'
 import type { SearchKind } from './lib/api'
 import { SpaceSettings } from './pages/SpaceSettings'
+import { PageRegister } from './pages/PageRegister'
 import { Spaces } from './pages/Spaces'
 import { Tokens } from './pages/Tokens'
 import { meQuery } from './lib/session'
@@ -105,6 +106,14 @@ const boardRoute = createRoute({
     return <Board spaceKey={key} canEdit={space.data.myRole === 'admin' || space.data.myRole === 'editor'} />
   },
 })
+const registerRoute = createRoute({
+  getParentRoute: () => spaceRoute,
+  path: 'register',
+  component: function RegisterRoute() {
+    const { key } = spaceRoute.useParams()
+    return <PageRegister spaceKey={key} />
+  },
+})
 const settingsRoute = createRoute({
   getParentRoute: () => spaceRoute,
   path: 'settings',
@@ -141,7 +150,7 @@ const ideasRoute = createRoute({
 const tokensRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/tokens', component: Tokens })
 const notificationSettingsRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/notifications', component: NotificationSettings })
 
-export const routeTree = rootRoute.addChildren([loginRoute, appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, searchRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, settingsRoute]), tokensRoute, notificationSettingsRoute])])
+export const routeTree = rootRoute.addChildren([loginRoute, appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, searchRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, registerRoute, settingsRoute]), tokensRoute, notificationSettingsRoute])])
 
 export function createAppRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient } })

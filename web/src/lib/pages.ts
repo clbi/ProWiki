@@ -1,5 +1,5 @@
 import { queryOptions } from '@tanstack/react-query'
-import { api, type PageComment, type PageNode, type PageView } from './api'
+import { api, type Classification, type PageComment, type PageNode, type PageStatus, type PageTemplate, type PageView, type RegisterRow } from './api'
 
 export const pageTreeQuery = (spaceKey: string) =>
   queryOptions({
@@ -51,4 +51,56 @@ export function threadsOf(comments: PageComment[]): { root: PageComment; replies
   const byRoot = new Map<string, PageComment[]>()
   for (const c of comments) if (c.parentId) byRoot.set(c.parentId, [...(byRoot.get(c.parentId) ?? []), c])
   return comments.filter((c) => !c.parentId).map((root) => ({ root, replies: byRoot.get(root.id) ?? [] }))
+}
+
+export const templatesQuery = (spaceKey: string) =>
+  queryOptions({
+    queryKey: ['spaces', spaceKey, 'templates'],
+    queryFn: () => api<{ templates: PageTemplate[]; canManage: boolean; canManageGlobal: boolean }>(`/spaces/${spaceKey}/templates`),
+  })
+
+export const pageRegisterQuery = (spaceKey: string) =>
+  queryOptions({
+    queryKey: ['spaces', spaceKey, 'page-register'],
+    queryFn: () => api<{ pages: RegisterRow[] }>(`/spaces/${spaceKey}/page-register`),
+  })
+
+export const statusLabels: Record<Exclude<PageStatus, ''>, string> = {
+  draft: 'Draft',
+  in_review: 'In review',
+  approved: 'Approved',
+  retired: 'Retired',
+}
+
+export const classificationLabels: Record<Exclude<Classification, ''>, string> = {
+  public: 'Public',
+  internal: 'Internal',
+  confidential: 'Confidential',
+  restricted: 'Restricted',
+}
+
+/** How a review date reads, relative to today (YYYY-MM-DD strings). */
+export function reviewState(reviewDate: string | null, today: string): { label: string; tone: 'none' | 'ok' | 'soon' | 'overdue' } {
+  if (!reviewDate) return { label: 'No review date', tone: 'none' }
+  const days = Math.round((Date.parse(reviewDate) - Date.parse(today)) / 86_400_000)
+  if (days < 0) return { label: `Review overdue by ${-days} ${-days === 1 ? 'day' : 'days'}`, tone: 'overdue' }
+  if (days === 0) return { label: 'Review due today', tone: 'overdue' }
+  if (days <= 30) return { label: `Review in ${days} ${days === 1 ? 'day' : 'days'}`, tone: 'soon' }
+  return { label: `Review ${reviewDate}`, tone: 'ok' }
+}
+
+/** Today's date in the browser's time zone as YYYY-MM-DD. */
+export function todayISO(): string {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+/** Groups templates for the picker: this space, global, then built-in. */
+export function groupTemplates(list: PageTemplate[]): { label: string; templates: PageTemplate[] }[] {
+  const groups = [
+    { label: 'This space', templates: list.filter((t) => t.scope === 'space') },
+    { label: 'Organization', templates: list.filter((t) => t.scope === 'global') },
+    { label: 'Built-in', templates: list.filter((t) => t.scope === 'builtin') },
+  ]
+  return groups.filter((g) => g.templates.length > 0)
 }

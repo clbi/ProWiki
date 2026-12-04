@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { TypeIcon } from '../components/ItemBits'
 import { AutomationRules, GitLabSettings } from './AutomationSettings'
+import { TemplateSettings } from './TemplateSettings'
 import { WebhookSettings } from './WebhookSettings'
 import { Button, ErrorText, Input, Select } from '../components/ui'
 import { api, type FieldDef, type FieldType, type ItemType, type Scoring, type ScoringModel, type Status, type StatusCategory, type Transition, type Workflow } from '../lib/api'
@@ -21,7 +22,7 @@ const scoringModels: { model: ScoringModel; label: string; inputs: string[] }[] 
 
 /** Space admin settings for item types and workflows. */
 export function SpaceSettings({ spaceKey }: { spaceKey: string }) {
-  const [tab, setTab] = useState<'types' | 'workflows' | 'automation' | 'gitlab' | 'webhooks'>('types')
+  const [tab, setTab] = useState<'types' | 'workflows' | 'templates' | 'automation' | 'gitlab' | 'webhooks'>('types')
   return (
     <div className="mx-auto max-w-5xl">
       <h1 className="text-2xl font-semibold tracking-tight">Space settings</h1>
@@ -30,6 +31,7 @@ export function SpaceSettings({ spaceKey }: { spaceKey: string }) {
           [
             ['types', 'Item types'],
             ['workflows', 'Workflows'],
+            ['templates', 'Page templates'],
             ['automation', 'Automation'],
             ['gitlab', 'GitLab'],
             ['webhooks', 'Webhooks'],
@@ -48,6 +50,7 @@ export function SpaceSettings({ spaceKey }: { spaceKey: string }) {
       </div>
       {tab === 'types' && <ItemTypes spaceKey={spaceKey} />}
       {tab === 'workflows' && <Workflows spaceKey={spaceKey} />}
+      {tab === 'templates' && <TemplateSettings spaceKey={spaceKey} />}
       {tab === 'automation' && <AutomationRules spaceKey={spaceKey} />}
       {tab === 'gitlab' && <GitLabSettings spaceKey={spaceKey} />}
       {tab === 'webhooks' && <WebhookSettings spaceKey={spaceKey} />}

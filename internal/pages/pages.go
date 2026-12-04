@@ -107,10 +107,40 @@ type New struct {
 	ParentID *string         `json:"parentId"`
 	Title    string          `json:"title"`
 	Body     json.RawMessage `json:"body"`
+	// TemplateID starts the page from a template: its title (unless Title
+	// is set), body (unless Body is set) and properties. The template must
+	// be built-in, global or from the same space.
+	TemplateID string `json:"templateId"`
 }
 
 // Create adds a page as the last child of its parent (or last root page).
 func Create(ctx context.Context, db identity.DB, spaceID, authorID string, n New) (Page, error) {
+	var tmpl *Template
+	if n.TemplateID != "" {
+		t, err := GetTemplate(ctx, db, n.TemplateID)
+		if err != nil || (t.SpaceID != nil && *t.SpaceID != spaceID) {
+			return Page{}, fmt.Errorf("%w: unknown template", identity.ErrInvalid)
+		}
+		var spaceName, userName string
+		if err := db.QueryRow(ctx, `SELECT (SELECT name FROM spaces WHERE id = $1), (SELECT display_name FROM users WHERE id = $2)`,
+			spaceID, authorID).Scan(&spaceName, &userName); err != nil {
+			return Page{}, err
+		}
+		title, body, err := Instantiate(t, map[string]string{"date": time.Now().Format(time.DateOnly), "user": userName, "space": spaceName})
+		if err != nil {
+			return Page{}, err
+		}
+		if strings.TrimSpace(n.Title) == "" {
+			n.Title = title
+			if strings.TrimSpace(n.Title) == "" {
+				n.Title = t.Name
+			}
+		}
+		if len(n.Body) == 0 || string(n.Body) == "null" {
+			n.Body = body
+		}
+		tmpl = &t
+	}
 	title, err := validTitle(n.Title)
 	if err != nil {
 		return Page{}, err
@@ -135,6 +165,14 @@ func Create(ctx context.Context, db identity.DB, spaceID, authorID string, n New
 	if err := insertVersion(ctx, db, pg, authorID); err != nil {
 		return Page{}, err
 	}
+	if tmpl != nil {
+		tp := tmpl.Properties
+		if _, err := db.Exec(ctx, `UPDATE pages SET owner_id = $2, status = $3, classification = $4, review_interval_months = $5,
+			review_date = CASE WHEN $5::int IS NULL THEN NULL ELSE (current_date + make_interval(months => $5::int))::date END,
+			properties = $6 WHERE id = $1`, pg.ID, authorID, tp.Status, tp.Classification, tp.ReviewIntervalMonths, tp.Custom); err != nil {
+			return Page{}, fmt.Errorf("apply template properties: %w", err)
+		}
+	}
 	if err := emitPage(ctx, db, pg, "page.created"); err != nil {
 		return Page{}, err
 	}
@@ -142,7 +180,7 @@ func Create(ctx context.Context, db identity.DB, spaceID, authorID string, n New
 		return Page{}, err
 	}
 	return pg, audit.Record(ctx, db, audit.Entry{Action: "page.create", ObjectType: "page", ObjectID: pg.ID, SpaceID: &spaceID,
-		After: map[string]any{"title": pg.Title, "parentId": pg.ParentID}})
+		After: map[string]any{"title": pg.Title, "parentId": pg.ParentID, "templateId": n.TemplateID}})
 }
 
 // Get returns a page that is not deleted.

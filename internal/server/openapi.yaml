@@ -335,11 +335,11 @@ paths:
           application/json:
             schema:
               type: object
-              required: [title]
               properties:
-                title: { type: string, minLength: 1, maxLength: 300 }
+                title: { type: string, maxLength: 300, description: Required unless templateId gives one }
                 parentId: { type: [string, "null"], format: uuid }
                 body: { $ref: "#/components/schemas/Document" }
+                templateId: { type: string, description: "Start from a template: its title, body and properties" }
       responses:
         "201":
           description: Created
@@ -649,6 +649,140 @@ paths:
       responses:
         "204": { description: Deleted }
         "403": { $ref: "#/components/responses/Error" }
+
+  /spaces/{key}/templates:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+    get:
+      operationId: listTemplates
+      summary: Page templates usable in the space (space, global, then built-in)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [templates, canManage, canManageGlobal]
+                properties:
+                  templates: { type: array, items: { $ref: "#/components/schemas/PageTemplate" } }
+                  canManage: { type: boolean, description: The caller can change this space's templates }
+                  canManageGlobal: { type: boolean, description: The caller can change global templates }
+    post:
+      operationId: createTemplate
+      summary: Create a space template (space admins) or, with global, a global template (admins)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/PageTemplateInput"
+                - type: object
+                  properties:
+                    global: { type: boolean }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PageTemplate" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /templates/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put:
+      operationId: updateTemplate
+      summary: Change a space or global template. Built-in templates are read-only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PageTemplateInput" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PageTemplate" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteTemplate
+      summary: Delete a template; pages made from it stay
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /pages/{id}/properties:
+    parameters:
+      - $ref: "#/components/parameters/PageId"
+    put:
+      operationId: setPageProperties
+      summary: Replace the page's properties (editors). Not versioned; audited.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ownerId: { type: string, format: uuid, nullable: true }
+                status: { type: string, enum: ["", draft, in_review, approved, retired] }
+                classification: { type: string, enum: ["", public, internal, confidential, restricted] }
+                reviewDate: { type: string, format: date, nullable: true }
+                reviewIntervalMonths: { type: integer, minimum: 1, maximum: 120, nullable: true }
+                custom: { type: object, additionalProperties: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PageProperties" }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /pages/{id}/review:
+    parameters:
+      - $ref: "#/components/parameters/PageId"
+    post:
+      operationId: reviewPage
+      summary: Record a review; the next review date moves forward by the review interval
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PageProperties" }
+
+  /spaces/{key}/page-register:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+    get:
+      operationId: pageRegister
+      summary: Pages the caller can see, with their properties
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [pages]
+                properties:
+                  pages:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: "#/components/schemas/PageProperties"
+                        - type: object
+                          properties:
+                            id: { type: string, format: uuid }
+                            parentId: { type: string, format: uuid, nullable: true }
+                            title: { type: string }
+                            version: { type: integer }
+                            updatedAt: { type: string, format: date-time }
 
   /spaces/{key}/workflows:
     parameters:
@@ -1931,6 +2065,7 @@ components:
             spaceKey: { type: string }
             watching: { type: boolean }
             watchers: { type: integer }
+            properties: { $ref: "#/components/schemas/PageProperties" }
             ancestors:
               type: array
               items:
@@ -2161,6 +2296,46 @@ components:
         body: { $ref: "#/components/schemas/Document" }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+
+    PageProperties:
+      type: object
+      properties:
+        owner: { $ref: "#/components/schemas/UserRef" }
+        status: { type: string }
+        classification: { type: string }
+        reviewDate: { type: string, format: date, nullable: true }
+        reviewIntervalMonths: { type: integer, nullable: true }
+        reviewDue: { type: boolean, description: The review date is today or earlier }
+        lastReviewedAt: { type: string, format: date-time, nullable: true }
+        lastReviewedBy: { $ref: "#/components/schemas/UserRef" }
+        custom: { type: object, additionalProperties: { type: string } }
+
+    PageTemplateInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, maxLength: 100 }
+        description: { type: string, maxLength: 500 }
+        title: { type: string, maxLength: 300, description: "Title for new pages; {{date}}, {{user}} and {{space}} are filled in" }
+        body: { $ref: "#/components/schemas/Document" }
+        properties:
+          type: object
+          properties:
+            status: { type: string }
+            classification: { type: string }
+            reviewIntervalMonths: { type: integer, nullable: true }
+            custom: { type: object, additionalProperties: { type: string } }
+
+    PageTemplate:
+      allOf:
+        - $ref: "#/components/schemas/PageTemplateInput"
+        - type: object
+          required: [id, scope]
+          properties:
+            id: { type: string, description: "Built-in templates have ids starting with builtin-" }
+            spaceId: { type: string, format: uuid, nullable: true }
+            scope: { type: string, enum: [builtin, global, space] }
+            updatedAt: { type: string, format: date-time, nullable: true }
 
     Attachment:
       type: object

@@ -120,7 +120,44 @@ export type PageView = {
   restricted: boolean
   watching: boolean
   watchers: number
+  properties: PageProperties
 }
+
+export type PageStatus = '' | 'draft' | 'in_review' | 'approved' | 'retired'
+export type Classification = '' | 'public' | 'internal' | 'confidential' | 'restricted'
+
+export type PageProperties = {
+  owner: UserRef | null
+  status: PageStatus
+  classification: Classification
+  reviewDate: string | null
+  reviewIntervalMonths: number | null
+  reviewDue: boolean
+  lastReviewedAt: string | null
+  lastReviewedBy: UserRef | null
+  custom: Record<string, string>
+}
+
+export type TemplateProperties = {
+  status: PageStatus
+  classification: Classification
+  reviewIntervalMonths: number | null
+  custom: Record<string, string>
+}
+
+export type PageTemplate = {
+  id: string
+  spaceId: string | null
+  scope: 'builtin' | 'global' | 'space'
+  name: string
+  description: string
+  title: string
+  body: Doc
+  properties: TemplateProperties
+  updatedAt: string | null
+}
+
+export type RegisterRow = PageProperties & { id: string; parentId: string | null; title: string; version: number; updatedAt: string }
 
 export type PageComment = {
   id: string
