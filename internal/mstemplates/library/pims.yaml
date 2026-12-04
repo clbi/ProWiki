@@ -1,0 +1,252 @@
+# Privacy information management system based on ISO/IEC 27701 and GDPR.
+# Page texts are starting points to adapt, not legal advice.
+key: pims
+name: PIMS (ISO/IEC 27701 and GDPR)
+standard: ISO/IEC 27701:2019, GDPR
+description: Privacy management with a record of processing activities, DPIA, data subject request and personal data breach workflows with deadlines, and a processor register.
+
+workflows:
+- name: DPIA
+  statuses:
+  - { name: Draft, category: todo }
+  - { name: Assessment, category: in_progress }
+  - { name: DPO review, category: in_progress }
+  - { name: Prior consultation, category: in_progress }
+  - { name: Approved, category: done }
+  - { name: Rejected, category: done }
+  transitions:
+  - { to: Draft }
+  - { to: Assessment }
+  - { to: DPO review, requiredFields: [necessity, risks, measures, residual_risk] }
+  - { from: DPO review, to: Prior consultation, name: Consult the authority }
+  - { from: DPO review, to: Approved, name: Approve, requiredFields: [dpo_opinion] }
+  - { from: Prior consultation, to: Approved, name: Approve, requiredFields: [dpo_opinion] }
+  - { to: Rejected, name: Reject }
+- name: Data subject request
+  statuses:
+  - { name: Received, category: todo }
+  - { name: Verifying identity, category: in_progress }
+  - { name: In progress, category: in_progress }
+  - { name: Responded, category: done }
+  - { name: Rejected, category: done }
+  transitions:
+  - { to: Received }
+  - { to: Verifying identity }
+  - { to: In progress, requiredFields: [identity_verified] }
+  - { to: Responded, name: Respond, requiredFields: [identity_verified, responded_on] }
+  - { to: Rejected, name: Reject }
+- name: Breach
+  statuses:
+  - { name: Detected, category: todo }
+  - { name: Assessing, category: in_progress }
+  - { name: Notified, category: in_progress }
+  - { name: Contained, category: in_progress }
+  - { name: Closed, category: done }
+  transitions:
+  - { to: Detected }
+  - { to: Assessing }
+  - { to: Notified, name: Notify, requiredFields: [risk_to_individuals, authority_notified_on] }
+  - { to: Contained }
+  - { to: Closed, name: Close, requiredFields: [risk_to_individuals] }
+
+types:
+- key: ropa
+  name: Processing activity
+  color: blue
+  description: A processing activity in the record of processing activities (GDPR Art. 30, ISO 27701 7.2.8 and 8.2.6).
+  fields:
+  - { key: role, name: Our role, type: select, options: [Controller, Joint controller, Processor], required: true }
+  - { key: purpose, name: Purpose, type: text, required: true }
+  - { key: legal_basis, name: Legal basis, type: select, options: [Consent, Contract, Legal obligation, Vital interests, Public task, Legitimate interests] }
+  - { key: data_subjects, name: Data subjects, type: multi_select, options: [Customers, Employees, Applicants, Suppliers, Website visitors, Children] }
+  - { key: data_categories, name: Data categories, type: multi_select, options: [Contact details, Identity, Financial, Location, Online identifiers, Usage data, Communications] }
+  - { key: special_categories, name: "Special categories (Art. 9)?", type: yes_no }
+  - { key: recipients, name: Recipients, type: text }
+  - { key: retention, name: Retention, type: text }
+  - { key: third_country, name: "Transfers outside the EU/EEA?", type: yes_no }
+  - { key: transfer_mechanism, name: Transfer mechanism, type: select, options: [Adequacy decision, Standard contractual clauses, Binding corporate rules, Derogation, None] }
+  - { key: dpia_needed, name: "Likely high risk (DPIA needed)?", type: yes_no, createsType: dpia, createsTitle: "DPIA: {{title}}" }
+- key: dpia
+  name: DPIA
+  color: amber
+  workflow: DPIA
+  description: A data protection impact assessment (GDPR Art. 35, ISO 27701 7.2.5).
+  fields:
+  - { key: processing_description, name: Systematic description, type: text }
+  - { key: necessity, name: Necessity and proportionality, type: text }
+  - { key: risks, name: Risks to individuals, type: text }
+  - { key: measures, name: Measures to address the risks, type: text }
+  - { key: residual_risk, name: Residual risk, type: select, options: [Low, Medium, High] }
+  - { key: dpo_opinion, name: DPO opinion, type: text }
+- key: dsr
+  name: Data subject request
+  color: sky
+  workflow: Data subject request
+  dueInDays: 30
+  description: A request from a data subject (GDPR Art. 12 to 22). The answer is due within one month, so new requests are due in 30 days.
+  fields:
+  - { key: request_type, name: Request type, type: select, options: [Access, Rectification, Erasure, Restriction, Portability, Objection, Withdraw consent], required: true }
+  - { key: received_on, name: Received on, type: date }
+  - { key: identity_verified, name: "Identity verified?", type: yes_no }
+  - { key: extended, name: "Deadline extended (Art. 12.3)?", type: yes_no }
+  - { key: responded_on, name: Responded on, type: date }
+- key: breach
+  name: Personal data breach
+  color: red
+  workflow: Breach
+  dueInDays: 3
+  description: A personal data breach (GDPR Art. 33 and 34). The supervisory authority must be notified within 72 hours of becoming aware unless the breach is unlikely to result in a risk, so new breaches are due in 3 days.
+  fields:
+  - { key: aware_on, name: Became aware on, type: date, required: true }
+  - { key: records_affected, name: Records affected, type: number }
+  - { key: data_categories, name: Data categories, type: text }
+  - { key: risk_to_individuals, name: Risk to individuals, type: select, options: [Unlikely, Risk, High risk] }
+  - { key: authority_notified_on, name: Authority notified on, type: date }
+  - { key: individuals_notified, name: "Individuals notified?", type: yes_no }
+  - { key: reason_not_notified, name: Reason for not notifying, type: text }
+- key: vendor
+  name: Processor
+  color: violet
+  description: A processor or sub-processor that handles personal data for us (GDPR Art. 28, ISO 27701 7.2.6).
+  fields:
+  - { key: service, name: Service, type: text, required: true }
+  - { key: dpa_signed, name: "Data processing agreement signed?", type: yes_no }
+  - { key: location, name: Processing location, type: select, options: [EU/EEA, Adequate country, Third country] }
+  - { key: sub_processors, name: Sub-processors, type: text }
+  - { key: last_assessed, name: Last assessed, type: date }
+
+pages:
+- title: Privacy information management system
+  body: |
+    This space holds the privacy information management system (PIMS) for ISO/IEC 27701 and GDPR. The record of processing activities, DPIAs, data subject requests, breaches and processors are item types with their own workflows.
+    ## How to use this space
+    - Register every processing activity and answer the DPIA question, which creates a DPIA when the answer is yes.
+    - Log data subject requests and breaches as soon as they arrive. Their due dates follow the GDPR deadlines.
+    - Install ISO/IEC 27701 and GDPR under Controls and keep the Statement of Applicability current.
+  children:
+  - title: Privacy policy
+    status: draft
+    classification: internal
+    reviewMonths: 12
+    body: |
+      ## Commitment
+      We process personal data lawfully, fairly and transparently, for specified purposes, and only as much as needed.
+      ## Principles (GDPR Art. 5)
+      - Lawfulness, fairness and transparency
+      - Purpose limitation
+      - Data minimisation
+      - Accuracy
+      - Storage limitation
+      - Integrity and confidentiality
+      - Accountability
+      ## Roles
+      The DPO advises and monitors compliance. Process owners are accountable for their processing activities.
+  - title: Roles, scope and DPO
+    status: draft
+    classification: internal
+    reviewMonths: 12
+    body: |
+      ## Scope
+      State the organizational units and processing in scope, and whether we act as controller, processor or both.
+      ## Data protection officer
+      Name, contact details, reporting line and how independence is ensured.
+  - title: Record of processing activities
+    status: draft
+    classification: internal
+    reviewMonths: 12
+    body: |
+      Each processing activity is an item of the type Processing activity with purpose, legal basis, categories, recipients, retention and transfers.
+      [[items type = ropa]]
+  - title: Legal bases and consent
+    status: draft
+    classification: internal
+    reviewMonths: 12
+    body: |
+      ## Choosing a legal basis
+      Choose the basis before processing starts and record it on the processing activity. Legitimate interests need a documented balancing test.
+      ## Consent
+      Consent must be freely given, specific, informed and unambiguous, and as easy to withdraw as to give. Keep records of consent.
+  - title: Retention schedule
+    status: draft
+    classification: internal
+    reviewMonths: 12
+    body: |
+      ## Rules
+      Each processing activity states its retention period. Data is deleted or anonymised when the period ends, and deletion runs are checked every quarter.
+  - title: DPIA procedure
+    status: draft
+    classification: internal
+    reviewMonths: 12
+    body: |
+      ## When
+      A DPIA is needed before processing that is likely to result in a high risk, such as large-scale special categories, systematic monitoring or new technology.
+      ## Steps
+      - Describe the processing and assess necessity and proportionality
+      - Identify risks to individuals and measures to address them
+      - Get the DPO's opinion
+      - Consult the supervisory authority if a high residual risk remains
+      ## DPIAs
+      [[items type = dpia]]
+  - title: Data subject request procedure
+    status: draft
+    classification: internal
+    reviewMonths: 12
+    body: |
+      ## Deadline
+      Answer within one month of receipt. It can be extended by two more months for complex or many requests, if the person is told within the first month.
+      ## Steps
+      - Log the request as a data subject request item
+      - Verify the identity of the requester
+      - Find the data in all systems and processors
+      - Respond and record the date
+      ## Open requests
+      [[items type = dsr AND category != done]]
+  - title: Personal data breach procedure
+    status: draft
+    classification: internal
+    reviewMonths: 12
+    body: |
+      ## Deadline
+      Notify the supervisory authority without undue delay and within 72 hours of becoming aware, unless the breach is unlikely to result in a risk to individuals. Tell affected individuals without undue delay when the risk is high.
+      ## Steps
+      - Log the breach at once as a personal data breach item
+      - Assess the risk to individuals
+      - Notify the authority and, if needed, the individuals
+      - Contain, recover and record lessons learned
+      All breaches are documented, including those not notified (Art. 33.5).
+      ## Breaches
+      [[items type = breach]]
+  - title: Processor management
+    status: draft
+    classification: internal
+    reviewMonths: 12
+    body: |
+      ## Requirements
+      Processors provide sufficient guarantees, sign a data processing agreement (Art. 28) and get our approval for sub-processors. Processors are assessed before use and yearly.
+      ## Processors
+      [[items type = vendor]]
+  - title: International transfers
+    status: draft
+    classification: internal
+    reviewMonths: 12
+    body: |
+      ## Rules
+      Personal data leaves the EU/EEA only with an adequacy decision, standard contractual clauses with a transfer impact assessment, binding corporate rules or a valid derogation.
+  - title: Privacy by design and default
+    status: draft
+    classification: internal
+    reviewMonths: 12
+    body: |
+      ## In projects
+      New products and changes are screened for personal data in discovery. Ideas that process personal data get a DPIA task before they are approved.
+      ## Defaults
+      Collect the minimum, keep it for the shortest time and limit access by default.
+
+recurring:
+- { title: "Review the record of processing activities {{year}}", category: Records, type: task, rrule: "FREQ=YEARLY;BYMONTH=4;BYMONTHDAY=1", leadDays: 30 }
+- { title: "Review DPIAs {{year}}", category: DPIA, type: task, rrule: "FREQ=YEARLY;BYMONTH=6;BYMONTHDAY=1", leadDays: 30 }
+- { title: "Privacy notice review {{year}}", category: Transparency, type: task, rrule: "FREQ=YEARLY;BYMONTH=8;BYMONTHDAY=15", leadDays: 30 }
+- { title: "Processor assessments {{year}}", category: Processors, type: task, rrule: "FREQ=YEARLY;BYMONTH=10;BYMONTHDAY=1", leadDays: 30 }
+- { title: "Retention deletion check {{quarter}} {{year}}", category: Retention, type: task, rrule: "FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=1", leadDays: 14 }
+- { title: "Privacy training {{year}}", category: Awareness, type: task, rrule: "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=15", leadDays: 30 }
+- { title: "Privacy management review {{year}}", category: Management review, type: task, rrule: "FREQ=YEARLY;BYMONTH=11;BYMONTHDAY=20", leadDays: 30 }

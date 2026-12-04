@@ -234,6 +234,10 @@ func Create(ctx context.Context, db identity.DB, spaceID, reporterID string, n N
 			return Item{}, err
 		}
 	}
+	if n.DueDate == nil && typ.DueInDays > 0 {
+		d := time.Now().AddDate(0, 0, typ.DueInDays).Format(time.DateOnly)
+		n.DueDate = &d
+	}
 	if n.AssigneeID != nil {
 		if err := checkUser(ctx, db, *n.AssigneeID); err != nil {
 			return Item{}, err

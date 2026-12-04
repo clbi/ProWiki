@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
+import clsx from 'clsx'
 import { Plus } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { Button, ErrorText, Input, Select } from '../components/ui'
-import { api, type Space, type SpaceType } from '../lib/api'
+import { api, type Space, type SpaceTemplate, type SpaceType } from '../lib/api'
 import { spacesQuery, spaceTypeLabel, suggestKey } from '../lib/spaces'
 
 export function Spaces() {
@@ -54,9 +55,15 @@ function CreateSpace({ onCancel }: { onCancel: () => void }) {
   const [key, setKey] = useState('')
   const [keyEdited, setKeyEdited] = useState(false)
   const [type, setType] = useState<SpaceType>('product')
+  const [template, setTemplate] = useState('')
+  const templates = useQuery({
+    queryKey: ['space-templates'],
+    queryFn: () => api<{ templates: SpaceTemplate[] }>('/space-templates').then((r) => r.templates),
+    enabled: type === 'management-system',
+  })
 
   const create = useMutation({
-    mutationFn: () => api<Space>('/spaces', { method: 'POST', body: JSON.stringify({ name, key, type }) }),
+    mutationFn: () => api<Space>('/spaces', { method: 'POST', body: JSON.stringify({ name, key, type, template: type === 'management-system' ? template : '' }) }),
     onSuccess: (s) => {
       qc.invalidateQueries({ queryKey: ['spaces'] })
       navigate({ to: '/spaces/$key', params: { key: s.key } })
@@ -105,6 +112,32 @@ function CreateSpace({ onCancel }: { onCancel: () => void }) {
         </label>
       </div>
       <p className="text-xs text-slate-500">The key prefixes item numbers, for example {key || 'PAY'}-123.</p>
+      {type === 'management-system' && (
+        <fieldset className="min-w-0">
+          <legend className="text-sm font-medium">Start from</legend>
+          <div className="mt-2 grid gap-3 sm:grid-cols-3">
+            {[{ key: '', name: 'Blank management system', standard: '', description: 'Default item types for tasks, nonconformities, audit findings, risks and control tests. Add the rest yourself.', includes: [] }, ...(templates.data ?? [])].map((t) => (
+              <label
+                key={t.key}
+                className={clsx('flex cursor-pointer flex-col gap-1 rounded-lg border p-3 text-sm', template === t.key ? 'border-brand-500 bg-brand-50 ring-1 ring-brand-500' : 'border-slate-200 hover:bg-slate-50')}
+              >
+                <span className="flex items-center gap-2 font-medium">
+                  <input type="radio" name="template" value={t.key} checked={template === t.key} onChange={() => setTemplate(t.key)} />
+                  {t.name}
+                </span>
+                <span className="text-xs text-slate-600">{t.description}</span>
+                {t.includes.length > 0 && (
+                  <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-slate-500">
+                    {t.includes.map((i) => (
+                      <li key={i}>{i}</li>
+                    ))}
+                  </ul>
+                )}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
       <ErrorText error={create.error} />
       <div className="flex gap-2">
         <Button type="submit" disabled={create.isPending}>
