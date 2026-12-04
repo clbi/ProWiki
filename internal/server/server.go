@@ -101,6 +101,7 @@ func New(d Deps) http.Handler {
 			emailEnabled: d.EmailEnabled, attachments: d.Attachments, version: d.Version,
 			newProvider: d.AIProvider, mux: mux, localAccounts: d.LocalAccounts, mailer: d.Mailer}
 		a.identityRoutes(mux)
+		a.viewRoutes(mux)
 		a.userRoutes(mux)
 		a.spaceRoutes(mux)
 		a.pageRoutes(mux)
