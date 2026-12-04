@@ -18,6 +18,7 @@ import (
 	"github.com/clbi/prowiki/internal/auth"
 	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/identity"
+	"github.com/clbi/prowiki/internal/outbound"
 )
 
 // Page is a wiki page with its current content.
@@ -134,6 +135,9 @@ func Create(ctx context.Context, db identity.DB, spaceID, authorID string, n New
 	if err := insertVersion(ctx, db, pg, authorID); err != nil {
 		return Page{}, err
 	}
+	if err := emitPage(ctx, db, pg, "page.created"); err != nil {
+		return Page{}, err
+	}
 	return pg, audit.Record(ctx, db, audit.Entry{Action: "page.create", ObjectType: "page", ObjectID: pg.ID, SpaceID: &spaceID,
 		After: map[string]any{"title": pg.Title, "parentId": pg.ParentID}})
 }
@@ -200,6 +204,9 @@ func Update(ctx context.Context, db identity.DB, id, authorID string, e Edit) (P
 		return Page{}, err
 	}
 	if err := insertVersion(ctx, db, pg, authorID); err != nil {
+		return Page{}, err
+	}
+	if err := emitPage(ctx, db, pg, "page.updated"); err != nil {
 		return Page{}, err
 	}
 	return pg, audit.Record(ctx, db, audit.Entry{Action: "page.update", ObjectType: "page", ObjectID: pg.ID, SpaceID: &pg.SpaceID,
@@ -304,4 +311,25 @@ func groupIDs(p auth.Principal) []string {
 		return []string{}
 	}
 	return p.GroupIDs
+}
+
+// emitPage sends a page event to outbound webhooks. Pages with view
+// restrictions on themselves or an ancestor are left out, since a webhook
+// cannot tell who may read them.
+func emitPage(ctx context.Context, db identity.DB, pg Page, event string) error {
+	var restricted bool
+	if err := db.QueryRow(ctx, `
+		WITH RECURSIVE chain AS (
+			SELECT id, parent_id FROM pages WHERE id = $1
+			UNION ALL
+			SELECT p.id, p.parent_id FROM pages p JOIN chain c ON p.id = c.parent_id
+		)
+		SELECT EXISTS (SELECT 1 FROM page_restrictions r JOIN chain c ON c.id = r.page_id WHERE r.kind = 'view')`, pg.ID).Scan(&restricted); err != nil {
+		return err
+	}
+	if restricted {
+		return nil
+	}
+	return outbound.Emit(ctx, db, pg.SpaceID, event, map[string]any{"page": map[string]any{
+		"id": pg.ID, "title": pg.Title, "parentId": pg.ParentID, "version": pg.Version, "text": pg.BodyText}})
 }

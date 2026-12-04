@@ -1271,6 +1271,245 @@ paths:
                   duplicate: { type: boolean }
         "401": { $ref: "#/components/responses/Error" }
 
+  /spaces/{key}/integrations/webhooks:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+    get:
+      operationId: listInboundWebhooks
+      summary: Generic inbound webhooks of a space (space admin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  webhooks: { type: array, items: { $ref: "#/components/schemas/InboundWebhook" } }
+    post:
+      operationId: createInboundWebhook
+      summary: |
+        Add an inbound webhook (space admin). The response holds the URL and the secret, which is shown
+        only once. Calls send the secret in `X-ProWiki-Token` (or the `token` query parameter).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InboundWebhookInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InboundWebhook" }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /spaces/{key}/integrations/webhooks/{id}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      operationId: updateInboundWebhook
+      summary: Change the name, mapping or enabled flag; the secret stays (space admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InboundWebhookInput" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InboundWebhook" }
+        "400": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteInboundWebhook
+      summary: Remove an inbound webhook, its delivery log and the rules limited to it (space admin)
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /spaces/{key}/integrations/webhooks/{id}/deliveries:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: listInboundDeliveries
+      summary: The latest 100 calls with their outcome (space admin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deliveries: { type: array, items: { $ref: "#/components/schemas/WebhookDelivery" } }
+
+  /spaces/{key}/integrations/webhooks/{id}/deliveries/{delivery}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: delivery, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: getInboundDelivery
+      summary: One call with its payload (space admin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WebhookDelivery" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /spaces/{key}/integrations/webhooks/{id}/deliveries/{delivery}/replay:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: delivery, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: replayInboundDelivery
+      summary: Process a stored call again (space admin)
+      responses:
+        "202": { description: Queued }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /hooks/in/{id}:
+    servers:
+      - url: /
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: receiveInboundWebhook
+      summary: |
+        Generic webhook endpoint. Any JSON body is stored and mapped to an item in the background by the
+        endpoint's mapping, firing `webhook.received` automation rules. Calls with a repeated
+        `X-ProWiki-Delivery` (or `Idempotency-Key`) are stored once.
+      security: []
+      parameters:
+        - { name: X-ProWiki-Token, in: header, schema: { type: string }, description: The endpoint secret }
+        - { name: token, in: query, schema: { type: string }, description: The endpoint secret, for senders that cannot set headers }
+        - { name: X-ProWiki-Delivery, in: header, schema: { type: string } }
+        - { name: Idempotency-Key, in: header, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {}
+      responses:
+        "202":
+          description: Stored and queued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deliveryId: { type: string }
+                  duplicate: { type: boolean }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /spaces/{key}/webhooks:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+    get:
+      operationId: listOutboundWebhooks
+      summary: Outbound webhook subscriptions of a space and the events they can subscribe to (space admin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  webhooks: { type: array, items: { $ref: "#/components/schemas/OutboundWebhook" } }
+                  events: { type: array, items: { type: string } }
+    post:
+      operationId: createOutboundWebhook
+      summary: |
+        Subscribe a URL to events (space admin). Each POST carries `X-ProWiki-Event`, `X-ProWiki-Delivery`
+        and `X-ProWiki-Signature: t=<unix>,v1=<hex HMAC-SHA256 of "<t>.<body>" with the secret>`.
+        Non-2xx answers are retried with backoff, up to 8 tries.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OutboundWebhookInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OutboundWebhook" }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /spaces/{key}/webhooks/{id}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      operationId: updateOutboundWebhook
+      summary: Change a subscription; the secret stays (space admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OutboundWebhookInput" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OutboundWebhook" }
+        "400": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteOutboundWebhook
+      summary: Remove a subscription and its send log (space admin)
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /spaces/{key}/webhooks/{id}/sends:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: listOutboundSends
+      summary: The latest 50 events sent to the subscription, with payloads (space admin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sends: { type: array, items: { $ref: "#/components/schemas/OutboundSend" } }
+
+  /spaces/{key}/webhooks/{id}/ping:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: pingOutboundWebhook
+      summary: Send a test `ping` event (space admin)
+      responses:
+        "202": { description: Queued }
+
+  /spaces/{key}/webhooks/{id}/sends/{send}/retry:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: send, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: retryOutboundSend
+      summary: Send a failed event again (space admin)
+      responses:
+        "202": { description: Queued }
+        "400": { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     session:
@@ -1760,9 +1999,11 @@ components:
         enabled: { type: boolean }
         trigger:
           type: string
-          enum: [item.created, item.transitioned, gitlab.branch.created, gitlab.mr.opened, gitlab.mr.merged, gitlab.mr.closed, gitlab.pipeline.failed, gitlab.pipeline.succeeded]
+          enum: [item.created, item.transitioned, gitlab.branch.created, gitlab.mr.opened, gitlab.mr.merged, gitlab.mr.closed, gitlab.pipeline.failed, gitlab.pipeline.succeeded, webhook.received]
         condition: { type: string, description: Query the item must match, e.g. category = todo }
         toStatus: { type: string, description: "item.transitioned only: the target status" }
+        integrationId: { type: [string, "null"], format: uuid, description: "webhook.received only: limit to one inbound webhook" }
+        event: { type: string, description: "webhook.received only: limit to one event name" }
         actions: { type: array, items: { $ref: "#/components/schemas/AutomationAction" } }
         createdAt: { type: string, format: date-time, readOnly: true }
         updatedAt: { type: string, format: date-time, readOnly: true }
@@ -1778,6 +2019,86 @@ components:
         createdAt: { type: string, format: date-time }
         webhookUrl: { type: string, description: URL to configure in GitLab }
         secret: { type: string, description: Secret token for GitLab; only returned on create }
+
+    WebhookMapping:
+      type: object
+      description: Dotted paths into the JSON payload, e.g. issue.labels.0.name.
+      properties:
+        event: { type: string, description: Path of the event name }
+        itemKey: { type: string, description: Path of a value containing an item key such as PROD-12 }
+        matchField: { type: string, description: Custom field to match against the value at matchPath }
+        matchPath: { type: string }
+        fields:
+          type: object
+          additionalProperties: { type: string }
+          description: Rule variables; {{name}} in rule actions takes the value at the path
+        create:
+          type: [object, "null"]
+          description: Create an item when nothing matches
+          properties:
+            type: { type: string, description: Item type key }
+            title: { type: string, description: "Title template, e.g. Incident: {{title}}" }
+            events: { type: array, items: { type: string }, description: Only for these events; empty means any }
+            field: { type: string, description: Custom field that stores the matchPath value }
+
+    InboundWebhookInput:
+      type: object
+      required: [name, mapping]
+      properties:
+        name: { type: string }
+        enabled: { type: boolean }
+        mapping: { $ref: "#/components/schemas/WebhookMapping" }
+
+    InboundWebhook:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        spaceId: { type: string, format: uuid }
+        name: { type: string }
+        mapping: { $ref: "#/components/schemas/WebhookMapping" }
+        enabled: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        webhookUrl: { type: string }
+        secret: { type: string, description: Only returned on create }
+
+    OutboundWebhookInput:
+      type: object
+      required: [name, url, events]
+      properties:
+        name: { type: string }
+        url: { type: string, description: http or https URL }
+        events:
+          type: array
+          items: { type: string, enum: [item.created, item.updated, item.transitioned, item.commented, item.deleted, page.created, page.updated] }
+        enabled: { type: boolean }
+
+    OutboundWebhook:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        spaceId: { type: string, format: uuid }
+        name: { type: string }
+        url: { type: string }
+        events: { type: array, items: { type: string } }
+        secret: { type: string, description: Signing secret for X-ProWiki-Signature }
+        enabled: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    OutboundSend:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        event: { type: string }
+        status: { type: string, enum: [pending, retrying, sent, failed] }
+        attempts: { type: integer }
+        responseCode: { type: [integer, "null"] }
+        lastError: { type: string }
+        createdAt: { type: string, format: date-time }
+        sentAt: { type: [string, "null"], format: date-time }
+        payload:
+          type: object
+          description: "Envelope: id, event, occurredAt, space, actor and data"
 
     WebhookDelivery:
       type: object

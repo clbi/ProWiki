@@ -3,7 +3,7 @@ import clsx from 'clsx'
 import { Copy, Plus, RotateCw, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Button, ErrorText, Input, Select } from '../components/ui'
-import { api, type AutomationAction, type AutomationRule, type AutomationRun, type GitLabIntegration, type WebhookDelivery } from '../lib/api'
+import { api, type AutomationAction, type AutomationRule, type AutomationRun, type GitLabIntegration, type InboundWebhook, type WebhookDelivery } from '../lib/api'
 import { workflowsQuery } from '../lib/items'
 
 const triggerLabel: Record<string, string> = {
@@ -15,6 +15,7 @@ const triggerLabel: Record<string, string> = {
   'gitlab.mr.closed': 'GitLab: a merge request is closed',
   'gitlab.pipeline.failed': 'GitLab: a pipeline fails',
   'gitlab.pipeline.succeeded': 'GitLab: a pipeline succeeds',
+  'webhook.received': 'Webhook: a call matches an item',
 }
 
 const actionLabel: Record<AutomationAction['type'], string> = {
@@ -79,6 +80,7 @@ export function AutomationRules({ spaceKey }: { spaceKey: string }) {
               <span className="font-medium">{r.name}</span>
               <span className="ml-auto truncate text-xs text-slate-500">
                 {triggerLabel[r.trigger] ?? r.trigger}
+                {r.event && ` · event ${r.event}`}
                 {r.condition && ` · if ${r.condition}`} · {r.actions.map(describe).join(', ')}
               </span>
             </button>
@@ -136,6 +138,10 @@ function RuleForm({ spaceKey, initial, triggers, onDone }: { spaceKey: string; i
   const qc = useQueryClient()
   const workflows = useQuery(workflowsQuery(spaceKey))
   const statuses = [...new Set(workflows.data?.flatMap((w) => w.statuses.map((s) => s.name)) ?? [])]
+  const inbound = useQuery({
+    queryKey: ['spaces', spaceKey, 'inbound-webhooks'],
+    queryFn: () => api<{ webhooks: InboundWebhook[] }>(`/spaces/${spaceKey}/integrations/webhooks`),
+  })
   const [r, setR] = useState<AutomationRule>(initial)
   const [patchText, setPatchText] = useState<Record<number, string>>({})
   const isNew = initial.id === ''
@@ -171,7 +177,7 @@ function RuleForm({ spaceKey, initial, triggers, onDone }: { spaceKey: string; i
         </label>
         <label>
           When
-          <Select className="mt-1 w-full" value={r.trigger} onChange={(e) => set({ trigger: e.target.value, toStatus: '' })}>
+          <Select className="mt-1 w-full" value={r.trigger} onChange={(e) => set({ trigger: e.target.value, toStatus: '', integrationId: null, event: '' })}>
             {triggers.map((t) => (
               <option key={t} value={t}>
                 {triggerLabel[t] ?? t}
@@ -189,6 +195,25 @@ function RuleForm({ spaceKey, initial, triggers, onDone }: { spaceKey: string; i
               ))}
             </Select>
           </label>
+        )}
+        {r.trigger === 'webhook.received' && (
+          <>
+            <label>
+              From webhook
+              <Select className="mt-1 w-full" value={r.integrationId ?? ''} onChange={(e) => set({ integrationId: e.target.value || null })}>
+                <option value="">Any incoming webhook</option>
+                {inbound.data?.webhooks.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <label>
+              Event (optional)
+              <Input className="mt-1 w-full" placeholder="e.g. resolved" value={r.event ?? ''} onChange={(e) => set({ event: e.target.value })} />
+            </label>
+          </>
         )}
         <label className="md:col-span-2">
           If the item matches (optional)
@@ -227,7 +252,7 @@ function RuleForm({ spaceKey, initial, triggers, onDone }: { spaceKey: string; i
                 <textarea
                   aria-label="Comment text"
                   className="min-h-16 flex-1 rounded-md border border-slate-300 px-3 py-1.5"
-                  placeholder="Text; {{url}}, {{ref}}, {{title}} and {{user}} are filled from GitLab events"
+                  placeholder="Text; {{url}}, {{ref}}, {{title}} and {{user}} come from GitLab events, webhook variables by their names"
                   value={a.text ?? ''}
                   onChange={(e) => setAction(i, { text: e.target.value })}
                 />
@@ -321,7 +346,7 @@ export function GitLabSettings({ spaceKey }: { spaceKey: string }) {
             </Button>
           </div>
           <CopyRow label="Webhook URL" value={g.webhookUrl} />
-          <Deliveries spaceKey={spaceKey} integrationId={g.id} />
+          <Deliveries base={`/spaces/${spaceKey}/integrations/gitlab/${g.id}`} queryKey={['spaces', spaceKey, 'gitlab', g.id, 'deliveries']} />
         </div>
       ))}
       <div className="rounded-lg border border-dashed border-slate-300 bg-white p-4">
@@ -339,7 +364,7 @@ export function GitLabSettings({ spaceKey }: { spaceKey: string }) {
   )
 }
 
-function CopyRow({ label, value }: { label: string; value: string }) {
+export function CopyRow({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false)
   return (
     <div className="mt-2 flex items-center gap-2">
@@ -366,16 +391,16 @@ const deliveryClass: Record<WebhookDelivery['status'], string> = {
   failed: 'bg-red-100 text-red-800',
 }
 
-function Deliveries({ spaceKey, integrationId }: { spaceKey: string; integrationId: string }) {
+/** The delivery log of an inbound integration at base (its API path). */
+export function Deliveries({ base, queryKey: key }: { base: string; queryKey: string[] }) {
   const qc = useQueryClient()
-  const key = ['spaces', spaceKey, 'gitlab', integrationId, 'deliveries']
   const list = useQuery({
     queryKey: key,
-    queryFn: () => api<{ deliveries: WebhookDelivery[] }>(`/spaces/${spaceKey}/integrations/gitlab/${integrationId}/deliveries`),
+    queryFn: () => api<{ deliveries: WebhookDelivery[] }>(`${base}/deliveries`),
     refetchInterval: 10_000,
   })
   const replay = useMutation({
-    mutationFn: (id: string) => api(`/spaces/${spaceKey}/integrations/gitlab/${integrationId}/deliveries/${id}/replay`, { method: 'POST' }),
+    mutationFn: (id: string) => api(`${base}/deliveries/${id}/replay`, { method: 'POST' }),
     onSuccess: () => setTimeout(() => qc.invalidateQueries({ queryKey: key }), 1500),
   })
   return (

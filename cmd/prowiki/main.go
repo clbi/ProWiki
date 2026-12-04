@@ -23,8 +23,10 @@ import (
 	"github.com/clbi/prowiki/internal/items"
 	"github.com/clbi/prowiki/internal/jobs"
 	"github.com/clbi/prowiki/internal/notify"
+	"github.com/clbi/prowiki/internal/outbound"
 	"github.com/clbi/prowiki/internal/server"
 	"github.com/clbi/prowiki/internal/web"
+	"github.com/clbi/prowiki/internal/webhooks"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -82,6 +84,9 @@ func run() error {
 	worker.Handle(items.JobItemEvent, automation.HandleItemEvent(pool))
 	worker.Handle(gitlab.JobDelivery, gitlab.HandleDelivery(pool))
 	worker.Handle(notify.JobEmail, notify.HandleEmail(pool, mailer, cfg.BaseURL))
+	worker.Handle(webhooks.JobDelivery, webhooks.HandleDelivery(pool))
+	sender := &outbound.Sender{Pool: pool, AllowPrivate: cfg.WebhookAllowPrivate, UserAgent: "ProWiki-Webhooks/" + version}
+	worker.Handle(outbound.JobSend, sender.Handle())
 	workerDone := make(chan struct{})
 	go func() {
 		worker.Run(ctx, 2)

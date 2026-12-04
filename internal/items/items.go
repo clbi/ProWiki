@@ -17,6 +17,7 @@ import (
 	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/identity"
 	"github.com/clbi/prowiki/internal/notify"
+	"github.com/clbi/prowiki/internal/outbound"
 	"github.com/clbi/prowiki/internal/pages"
 )
 
@@ -287,6 +288,9 @@ func Create(ctx context.Context, db identity.DB, spaceID, reporterID string, n N
 	if err := emit(ctx, db, it, TriggerCreated, nil); err != nil {
 		return Item{}, err
 	}
+	if err := outbound.Emit(ctx, db, spaceID, "item.created", map[string]any{"item": it}); err != nil {
+		return Item{}, err
+	}
 	return it, audit.Record(ctx, db, audit.Entry{Action: "item.create", ObjectType: "item", ObjectID: id, SpaceID: &spaceID,
 		After: map[string]any{"key": it.Key, "type": typ.Key, "title": it.Title, "status": status.Name}})
 }
@@ -503,6 +507,11 @@ func Update(ctx context.Context, db identity.DB, id string, patch Patch) (Item, 
 			return Item{}, err
 		}
 	}
+	if len(changes) > 0 {
+		if err := outbound.Emit(ctx, db, after.SpaceID, "item.updated", map[string]any{"item": after, "changes": changes}); err != nil {
+			return Item{}, err
+		}
+	}
 	return after, audit.Record(ctx, db, audit.Entry{Action: "item.update", ObjectType: "item", ObjectID: id, SpaceID: &before.SpaceID,
 		Metadata: map[string]any{"key": after.Key, "changes": changes}})
 }
@@ -556,6 +565,9 @@ func Move(ctx context.Context, db identity.DB, id, toStatus string, role authz.R
 	}
 	after, err := Get(ctx, db, id)
 	if err != nil {
+		return Item{}, err
+	}
+	if err := outbound.Emit(ctx, db, after.SpaceID, "item.transitioned", map[string]any{"item": after, "from": it.StatusName, "to": to.Name}); err != nil {
 		return Item{}, err
 	}
 	if err := emit(ctx, db, after, TriggerTransitioned, map[string]any{"from": it.StatusName, "to": to.Name}); err != nil {
@@ -671,6 +683,9 @@ func Delete(ctx context.Context, db identity.DB, id string) error {
 		return err
 	}
 	if _, err := db.Exec(ctx, `UPDATE items SET parent_id = NULL WHERE parent_id = $1`, id); err != nil {
+		return err
+	}
+	if err := outbound.Emit(ctx, db, it.SpaceID, "item.deleted", map[string]any{"item": map[string]any{"id": it.ID, "key": it.Key, "title": it.Title}}); err != nil {
 		return err
 	}
 	return audit.Record(ctx, db, audit.Entry{Action: "item.delete", ObjectType: "item", ObjectID: id, SpaceID: &it.SpaceID,

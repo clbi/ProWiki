@@ -91,6 +91,7 @@ func New(d Deps) http.Handler {
 		a.discoveryRoutes(mux)
 		a.searchRoutes(mux)
 		a.notificationRoutes(mux)
+		a.webhookRoutes(mux)
 	}
 
 	mux.Handle("/", d.Frontend)

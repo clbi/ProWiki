@@ -15,6 +15,8 @@ import (
 	"github.com/clbi/prowiki/internal/gitlab"
 	"github.com/clbi/prowiki/internal/items"
 	"github.com/clbi/prowiki/internal/jobs"
+	"github.com/clbi/prowiki/internal/outbound"
+	"github.com/clbi/prowiki/internal/webhooks"
 )
 
 func drain(t *testing.T, pool *pgxpool.Pool) {
@@ -22,13 +24,15 @@ func drain(t *testing.T, pool *pgxpool.Pool) {
 	w := jobs.NewWorker(pool, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	w.Handle(items.JobItemEvent, automation.HandleItemEvent(pool))
 	w.Handle(gitlab.JobDelivery, gitlab.HandleDelivery(pool))
+	w.Handle(webhooks.JobDelivery, webhooks.HandleDelivery(pool))
+	w.Handle(outbound.JobSend, (&outbound.Sender{Pool: pool, AllowPrivate: true}).Handle())
 	if err := w.Drain(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	var failed int
-	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM jobs WHERE done_at IS NULL AND kind <> 'notify.email'`).Scan(&failed); err != nil || failed != 0 {
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM jobs WHERE done_at IS NULL AND kind NOT IN ('notify.email', 'webhook.send')`).Scan(&failed); err != nil || failed != 0 {
 		var msg *string
-		_ = pool.QueryRow(context.Background(), `SELECT last_error FROM jobs WHERE done_at IS NULL AND kind <> 'notify.email' LIMIT 1`).Scan(&msg)
+		_ = pool.QueryRow(context.Background(), `SELECT last_error FROM jobs WHERE done_at IS NULL AND kind NOT IN ('notify.email', 'webhook.send') LIMIT 1`).Scan(&msg)
 		t.Fatalf("unfinished jobs: %d %v %v", failed, err, msg)
 	}
 }

@@ -17,7 +17,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -360,26 +359,8 @@ func Process(ctx context.Context, tx pgx.Tx, deliveryID string) error {
 	return err
 }
 
-func keyPattern(spaceKey string) *regexp.Regexp {
-	return regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9])` + regexp.QuoteMeta(spaceKey) + `-([0-9]{1,18})(?:[^A-Za-z0-9]|$)`)
-}
-
 // FindKeys returns the distinct item numbers of the space referenced in texts.
-func FindKeys(spaceKey string, texts ...string) []int64 {
-	re := keyPattern(spaceKey)
-	seen := map[int64]bool{}
-	var out []int64
-	for _, t := range texts {
-		for _, m := range re.FindAllStringSubmatch(t, -1) {
-			n, err := strconv.ParseInt(m[1], 10, 64)
-			if err == nil && !seen[n] {
-				seen[n] = true
-				out = append(out, n)
-			}
-		}
-	}
-	return out
-}
+func FindKeys(spaceKey string, texts ...string) []int64 { return items.FindKeys(spaceKey, texts...) }
 
 type processor struct {
 	tx            pgx.Tx
