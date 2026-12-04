@@ -22,6 +22,7 @@ import (
 	"github.com/clbi/prowiki/internal/config"
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/gitlab"
+	"github.com/clbi/prowiki/internal/graphsync"
 	"github.com/clbi/prowiki/internal/items"
 	"github.com/clbi/prowiki/internal/jobs"
 	"github.com/clbi/prowiki/internal/notify"
@@ -75,7 +76,19 @@ func run() error {
 		mailer = notify.SMTP{Config: notify.SMTPConfig{Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername,
 			Password: cfg.SMTPPassword, From: cfg.SMTPFrom, TLS: cfg.SMTPTLS}}
 	}
+	var graph *graphsync.Syncer
+	for _, p := range cfg.OIDCProviders {
+		if p.GraphSync {
+			if graph == nil {
+				graph = &graphsync.Syncer{Pool: pool, Log: log}
+			}
+			graph.Providers = append(graph.Providers, graphsync.Provider{ID: p.ID, TenantID: p.TenantID, ClientID: p.ClientID, ClientSecret: p.ClientSecret})
+		}
+	}
 	go maintain(ctx, pool, log, func(ctx context.Context) {
+		if graph != nil {
+			graph.Sync(ctx)
+		}
 		if n, err := recurrences.Generate(ctx, pool, log, time.Now().UTC()); err != nil && ctx.Err() == nil {
 			log.Warn("could not create recurring items", "error", err)
 		} else if n > 0 {
@@ -111,6 +124,9 @@ func run() error {
 	}
 	authSvc := auth.NewService(cfg, pool, log)
 	authSvc.SetMailer(mailer, cfg.SMTPHost != "")
+	if graph != nil {
+		authSvc.SetGroupResolver(graph)
+	}
 	if len(cfg.OIDCProviders) == 0 && !cfg.LocalAccounts && !cfg.DevMode {
 		log.Warn("no way to sign in: set PROWIKI_OIDC_PROVIDERS or PROWIKI_LOCAL_ACCOUNTS=true")
 	}
@@ -145,6 +161,7 @@ func run() error {
 			Mailer:                 mailer,
 			WebhookAllowPrivate:    cfg.WebhookAllowPrivate,
 			DefaultRole:            cfg.DefaultRole,
+			GraphSync:              graph,
 			AIKeys:                 ai.Keys{Anthropic: cfg.AnthropicAPIKey, OpenAI: cfg.OpenAIAPIKey, AzureOpenAI: cfg.AzureOpenAIAPIKey},
 		}),
 		ReadHeaderTimeout: 10 * time.Second,

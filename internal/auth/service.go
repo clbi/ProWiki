@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net"
@@ -44,7 +45,19 @@ type Service struct {
 	local        bool
 	mailer       Mailer
 	emailEnabled bool
+
+	groups GroupResolver
 }
+
+// GroupResolver looks up a user's groups when the ID token could not carry
+// them all (Entra group overage). Microsoft Graph implements it.
+type GroupResolver interface {
+	Enabled(provider string) bool
+	UserGroups(ctx context.Context, provider, subject string) ([]string, error)
+}
+
+// SetGroupResolver sets the resolver used on group overage.
+func (s *Service) SetGroupResolver(g GroupResolver) { s.groups = g }
 
 // NewService creates the auth service from configuration.
 func NewService(cfg config.Config, pool *pgxpool.Pool, log *slog.Logger) *Service {
@@ -259,7 +272,16 @@ func (s *Service) handleCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if overage {
-		s.log.WarnContext(ctx, errGroupOverage.Error(), "provider", p.cfg.ID, "subject", login.Subject)
+		if s.groups != nil && s.groups.Enabled(p.cfg.ID) {
+			groups, err := s.groups.UserGroups(ctx, p.cfg.ID, login.Subject)
+			if err != nil {
+				s.log.WarnContext(ctx, "could not read groups from Microsoft Graph", "provider", p.cfg.ID, "subject", login.Subject, "error", err)
+			} else {
+				login.Groups = groups
+			}
+		} else {
+			s.log.WarnContext(ctx, errGroupOverage.Error(), "provider", p.cfg.ID, "subject", login.Subject)
+		}
 	}
 	s.finishLogin(w, r, login, redirectTo)
 }

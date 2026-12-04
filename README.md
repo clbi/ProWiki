@@ -127,6 +127,7 @@ For each id in `PROWIKI_OIDC_PROVIDERS`, set `PROWIKI_OIDC_<ID>_...`:
 | `TENANT_ID` | Entra only: sets the issuer to `https://login.microsoftonline.com/<tenant>/v2.0`. |
 | `CLIENT_ID`, `CLIENT_SECRET` | Client registered at the IdP. |
 | `GROUPS_CLAIM` | Claim holding groups, default `groups`. Dotted paths work, e.g. `realm_access.roles`. |
+| `GRAPH_SYNC` | Entra only: `true` syncs mapped group members from Microsoft Graph hourly and on group overage. Needs the `GroupMember.Read.All` application permission. |
 | `NAME` | Button label on the sign-in page. |
 | `SCOPES` | Override requested scopes (default `openid profile email`). |
 
