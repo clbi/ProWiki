@@ -2180,6 +2180,73 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { type: object } } } }
         "400": { $ref: "#/components/responses/Error" }
 
+  /pages/{id}/approval:
+    parameters:
+      - $ref: "#/components/parameters/PageId"
+    put:
+      operationId: setPageApproval
+      summary: Require approval for changes to a page and set its approvers (space admins). No approvers means the space admins.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                required: { type: boolean }
+                approvers: { type: array, items: { type: object, properties: { type: { type: string, enum: [user, group] }, id: { type: string, format: uuid } } } }
+      responses:
+        "200": { description: The page, with its approval settings }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /pages/{id}/draft:
+    parameters:
+      - $ref: "#/components/parameters/PageId"
+    get:
+      operationId: getPageDraft
+      summary: The page's changes waiting for approval or sent back, with content (editors and approvers)
+      responses:
+        "200": { description: Draft }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: discardPageDraft
+      summary: Discard the draft (its author or a space admin)
+      responses:
+        "200": { description: The page }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /pages/{id}/draft/approve:
+    parameters:
+      - $ref: "#/components/parameters/PageId"
+    post:
+      operationId: approvePageDraft
+      summary: Approve the pending draft and publish it as a new version. The author cannot approve their own changes.
+      requestBody: { content: { application/json: { schema: { type: object, properties: { comment: { type: string } } } } } }
+      responses:
+        "200": { description: The page }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /pages/{id}/draft/reject:
+    parameters:
+      - $ref: "#/components/parameters/PageId"
+    post:
+      operationId: rejectPageDraft
+      summary: Send the pending draft back to its author with a comment
+      requestBody: { content: { application/json: { schema: { type: object, required: [comment], properties: { comment: { type: string } } } } } }
+      responses:
+        "200": { description: The page }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /approvals:
+    get:
+      operationId: myApprovals
+      summary: Page changes waiting for the caller's approval
+      responses:
+        "200": { description: Pending approvals }
+
   /space-templates:
     get:
       operationId: listSpaceTemplates

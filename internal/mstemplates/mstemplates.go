@@ -282,6 +282,10 @@ func Apply(ctx context.Context, tx pgx.Tx, t Template, spaceID, spaceKey, userID
 				if _, err := pages.SetProperties(ctx, tx, pg, in); err != nil {
 					return fmt.Errorf("page %q properties: %w", p.Title, err)
 				}
+				// Controlled documents need approval before changes are published (G-12).
+				if _, err := tx.Exec(ctx, `UPDATE pages SET requires_approval = true WHERE id = $1`, pg.ID); err != nil {
+					return err
+				}
 			}
 			if err := addPages(p.Children, &pg.ID); err != nil {
 				return err

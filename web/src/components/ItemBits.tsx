@@ -58,7 +58,7 @@ export function Avatar({ user, size = 'sm' }: { user: UserRef | null; size?: 'sm
 }
 
 /** Search-as-you-type user picker. */
-export function UserPicker({ value, onChange, label }: { value: UserRef | null; onChange: (u: UserRef | null) => void; label: string }) {
+export function UserPicker({ value, onChange, label, emptyText = 'Unassigned' }: { value: UserRef | null; onChange: (u: UserRef | null) => void; label: string; emptyText?: string }) {
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
   const users = useQuery({
@@ -82,7 +82,7 @@ export function UserPicker({ value, onChange, label }: { value: UserRef | null; 
   if (!open) {
     return (
       <button type="button" className="text-sm text-slate-500 hover:underline" onClick={() => setOpen(true)} aria-label={`Set ${label}`}>
-        Unassigned
+        {emptyText}
       </button>
     )
   }

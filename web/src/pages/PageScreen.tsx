@@ -1,17 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { diffWords } from 'diff'
-import { History, Lock, Pencil, SlidersHorizontal, Trash2, X } from 'lucide-react'
+import { BadgeCheck, History, Lock, Pencil, SlidersHorizontal, Trash2, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Attachments } from '../components/Attachments'
 import { DocEditor, DocView } from '../components/Editor'
 import { PageComments, PageWatchButton } from '../components/PageComments'
+import { ApprovalBanner } from '../components/PageApproval'
 import { PropertiesBar, PropertiesPanel } from '../components/PageProperties'
 import { RestrictionsPanel } from '../components/RestrictionsPanel'
 import { Button, ErrorText } from '../components/ui'
 import { useUploader } from '../lib/attachments'
 import { api, ApiRequestError, type Doc, type PageVersion, type PageView } from '../lib/api'
-import { pageCommentsQuery, pageQuery, pageTreeQuery } from '../lib/pages'
+import { draftQuery, pageCommentsQuery, pageQuery, pageTreeQuery } from '../lib/pages'
 
 export function PageScreen({ spaceKey, pageId, edit }: { spaceKey: string; pageId: string; edit: boolean }) {
   const page = useQuery(pageQuery(pageId))
@@ -48,13 +49,18 @@ export function PageScreen({ spaceKey, pageId, edit }: { spaceKey: string; pageI
           ))}
         </nav>
         {edit && p.canEdit ? (
-          <PageEditor key={p.version} page={p} onDone={() => setEdit(false)} />
+          <PageEditorLoader key={p.version} page={p} onDone={() => setEdit(false)} />
         ) : (
           <>
             <div className="flex flex-wrap items-center justify-end gap-1">
               {p.restricted && (
                 <span title="This page or a parent has restrictions" className="mr-auto flex items-center gap-1 text-xs text-amber-700">
                   <Lock className="size-3.5" aria-hidden /> Restricted
+                </span>
+              )}
+              {p.approval.required && !p.approval.draft && (
+                <span title="Changes need approval before they are published" className="mr-2 flex items-center gap-1 text-xs text-emerald-700">
+                  <BadgeCheck className="size-3.5" aria-hidden /> Approval required
                 </span>
               )}
               <PageWatchButton page={p} />
@@ -80,6 +86,7 @@ export function PageScreen({ spaceKey, pageId, edit }: { spaceKey: string; pageI
               Version {p.version} · updated {new Date(p.updatedAt).toLocaleString()}
             </p>
             <PropertiesBar page={p} />
+            <ApprovalBanner page={p} onEdit={() => setEdit(true)} />
             <div className="mt-6">
               <DocView doc={p.body} anchors={anchors} onQuote={setQuote} onAnchorClick={(id) => setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 }))} />
             </div>
@@ -96,11 +103,19 @@ export function PageScreen({ spaceKey, pageId, edit }: { spaceKey: string; pageI
   )
 }
 
-function PageEditor({ page, onDone }: { page: PageView; onDone: () => void }) {
+/** Opens the editor on the draft when there is one, else on the published version. */
+function PageEditorLoader({ page, onDone }: { page: PageView; onDone: () => void }) {
+  const draft = useQuery({ ...draftQuery(page.id), enabled: !!page.approval.draft })
+  if (page.approval.draft && !draft.data) return draft.error ? <ErrorText error={draft.error} /> : null
+  return <PageEditor page={page} start={draft.data ? { title: draft.data.title, body: draft.data.body! } : { title: page.title, body: page.body }} onDone={onDone} />
+}
+
+function PageEditor({ page, start, onDone }: { page: PageView; start: { title: string; body: Doc }; onDone: () => void }) {
   const qc = useQueryClient()
   const upload = useUploader(`/pages/${page.id}`)
-  const [title, setTitle] = useState(page.title)
-  const [doc, setDoc] = useState<Doc>(page.body)
+  const [title, setTitle] = useState(start.title)
+  const [doc, setDoc] = useState<Doc>(start.body)
+  const needsApproval = page.approval.required
   const save = useMutation({
     mutationFn: () =>
       api<PageView>(`/pages/${page.id}`, {
@@ -109,6 +124,7 @@ function PageEditor({ page, onDone }: { page: PageView; onDone: () => void }) {
       }),
     onSuccess: (p) => {
       qc.setQueryData(pageQuery(page.id).queryKey, p)
+      qc.removeQueries({ queryKey: ['pages', page.id, 'draft'] })
       qc.invalidateQueries({ queryKey: pageTreeQuery(p.spaceKey).queryKey })
       onDone()
     },
@@ -125,10 +141,10 @@ function PageEditor({ page, onDone }: { page: PageView; onDone: () => void }) {
         placeholder="Page title"
         className="mb-3 w-full bg-transparent text-3xl font-semibold tracking-tight outline-none placeholder:text-slate-300"
       />
-      <DocEditor doc={page.body} onChange={setDoc} upload={upload} />
+      <DocEditor doc={start.body} onChange={setDoc} upload={upload} />
       <div className="mt-3 flex items-center gap-2">
         <Button onClick={() => save.mutate()} disabled={save.isPending || !title.trim()}>
-          Save
+          {needsApproval ? 'Submit for approval' : 'Save'}
         </Button>
         <Button variant="secondary" onClick={onDone}>
           Cancel
@@ -214,6 +230,11 @@ function HistoryPanel({ page, onClose }: { page: PageView; onClose: () => void }
             >
               <span className="font-medium">v{v.version}</span> · {v.authorName || 'Unknown'} ·{' '}
               <span className="text-slate-500">{new Date(v.createdAt).toLocaleString()}</span>
+              {v.approvedByName && (
+                <span className="mt-0.5 flex items-center gap-1 text-xs text-emerald-700">
+                  <BadgeCheck className="size-3.5" aria-hidden /> Approved by {v.approvedByName}
+                </span>
+              )}
             </button>
             {selected === v.version && (
               <VersionDiff pageId={page.id} version={v.version} canRestore={page.canEdit && v.version !== page.version} onRestore={() => restore.mutate(v.version)} />

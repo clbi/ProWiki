@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { PageComment, PageNode, PageTemplate } from './api'
-import { buildTree, groupTemplates, isSelfOrDescendant, reviewState, threadsOf } from './pages'
+import { buildTree, docText, groupTemplates, isSelfOrDescendant, reviewState, threadsOf } from './pages'
 
 const n = (id: string, parentId: string | null, position: number): PageNode => ({
   id,
@@ -60,4 +60,16 @@ test('groupTemplates orders space, organization and built-in templates and drops
     ['This space', ['s1']],
     ['Built-in', ['b1', 'b2']],
   ])
+})
+
+test('docText keeps blocks on their own lines for diffs', () => {
+  const doc = {
+    type: 'doc',
+    content: [
+      { type: 'heading', content: [{ type: 'text', text: 'Purpose' }] },
+      { type: 'paragraph', content: [{ type: 'text', text: 'Protect ' }, { type: 'text', text: 'data.' }] },
+      { type: 'bulletList', content: [{ type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'MFA' }] }] }] },
+    ],
+  }
+  expect(docText(doc)).toBe('Purpose\nProtect data.\nMFA')
 })

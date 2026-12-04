@@ -103,6 +103,7 @@ func New(d Deps) http.Handler {
 		a.controlRoutes(mux)
 		a.recurrenceRoutes(mux)
 		a.timelineRoutes(mux)
+		a.approvalRoutes(mux)
 	}
 
 	mux.Handle("/", d.Frontend)
