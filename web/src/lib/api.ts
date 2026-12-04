@@ -114,16 +114,7 @@ export function api<T>(path: string, init?: RequestInit): Promise<T> {
   return request<T>(`/api/v1${path}`, init)
 }
 
-
-
 export type Me = { user: User; groupIds: string[]; hasPassword?: boolean; localAccounts?: boolean }
-
-
-
-
-
-
-
 
 /** Response of /auth/providers (outside the REST API). */
 export type Providers = {
@@ -135,40 +126,15 @@ export type Providers = {
 
 export type Doc = { type: 'doc'; content?: Record<string, unknown>[] }
 
-
-
-
-
 export type PendingApproval = { pageId: string; title: string; spaceKey: string; authorName: string; submittedAt: string }
-
-
-
-
 
 export type RegisterRow = PageProperties & { id: string; parentId: string | null; title: string; version: number; updatedAt: string }
 
-
-
-
-
 export type StatusCategory = 'todo' | 'in_progress' | 'done'
-
-
-
 
 export type FieldType = 'text' | 'number' | 'select' | 'multi_select' | 'user' | 'date' | 'url' | 'rating' | 'yes_no'
 
-
 export type ScoringModel = 'rice' | 'ice' | 'value_effort' | 'weighted'
-
-
-
-
-
-
-
-
-
 
 export type HistoryEntry = {
   id: number
@@ -176,9 +142,6 @@ export type HistoryEntry = {
   createdAt: string
   changes: { field: string; from: unknown; to: unknown }[]
 }
-
-
-
 
 export type AutomationRun = {
   id: number
@@ -190,12 +153,6 @@ export type AutomationRun = {
   message: string
   createdAt: string
 }
-
-
-
-
-
-
 
 export type PortfolioType = Pick<ItemType, 'id' | 'key' | 'name' | 'color' | 'fields' | 'scoring'> & { spaceKey: string }
 
@@ -241,13 +198,6 @@ export type AppNotification = {
   readAt: string | null
 }
 
-
-
-
-
-
-
-
 export type RiskRow = Risk & { key: string; title: string; spaceKey: string; spaceName: string; status: string; statusCategory: StatusCategory }
 
 export type RiskRegister = { matrix: RiskMatrix; risks: RiskRow[]; heat: { inherent: number[][]; residual: number[][] } }
@@ -265,15 +215,7 @@ export type Framework = {
 
 export type Requirement = { id: string; ref: string; title: string; description: string; section: string }
 
-
 export type LibraryFramework = { key: string; name: string; version: string; description: string; requirementCount: number; installed: boolean }
-
-
-
-
-
-
-
 
 export type Coverage = 'covered' | 'partial' | 'gap' | 'not_applicable'
 
@@ -315,7 +257,6 @@ export type Recurrence = {
   recent: Occurrence[]
   updatedAt: string
 }
-
 
 export type WheelEvent = {
   date: string
