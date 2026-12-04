@@ -65,3 +65,28 @@ var transitionHooks []TransitionHook
 
 // OnTransition registers a hook. Call it from an init function.
 func OnTransition(h TransitionHook) { transitionHooks = append(transitionHooks, h) }
+
+// Change kinds passed to change hooks.
+const (
+	ChangeCreated      = "created"
+	ChangeUpdated      = "updated"
+	ChangeTransitioned = "transitioned"
+)
+
+// ChangeHook runs in the transaction of every item creation, update and
+// status change, after the change. fields names what an update changed.
+type ChangeHook func(ctx context.Context, db identity.DB, it Item, change string, fields []string) error
+
+var changeHooks []ChangeHook
+
+// OnChange registers a hook. Call it from an init function.
+func OnChange(h ChangeHook) { changeHooks = append(changeHooks, h) }
+
+func runChangeHooks(ctx context.Context, db identity.DB, it Item, change string, fields []string) error {
+	for _, h := range changeHooks {
+		if err := h(ctx, db, it, change, fields); err != nil {
+			return err
+		}
+	}
+	return nil
+}

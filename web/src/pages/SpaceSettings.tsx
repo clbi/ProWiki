@@ -6,6 +6,7 @@ import { TypeIcon } from '../components/ItemBits'
 import { AddPrincipal } from '../components/RestrictionsPanel'
 import { AutomationRules, GitLabSettings } from './AutomationSettings'
 import { TemplateSettings } from './TemplateSettings'
+import { TrackerSettings } from './TrackerSettings'
 import { WebhookSettings } from './WebhookSettings'
 import { Button, ErrorText, Input, Select } from '../components/ui'
 import { api, type FieldDef, type FieldType, type Group, type ItemType, type RestrictionPrincipal, type Scoring, type ScoringModel, type Space, type Status, type StatusCategory, type Transition, type Workflow } from '../lib/api'
@@ -24,7 +25,7 @@ const scoringModels: { model: ScoringModel; label: string; inputs: string[] }[] 
 
 /** Space admin settings for item types and workflows. */
 export function SpaceSettings({ spaceKey }: { spaceKey: string }) {
-  const [tab, setTab] = useState<'types' | 'workflows' | 'templates' | 'automation' | 'gitlab' | 'webhooks' | 'ai' | 'export'>('types')
+  const [tab, setTab] = useState<'types' | 'workflows' | 'templates' | 'automation' | 'gitlab' | 'sync' | 'webhooks' | 'ai' | 'export'>('types')
   return (
     <div className="mx-auto max-w-5xl">
       <h1 className="text-2xl font-semibold tracking-tight">Space settings</h1>
@@ -36,6 +37,7 @@ export function SpaceSettings({ spaceKey }: { spaceKey: string }) {
             ['templates', 'Page templates'],
             ['automation', 'Automation'],
             ['gitlab', 'GitLab'],
+            ['sync', 'Issue sync'],
             ['webhooks', 'Webhooks'],
             ['ai', 'AI'],
             ['export', 'Export'],
@@ -57,6 +59,7 @@ export function SpaceSettings({ spaceKey }: { spaceKey: string }) {
       {tab === 'templates' && <TemplateSettings spaceKey={spaceKey} />}
       {tab === 'automation' && <AutomationRules spaceKey={spaceKey} />}
       {tab === 'gitlab' && <GitLabSettings spaceKey={spaceKey} />}
+      {tab === 'sync' && <TrackerSettings spaceKey={spaceKey} />}
       {tab === 'webhooks' && <WebhookSettings spaceKey={spaceKey} />}
       {tab === 'ai' && <SpaceAiSettings spaceKey={spaceKey} />}
       {tab === 'export' && <SpaceExport spaceKey={spaceKey} />}

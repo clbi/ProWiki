@@ -14,6 +14,7 @@ import { api, type Comment, type Doc, type ExternalLink, type FieldDef, type His
 import { formatValue, itemQuery, itemTypesQuery, priorities } from '../lib/items'
 import { useMe } from '../lib/session'
 import { ItemRestrictionsButton } from '../components/ItemRestrictions'
+import { ItemTracker } from '../components/ItemTracker'
 
 const emptyDoc: Doc = { type: 'doc', content: [{ type: 'paragraph' }] }
 
@@ -121,6 +122,7 @@ export function ItemScreen({ spaceKey, itemKey }: { spaceKey: string; itemKey: s
         </div>
         <WatchButton view={view.data} onView={onView} />
         <ItemRestrictionsButton view={view.data} canEdit={canEdit} />
+        <ItemTracker itemKey={item.key} canEdit={canEdit} />
         {type.scoring && <Discovery view={view.data} spaceKey={spaceKey} onView={onView} />}
         <dl className="space-y-3 rounded-lg border border-slate-200 bg-white p-4 text-sm">
           <Row label="Assignee">

@@ -29,7 +29,9 @@ import (
 	"github.com/clbi/prowiki/internal/notify"
 	"github.com/clbi/prowiki/internal/outbound"
 	"github.com/clbi/prowiki/internal/recurrences"
+	"github.com/clbi/prowiki/internal/secretbox"
 	"github.com/clbi/prowiki/internal/server"
+	"github.com/clbi/prowiki/internal/trackers"
 	"github.com/clbi/prowiki/internal/web"
 	"github.com/clbi/prowiki/internal/webhooks"
 )
@@ -105,7 +107,21 @@ func run() error {
 		}
 	})
 
+	issueSync := &trackers.Service{Pool: pool, Log: log, Box: secretbox.New(cfg.SecretKey), BaseURL: cfg.BaseURL, AllowPrivate: cfg.WebhookAllowPrivate}
+	go func() {
+		t := time.NewTicker(2 * time.Minute)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				issueSync.Poll(ctx)
+			}
+		}
+	}()
 	worker := jobs.NewWorker(pool, log)
+	worker.Handle(trackers.JobPush, issueSync.HandlePush())
 	worker.Handle(items.JobItemEvent, automation.HandleItemEvent(pool))
 	worker.Handle(gitlab.JobDelivery, gitlab.HandleDelivery(pool))
 	worker.Handle(notify.JobEmail, notify.HandleEmail(pool, mailer, cfg.BaseURL))
@@ -166,6 +182,7 @@ func run() error {
 			WebhookAllowPrivate:    cfg.WebhookAllowPrivate,
 			DefaultRole:            cfg.DefaultRole,
 			GraphSync:              graph,
+			Trackers:               issueSync,
 			AIKeys:                 ai.Keys{Anthropic: cfg.AnthropicAPIKey, OpenAI: cfg.OpenAIAPIKey, AzureOpenAI: cfg.AzureOpenAIAPIKey},
 		}),
 		ReadHeaderTimeout: 10 * time.Second,

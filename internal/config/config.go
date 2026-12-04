@@ -73,7 +73,9 @@ type Config struct {
 
 	// API keys for the assistant's model providers. Bedrock uses the AWS
 	// credential chain instead.
-	AnthropicAPIKey   string
+	AnthropicAPIKey string
+	// SecretKey encrypts stored access tokens, such as for issue sync.
+	SecretKey         string
 	OpenAIAPIKey      string
 	AzureOpenAIAPIKey string
 }
@@ -159,6 +161,7 @@ func load(getenv func(string) string) (Config, error) {
 	if err := loadAttachments(&c, getenv); err != nil {
 		return c, err
 	}
+	c.SecretKey = getenv("PROWIKI_SECRET_KEY")
 	c.AnthropicAPIKey = valueOr(getenv("PROWIKI_ANTHROPIC_API_KEY"), getenv("ANTHROPIC_API_KEY"))
 	c.OpenAIAPIKey = valueOr(getenv("PROWIKI_OPENAI_API_KEY"), getenv("OPENAI_API_KEY"))
 	c.AzureOpenAIAPIKey = valueOr(getenv("PROWIKI_AZURE_OPENAI_API_KEY"), getenv("AZURE_OPENAI_API_KEY"))
