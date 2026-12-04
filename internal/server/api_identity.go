@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/clbi/prowiki/internal/auth"
+	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/identity"
@@ -19,6 +20,7 @@ func (a *api) identityRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/me/tokens", a.handleListTokens)
 	mux.HandleFunc("POST /api/v1/me/tokens", a.handleCreateToken)
 	mux.HandleFunc("DELETE /api/v1/me/tokens/{id}", a.handleRevokeToken)
+	mux.HandleFunc("GET /api/v1/users", a.handleSearchUsers)
 	mux.HandleFunc("GET /api/v1/groups", a.handleListGroups)
 	mux.HandleFunc("POST /api/v1/groups", a.handleCreateGroup)
 	mux.HandleFunc("GET /api/v1/admin/group-mappings", a.handleListMappings)
@@ -91,6 +93,23 @@ func (a *api) handleRevokeToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *api) handleSearchUsers(w http.ResponseWriter, r *http.Request) {
+	p, ok := requireUser(w, r)
+	if !ok {
+		return
+	}
+	if p.User.GlobalRole == identity.RoleGuest {
+		httpx.WriteError(w, http.StatusForbidden, "forbidden", "guests cannot list users")
+		return
+	}
+	users, err := identity.SearchUsers(r.Context(), a.pool, r.URL.Query().Get("q"), 20)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"users": nonNil(users)})
 }
 
 func (a *api) handleListGroups(w http.ResponseWriter, r *http.Request) {
@@ -199,7 +218,8 @@ func requireAdmin(w http.ResponseWriter, r *http.Request) (auth.Principal, bool)
 // fail maps domain errors to HTTP responses.
 func (a *api) fail(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
-	case errors.Is(err, identity.ErrNotFound):
+	case errors.Is(err, identity.ErrNotFound), errors.Is(err, authz.ErrForbidden):
+		// Forbidden reads as not found so hidden spaces and pages are not revealed.
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "not found")
 	case errors.Is(err, identity.ErrConflict):
 		httpx.WriteError(w, http.StatusConflict, "conflict", "already exists")

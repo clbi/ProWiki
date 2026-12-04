@@ -28,7 +28,7 @@ func newAPI(t *testing.T) http.Handler {
 	cfg := config.Config{BaseURL: "http://prowiki.test", SessionTTL: time.Hour, DevMode: true,
 		DefaultRole: "member", BootstrapAdminEmail: "admin@example.com"}
 	return New(Deps{Log: log, DB: pool, Pool: pool, Auth: auth.NewService(cfg, pool, log),
-		Frontend: http.NotFoundHandler(), Version: "test"})
+		Frontend: http.NotFoundHandler(), Version: "test", MembersCanCreateSpaces: true})
 }
 
 func devLogin(t *testing.T, h http.Handler, email string) *apiClient {

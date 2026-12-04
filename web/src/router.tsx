@@ -3,6 +3,8 @@ import { createRootRouteWithContext, createRoute, createRouter, Outlet, redirect
 import { Layout } from './components/Layout'
 import { Home } from './pages/Home'
 import { Login } from './pages/Login'
+import { SpacePage } from './pages/Space'
+import { Spaces } from './pages/Spaces'
 import { Tokens } from './pages/Tokens'
 import { meQuery } from './lib/session'
 
@@ -36,9 +38,18 @@ const appRoute = createRoute({
 })
 
 const homeRoute = createRoute({ getParentRoute: () => appRoute, path: '/', component: Home })
+const spacesRoute = createRoute({ getParentRoute: () => appRoute, path: '/spaces', component: Spaces })
+const spaceRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/spaces/$key',
+  component: function SpaceRoute() {
+    const { key } = spaceRoute.useParams()
+    return <SpacePage key={key} spaceKey={key} />
+  },
+})
 const tokensRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/tokens', component: Tokens })
 
-export const routeTree = rootRoute.addChildren([loginRoute, appRoute.addChildren([homeRoute, tokensRoute])])
+export const routeTree = rootRoute.addChildren([loginRoute, appRoute.addChildren([homeRoute, spacesRoute, spaceRoute, tokensRoute])])
 
 export function createAppRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient } })

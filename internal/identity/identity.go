@@ -214,3 +214,18 @@ func isUniqueViolation(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
+
+// SearchUsers returns active users whose name or email contains q, at most limit.
+func SearchUsers(ctx context.Context, db DB, q string, limit int) ([]User, error) {
+	if limit <= 0 || limit > 50 {
+		limit = 20
+	}
+	pattern := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(strings.TrimSpace(q)) + "%"
+	rows, err := db.Query(ctx, `SELECT `+userColumns+` FROM users
+		WHERE status = 'active' AND (display_name ILIKE $1 OR email ILIKE $1)
+		ORDER BY lower(display_name) LIMIT $2`, pattern, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (User, error) { return scanUser(r) })
+}

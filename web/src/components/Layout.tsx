@@ -3,6 +3,7 @@ import { Link, Outlet } from '@tanstack/react-router'
 import {
   BookOpen,
   CalendarSync,
+  Home,
   KanbanSquare,
   KeyRound,
   Lightbulb,
@@ -18,7 +19,8 @@ import { useMe } from '../lib/session'
 type NavItem = { label: string; icon: LucideIcon; to?: string }
 
 const nav: NavItem[] = [
-  { label: 'Home', icon: BookOpen, to: '/' },
+  { label: 'Home', icon: Home, to: '/' },
+  { label: 'Spaces', icon: BookOpen, to: '/spaces' },
   { label: 'Ideas', icon: Lightbulb },
   { label: 'Boards', icon: KanbanSquare },
   { label: 'Risks', icon: ShieldAlert },
@@ -50,6 +52,7 @@ export function Layout() {
                 key={label}
                 to={to}
                 className="flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm text-slate-700 hover:bg-slate-100"
+                activeOptions={{ exact: to === '/' }}
                 activeProps={{ className: 'bg-brand-50 text-brand-700 font-medium' }}
               >
                 <Icon className="size-4" aria-hidden />

@@ -43,14 +43,12 @@ export type User = {
   email: string
   displayName: string
   globalRole: 'admin' | 'member' | 'guest'
+  status: 'active' | 'disabled'
+  createdAt: string
+  lastLoginAt?: string
 }
 
 export type Me = { user: User; groupIds: string[] }
-
-export type Providers = {
-  providers: { id: string; name: string; type: string }[]
-  devLogin: boolean
-}
 
 export type ApiToken = {
   id: string
@@ -61,4 +59,36 @@ export type ApiToken = {
   expiresAt?: string
   lastUsedAt?: string
   revokedAt?: string
+}
+
+export type SpaceRole = 'viewer' | 'editor' | 'admin'
+export type SpaceType = 'product' | 'management-system' | 'team' | 'general'
+
+export type Space = {
+  id: string
+  key: string
+  name: string
+  description: string
+  type: SpaceType
+  createdBy?: string
+  createdAt: string
+  updatedAt: string
+  archivedAt?: string
+  myRole?: SpaceRole
+}
+
+export type Member = {
+  principalType: 'user' | 'group'
+  principalId: string
+  name: string
+  email?: string
+  role: SpaceRole
+}
+
+export type Group = { id: string; name: string; description: string; createdAt: string }
+
+/** Response of /auth/providers (outside the REST API). */
+export type Providers = {
+  providers: { id: string; name: string; type: string }[]
+  devLogin: boolean
 }

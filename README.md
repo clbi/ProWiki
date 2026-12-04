@@ -39,6 +39,7 @@ All configuration is through environment variables.
 | `PROWIKI_BOOTSTRAP_ADMIN_EMAIL` | | This user always gets the admin role at sign-in. Use it to set up a new install. |
 | `PROWIKI_DEFAULT_ROLE` | `member` | Global role for users created at first sign-in (`member` or `guest`). |
 | `PROWIKI_SESSION_TTL` | `8h` | Session lifetime since last activity. |
+| `PROWIKI_MEMBERS_CAN_CREATE_SPACES` | `true` | Let users with the member role create spaces (admins always can). |
 | `PROWIKI_OIDC_PROVIDERS` | | Comma-separated provider ids, e.g. `entra,keycloak`. Each id is configured with the variables below. |
 
 ### Identity providers
@@ -63,6 +64,9 @@ Register the redirect URI `<PROWIKI_BASE_URL>/auth/callback/<id>` at the IdP.
 - **Keycloak:** add a "Group Membership" mapper (claim `groups`) to the client, or use
   `realm_access.roles` to map realm roles.
 
+The REST API is described in [internal/server/openapi.yaml](internal/server/openapi.yaml), also served at
+`/api/v1/openapi.yaml`. A test checks that every documented operation is served.
+
 Health endpoints: `/healthz` (process is up) and `/readyz` (database reachable).
 
 ## Tests
@@ -83,6 +87,10 @@ gets its own temporary schema.
 | `internal/config` | Environment configuration |
 | `internal/db` | Connection pool, embedded migrations, transactions |
 | `internal/audit` | Append-only audit log |
+| `internal/auth` | OIDC sign-in, sessions, API tokens, request authentication |
+| `internal/identity` | Users, groups, IdP group mappings |
+| `internal/authz` | Permission engine (space roles, SQL filters) |
+| `internal/spaces` | Spaces and members |
 | `internal/server` | HTTP routes and middleware |
 | `internal/web` | Embedded frontend (built into `internal/web/dist`) |
 | `web` | React + TypeScript frontend (Vite, Tailwind, TanStack) |

@@ -3,6 +3,7 @@ package server
 
 import (
 	"context"
+	_ "embed"
 	"log/slog"
 	"net/http"
 	"time"
@@ -11,6 +12,9 @@ import (
 
 	"github.com/clbi/prowiki/internal/httpx"
 )
+
+//go:embed openapi.yaml
+var openAPISpec []byte
 
 // Pinger reports whether a dependency is reachable.
 type Pinger interface {
@@ -31,11 +35,14 @@ type Deps struct {
 	Auth     Auth          // nil disables authentication (tests)
 	Frontend http.Handler
 	Version  string
+	// MembersCanCreateSpaces lets users with the member role create spaces.
+	MembersCanCreateSpaces bool
 }
 
 type api struct {
-	log  *slog.Logger
-	pool *pgxpool.Pool
+	log                    *slog.Logger
+	pool                   *pgxpool.Pool
+	membersCanCreateSpaces bool
 }
 
 // New returns the root HTTP handler.
@@ -59,12 +66,17 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("GET /api/v1/meta", func(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteJSON(w, http.StatusOK, map[string]string{"name": "ProWiki", "version": d.Version})
 	})
+	mux.HandleFunc("GET /api/v1/openapi.yaml", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/yaml")
+		_, _ = w.Write(openAPISpec)
+	})
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "no such endpoint")
 	})
 	if d.Pool != nil {
-		a := &api{log: d.Log, pool: d.Pool}
+		a := &api{log: d.Log, pool: d.Pool, membersCanCreateSpaces: d.MembersCanCreateSpaces}
 		a.identityRoutes(mux)
+		a.spaceRoutes(mux)
 	}
 
 	mux.Handle("/", d.Frontend)

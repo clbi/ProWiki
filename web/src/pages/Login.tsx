@@ -19,11 +19,8 @@ export function Login({ error, redirect }: { error?: string; redirect?: string }
 
   async function devLogin(e: FormEvent) {
     e.preventDefault()
-    await fetch('/auth/dev-login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email }),
-    })
+    // Goes through request() so the CSRF header is sent if a session exists.
+    await request('/auth/dev-login', { method: 'POST', body: JSON.stringify({ email }) }).catch(() => undefined)
     window.location.href = redirect ?? '/'
   }
 

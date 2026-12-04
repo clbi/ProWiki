@@ -1,0 +1,439 @@
+openapi: 3.1.0
+info:
+  title: ProWiki API
+  version: "1"
+  description: |
+    REST API used by the ProWiki web app, automation and AI integrations.
+
+    Authenticate with the browser session cookie (state-changing requests must
+    send the `X-ProWiki-CSRF` header) or with a personal API token as
+    `Authorization: Bearer pwt_...`.
+
+    Errors use the body `{"error": {"code": "...", "message": "..."}}`.
+    Objects the caller may not see are reported as 404, not 403.
+servers:
+  - url: /api/v1
+security:
+  - session: []
+  - bearer: []
+
+paths:
+  /meta:
+    get:
+      operationId: getMeta
+      security: []
+      summary: Server name and version
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Meta" }
+
+  /me:
+    get:
+      operationId: getMe
+      summary: The signed-in user
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user, groupIds]
+                properties:
+                  user: { $ref: "#/components/schemas/User" }
+                  groupIds: { type: array, items: { type: string, format: uuid } }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /me/tokens:
+    get:
+      operationId: listTokens
+      summary: The caller's API tokens
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tokens]
+                properties:
+                  tokens: { type: array, items: { $ref: "#/components/schemas/ApiToken" } }
+    post:
+      operationId: createToken
+      summary: Create an API token (session only; tokens cannot create tokens)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                readOnly: { type: boolean, default: false }
+                expiresAt: { type: string, format: date-time }
+      responses:
+        "201":
+          description: Created. The secret is returned once.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, secret]
+                properties:
+                  token: { $ref: "#/components/schemas/ApiToken" }
+                  secret: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /me/tokens/{id}:
+    delete:
+      operationId: revokeToken
+      summary: Revoke one of the caller's tokens
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Revoked }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /users:
+    get:
+      operationId: searchUsers
+      summary: Find active users by name or email (not for guests)
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [users]
+                properties:
+                  users: { type: array, items: { $ref: "#/components/schemas/User" } }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /groups:
+    get:
+      operationId: listGroups
+      summary: All groups (not for guests)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [groups]
+                properties:
+                  groups: { type: array, items: { $ref: "#/components/schemas/Group" } }
+    post:
+      operationId: createGroup
+      summary: Create a group (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 200 }
+                description: { type: string }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Group" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /admin/group-mappings:
+    get:
+      operationId: listGroupMappings
+      summary: IdP group to ProWiki group mappings (admin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mappings]
+                properties:
+                  mappings: { type: array, items: { $ref: "#/components/schemas/GroupMapping" } }
+    post:
+      operationId: createGroupMapping
+      summary: Map an IdP group to a ProWiki group (admin). Applies at the user's next sign-in.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GroupMapping" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GroupMapping" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteGroupMapping
+      summary: Remove a mapping (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GroupMapping" }
+      responses:
+        "204": { description: Removed }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /spaces:
+    get:
+      operationId: listSpaces
+      summary: Spaces the caller can view
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [spaces, canCreate]
+                properties:
+                  spaces: { type: array, items: { $ref: "#/components/schemas/Space" } }
+                  canCreate: { type: boolean }
+    post:
+      operationId: createSpace
+      summary: Create a space; the caller becomes its admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewSpace" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Space" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /spaces/{key}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+    get:
+      operationId: getSpace
+      summary: A space, with the caller's role in it
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Space" }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: updateSpace
+      summary: Update name or description (space admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, minLength: 1, maxLength: 200 }
+                description: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Space" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /spaces/{key}/members:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+    get:
+      operationId: listSpaceMembers
+      summary: Role grants in a space
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [members]
+                properties:
+                  members: { type: array, items: { $ref: "#/components/schemas/Member" } }
+    put:
+      operationId: setSpaceMember
+      summary: Grant or change a role (space admin). A space keeps at least one admin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [principalType, principalId, role]
+              properties:
+                principalType: { $ref: "#/components/schemas/PrincipalType" }
+                principalId: { type: string, format: uuid }
+                role: { $ref: "#/components/schemas/SpaceRole" }
+      responses:
+        "204": { description: Saved }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /spaces/{key}/members/{type}/{id}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+      - { name: type, in: path, required: true, schema: { $ref: "#/components/schemas/PrincipalType" } }
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      operationId: removeSpaceMember
+      summary: Remove a grant (space admin). The last admin cannot be removed.
+      responses:
+        "204": { description: Removed }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: prowiki_session
+    bearer:
+      type: http
+      scheme: bearer
+
+  parameters:
+    SpaceKey:
+      name: key
+      in: path
+      required: true
+      schema: { type: string, pattern: "^[A-Za-z][A-Za-z0-9]{1,9}$" }
+
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error:
+                type: object
+                required: [code, message]
+                properties:
+                  code: { type: string }
+                  message: { type: string }
+
+  schemas:
+    Meta:
+      type: object
+      required: [name, version]
+      properties:
+        name: { type: string }
+        version: { type: string }
+
+    User:
+      type: object
+      required: [id, email, displayName, globalRole, status, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        displayName: { type: string }
+        globalRole: { type: string, enum: [admin, member, guest] }
+        status: { type: string, enum: [active, disabled] }
+        createdAt: { type: string, format: date-time }
+        lastLoginAt: { type: string, format: date-time }
+
+    ApiToken:
+      type: object
+      required: [id, name, prefix, readOnly, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        prefix: { type: string }
+        readOnly: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        lastUsedAt: { type: string, format: date-time }
+        revokedAt: { type: string, format: date-time }
+
+    Group:
+      type: object
+      required: [id, name, description, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: string }
+        createdAt: { type: string, format: date-time }
+
+    GroupMapping:
+      type: object
+      required: [provider, externalGroup, groupId]
+      properties:
+        provider: { type: string }
+        externalGroup: { type: string }
+        groupId: { type: string, format: uuid }
+
+    SpaceType:
+      type: string
+      enum: [product, management-system, team, general]
+
+    SpaceRole:
+      type: string
+      enum: [viewer, editor, admin]
+
+    PrincipalType:
+      type: string
+      enum: [user, group]
+
+    NewSpace:
+      type: object
+      required: [key, name]
+      properties:
+        key: { type: string, pattern: "^[A-Za-z][A-Za-z0-9]{1,9}$" }
+        name: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string }
+        type: { $ref: "#/components/schemas/SpaceType" }
+
+    Space:
+      type: object
+      required: [id, key, name, description, type, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        key: { type: string }
+        name: { type: string }
+        description: { type: string }
+        type: { $ref: "#/components/schemas/SpaceType" }
+        createdBy: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        archivedAt: { type: string, format: date-time }
+        myRole: { $ref: "#/components/schemas/SpaceRole" }
+
+    Member:
+      type: object
+      required: [principalType, principalId, name, role]
+      properties:
+        principalType: { $ref: "#/components/schemas/PrincipalType" }
+        principalId: { type: string, format: uuid }
+        name: { type: string }
+        email: { type: string }
+        role: { $ref: "#/components/schemas/SpaceRole" }

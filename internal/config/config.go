@@ -39,6 +39,8 @@ type Config struct {
 	DefaultRole string
 	// SessionTTL is how long a browser session lasts without activity.
 	SessionTTL time.Duration
+	// MembersCanCreateSpaces lets users with the member role create spaces.
+	MembersCanCreateSpaces bool
 }
 
 // OIDCProvider configures one OpenID Connect identity provider.
@@ -74,6 +76,9 @@ func load(getenv func(string) string) (Config, error) {
 	var err error
 	if c.MigrateOnStart, err = parseBool(getenv("PROWIKI_MIGRATE_ON_START"), true); err != nil {
 		return c, fmt.Errorf("PROWIKI_MIGRATE_ON_START: %w", err)
+	}
+	if c.MembersCanCreateSpaces, err = parseBool(getenv("PROWIKI_MEMBERS_CAN_CREATE_SPACES"), true); err != nil {
+		return c, fmt.Errorf("PROWIKI_MEMBERS_CAN_CREATE_SPACES: %w", err)
 	}
 	if c.DevMode, err = parseBool(getenv("PROWIKI_DEV_MODE"), false); err != nil {
 		return c, fmt.Errorf("PROWIKI_DEV_MODE: %w", err)

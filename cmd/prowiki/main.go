@@ -73,6 +73,8 @@ func run() error {
 			Auth:     authSvc,
 			Frontend: web.Handler(),
 			Version:  version,
+
+			MembersCanCreateSpaces: cfg.MembersCanCreateSpaces,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
