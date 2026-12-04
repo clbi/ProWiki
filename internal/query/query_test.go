@@ -49,7 +49,7 @@ func TestCompile(t *testing.T) {
 }
 
 func TestCompileCustomAndBooleans(t *testing.T) {
-	res, err := Compile("severity = Major AND (score > 3 OR cf.review < 2027-01-01)", env)
+	res, err := Compile("severity = Major AND (cf.score > 3 OR cf.review < 2027-01-01)", env)
 	if err != nil {
 		t.Fatal(err)
 	}

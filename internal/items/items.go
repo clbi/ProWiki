@@ -57,6 +57,8 @@ type Item struct {
 	DueDate        *string         `json:"dueDate"`
 	Estimate       *float64        `json:"estimate"`
 	Fields         map[string]any  `json:"fields"`
+	Score          *float64        `json:"score"`
+	PromotedToKey  *string         `json:"promotedToKey"`
 	Rank           float64         `json:"rank"`
 	Version        int             `json:"version"`
 	CreatedAt      time.Time       `json:"createdAt"`
@@ -76,7 +78,7 @@ func SelectSQL(withDescription bool) string {
 		i.status_id, st.name, st.category, p.id, ps.key || '-' || p.number, p.title, i.title, ` + desc + `,
 		a.id, a.display_name, a.email, r.id, r.display_name, r.email,
 		i.priority, i.labels, to_char(i.start_date, 'YYYY-MM-DD'), to_char(i.due_date, 'YYYY-MM-DD'), i.estimate::float8,
-		i.fields, i.rank, i.version, i.created_at, i.updated_at, i.resolved_at
+		i.fields, i.score, prs.key || '-' || pr.number, i.rank, i.version, i.created_at, i.updated_at, i.resolved_at
 	FROM items i
 	JOIN spaces s ON s.id = i.space_id
 	JOIN item_types t ON t.id = i.type_id
@@ -84,7 +86,9 @@ func SelectSQL(withDescription bool) string {
 	LEFT JOIN items p ON p.id = i.parent_id AND p.deleted_at IS NULL
 	LEFT JOIN spaces ps ON ps.id = p.space_id
 	LEFT JOIN users a ON a.id = i.assignee_id
-	LEFT JOIN users r ON r.id = i.reporter_id`
+	LEFT JOIN users r ON r.id = i.reporter_id
+	LEFT JOIN items pr ON pr.id = i.promoted_to AND pr.deleted_at IS NULL
+	LEFT JOIN spaces prs ON prs.id = pr.space_id`
 }
 
 // ScanItem reads a row selected with SelectSQL.
@@ -95,7 +99,7 @@ func ScanItem(row pgx.Row) (Item, error) {
 		&it.StatusID, &it.StatusName, &it.StatusCategory, &it.ParentID, &it.ParentKey, &it.ParentTitle, &it.Title, &it.Description,
 		&aID, &aName, &aEmail, &rID, &rName, &rEmail,
 		&it.Priority, &it.Labels, &it.StartDate, &it.DueDate, &it.Estimate,
-		&it.Fields, &it.Rank, &it.Version, &it.CreatedAt, &it.UpdatedAt, &it.ResolvedAt)
+		&it.Fields, &it.Score, &it.PromotedToKey, &it.Rank, &it.Version, &it.CreatedAt, &it.UpdatedAt, &it.ResolvedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return it, identity.ErrNotFound
 	}
@@ -256,13 +260,13 @@ func Create(ctx context.Context, db identity.DB, spaceID, reporterID string, n N
 	var id string
 	err = db.QueryRow(ctx, `
 		INSERT INTO items (space_id, number, type_id, status_id, parent_id, title, description, description_text,
-			assignee_id, reporter_id, priority, labels, start_date, due_date, estimate, fields, rank, resolved_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
+			assignee_id, reporter_id, priority, labels, start_date, due_date, estimate, fields, rank, resolved_at, score)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, '')::uuid, $11, $12, $13, $14, $15, $16,
 			(SELECT coalesce(max(rank), 0) + 1024 FROM items WHERE space_id = $1 AND status_id = $4 AND deleted_at IS NULL),
-			CASE WHEN $17 THEN now() END)
+			CASE WHEN $17 THEN now() END, $18)
 		RETURNING id`, spaceID, number, typ.ID, status.ID, parentID, title, desc, descText,
 		n.AssigneeID, reporterID, n.Priority, labels, n.StartDate, n.DueDate, n.Estimate, fields,
-		status.Category == CategoryDone).Scan(&id)
+		status.Category == CategoryDone, typ.Scoring.Score(fields)).Scan(&id)
 	if err != nil {
 		return Item{}, fmt.Errorf("create item: %w", err)
 	}
@@ -271,6 +275,9 @@ func Create(ctx context.Context, db identity.DB, spaceID, reporterID string, n N
 		return Item{}, err
 	}
 	if err := addHistory(ctx, db, id, []Change{{Field: "created", To: it.Key}}); err != nil {
+		return Item{}, err
+	}
+	if err := createFollowUps(ctx, db, typ, it, nil, reporterID); err != nil {
 		return Item{}, err
 	}
 	if err := emit(ctx, db, it, TriggerCreated, nil); err != nil {
@@ -463,6 +470,9 @@ func Update(ctx context.Context, db identity.DB, id string, patch Patch) (Item, 
 					return Item{}, fmt.Errorf("%w: %s is required", identity.ErrInvalid, strings.Join(missing, ", "))
 				}
 				set("fields", fields)
+				if typ.Scoring != nil {
+					set("score", typ.Scoring.Score(fields))
+				}
 			}
 		default:
 			return Item{}, fmt.Errorf("%w: unknown or read-only property %q", identity.ErrInvalid, k)
@@ -479,6 +489,9 @@ func Update(ctx context.Context, db identity.DB, id string, patch Patch) (Item, 
 	}
 	after, err := Get(ctx, db, id)
 	if err != nil {
+		return Item{}, err
+	}
+	if err := createFollowUps(ctx, db, typ, after, before.Fields, actorID(ctx)); err != nil {
 		return Item{}, err
 	}
 	return after, audit.Record(ctx, db, audit.Entry{Action: "item.update", ObjectType: "item", ObjectID: id, SpaceID: &before.SpaceID,

@@ -444,6 +444,7 @@ var builtin = map[string]field{
 	"resolved":       {"resolved", kTime, "i.resolved_at"},
 	"estimate":       {"estimate", kNumber, "i.estimate"},
 	"rank":           {"rank", kNumber, "i.rank"},
+	"score":          {"score", kNumber, "i.score"},
 	"parent":         {"parent", kParent, "i.parent_id"},
 }
 

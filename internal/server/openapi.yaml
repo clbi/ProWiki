@@ -723,6 +723,84 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
 
+  /items/{item}/promote:
+    parameters:
+      - $ref: "#/components/parameters/ItemKey"
+    post:
+      operationId: promoteItem
+      summary: |
+        Promote an idea to a delivery item (an epic by default). The new item gets the idea's title,
+        description, priority, labels and links, and an "implements" link to the idea. When the idea's
+        workflow has a Promoted status, the idea moves there and promotion is allowed only where that move is.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                type: { type: string, description: Item type key of the new item, default: epic }
+      responses:
+        "201":
+          description: The new item
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Item" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /ideas:
+    get:
+      operationId: getIdeaPortfolio
+      summary: Scored items (ideas) in the spaces the caller can see, highest score first, with a funnel by status
+      parameters:
+        - { name: space, in: query, schema: { type: string }, description: Limit to one space key }
+      responses:
+        "200":
+          description: Portfolio
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Item" } }
+                  types:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, format: uuid }
+                        key: { type: string }
+                        name: { type: string }
+                        color: { type: string }
+                        spaceKey: { type: string }
+                        scoring: { $ref: "#/components/schemas/Scoring" }
+                        fields: { type: array, items: { $ref: "#/components/schemas/FieldDef" } }
+                  funnel:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        status: { type: string }
+                        category: { type: string }
+                        count: { type: integer }
+                  truncated: { type: boolean }
+
+  /spaces/{key}/discovery:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+    post:
+      operationId: enableDiscovery
+      summary: Add the Discovery workflow and the Idea type to a space (space admins)
+      responses:
+        "201":
+          description: The idea type
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ItemType" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
   /items/{item}/history:
     parameters:
       - $ref: "#/components/parameters/ItemKey"
@@ -1361,9 +1439,34 @@ components:
         id: { type: string, format: uuid }
         key: { type: string, pattern: "^[a-z][a-z0-9_]{0,39}$" }
         name: { type: string }
-        type: { type: string, enum: [text, number, select, multi_select, user, date, url, rating] }
+        type: { type: string, enum: [text, number, select, multi_select, user, date, url, rating, yes_no] }
         options: { type: array, items: { type: string } }
         required: { type: boolean }
+        group: { type: string, enum: ["", screening], description: Screening fields are shown as a checklist }
+        createsType: { type: string, description: "yes_no fields: answering yes creates a linked item of this type" }
+        createsTitle: { type: string, description: "Title template for that item; {{title}} and {{key}} expand" }
+
+    Scoring:
+      type: [object, "null"]
+      required: [model]
+      properties:
+        model: { type: string, enum: [rice, ice, value_effort, weighted] }
+        inputs:
+          type: object
+          additionalProperties: { type: string }
+          description: |
+            Model inputs mapped to number or rating field keys. rice: reach, impact, confidence (%), effort;
+            ice: impact, confidence, ease; value_effort: value, effort.
+        criteria:
+          type: array
+          description: Weighted model, score = sum(weight * value)
+          items:
+            type: object
+            properties:
+              field: { type: string }
+              weight: { type: number }
+        matrixX: { type: string, description: Field key on the portfolio matrix's horizontal axis }
+        matrixY: { type: string, description: Field key on the vertical axis }
 
     ItemType:
       type: object
@@ -1378,6 +1481,7 @@ components:
         level: { type: integer, minimum: 0, maximum: 9, description: Parents must have a higher level }
         position: { type: integer, readOnly: true }
         fields: { type: array, items: { $ref: "#/components/schemas/FieldDef" } }
+        scoring: { $ref: "#/components/schemas/Scoring" }
 
     Priority:
       type: string
@@ -1436,6 +1540,8 @@ components:
         dueDate: { type: [string, "null"], format: date }
         estimate: { type: [number, "null"] }
         fields: { type: object, additionalProperties: true }
+        score: { type: [number, "null"], description: Calculated from the type's scoring model }
+        promotedToKey: { type: [string, "null"], description: Key of the item this idea was promoted to }
         rank: { type: number }
         version: { type: integer }
         createdAt: { type: string, format: date-time }
