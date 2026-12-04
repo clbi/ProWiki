@@ -3,6 +3,7 @@ import clsx from 'clsx'
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { TypeIcon } from '../components/ItemBits'
+import { AutomationRules, GitLabSettings } from './AutomationSettings'
 import { Button, ErrorText, Input, Select } from '../components/ui'
 import { api, type FieldDef, type FieldType, type ItemType, type Status, type StatusCategory, type Transition, type Workflow } from '../lib/api'
 import { categoryLabel, itemTypesQuery, typeColors, workflowsQuery } from '../lib/items'
@@ -12,7 +13,7 @@ const fieldTypes: FieldType[] = ['text', 'number', 'select', 'multi_select', 'us
 
 /** Space admin settings for item types and workflows. */
 export function SpaceSettings({ spaceKey }: { spaceKey: string }) {
-  const [tab, setTab] = useState<'types' | 'workflows'>('types')
+  const [tab, setTab] = useState<'types' | 'workflows' | 'automation' | 'gitlab'>('types')
   return (
     <div className="mx-auto max-w-5xl">
       <h1 className="text-2xl font-semibold tracking-tight">Space settings</h1>
@@ -21,6 +22,8 @@ export function SpaceSettings({ spaceKey }: { spaceKey: string }) {
           [
             ['types', 'Item types'],
             ['workflows', 'Workflows'],
+            ['automation', 'Automation'],
+            ['gitlab', 'GitLab'],
           ] as const
         ).map(([t, label]) => (
           <button
@@ -34,7 +37,10 @@ export function SpaceSettings({ spaceKey }: { spaceKey: string }) {
           </button>
         ))}
       </div>
-      {tab === 'types' ? <ItemTypes spaceKey={spaceKey} /> : <Workflows spaceKey={spaceKey} />}
+      {tab === 'types' && <ItemTypes spaceKey={spaceKey} />}
+      {tab === 'workflows' && <Workflows spaceKey={spaceKey} />}
+      {tab === 'automation' && <AutomationRules spaceKey={spaceKey} />}
+      {tab === 'gitlab' && <GitLabSettings spaceKey={spaceKey} />}
     </div>
   )
 }

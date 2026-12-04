@@ -215,6 +215,7 @@ export type ItemView = {
   canEdit: boolean
   myRole: SpaceRole
   fieldUsers: Record<string, UserRef>
+  externalLinks: ExternalLink[]
 }
 
 export type Comment = { id: string; author: UserRef | null; body: Doc; createdAt: string; updatedAt: string }
@@ -224,4 +225,67 @@ export type HistoryEntry = {
   actor: UserRef | null
   createdAt: string
   changes: { field: string; from: unknown; to: unknown }[]
+}
+
+export type ExternalLink = {
+  id: string
+  kind: 'gitlab_branch' | 'gitlab_mr' | 'gitlab_commit' | 'gitlab_pipeline'
+  externalId: string
+  url: string
+  title: string
+  state: string
+  updatedAt: string
+}
+
+export type AutomationAction = {
+  type: 'transition' | 'assign' | 'add_label' | 'comment' | 'update'
+  status?: string
+  user?: string
+  label?: string
+  text?: string
+  patch?: Record<string, unknown>
+}
+
+export type AutomationRule = {
+  id: string
+  spaceId: string
+  name: string
+  enabled: boolean
+  trigger: string
+  condition: string
+  toStatus: string
+  actions: AutomationAction[]
+  createdAt: string
+  updatedAt: string
+}
+
+export type AutomationRun = {
+  id: number
+  ruleId: string
+  ruleName: string
+  itemKey: string | null
+  trigger: string
+  outcome: 'done' | 'skipped' | 'failed'
+  message: string
+  createdAt: string
+}
+
+export type GitLabIntegration = {
+  id: string
+  spaceId: string
+  name: string
+  url: string
+  enabled: boolean
+  createdAt: string
+  webhookUrl: string
+  secret?: string
+}
+
+export type WebhookDelivery = {
+  id: string
+  event: string
+  status: 'pending' | 'processed' | 'ignored' | 'failed'
+  result: string
+  receivedAt: string
+  processedAt: string | null
 }

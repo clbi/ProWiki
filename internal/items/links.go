@@ -80,7 +80,7 @@ func AddLink(ctx context.Context, db identity.DB, source, target Item, linkType,
 		return "", fmt.Errorf("%w: an item cannot link to itself", identity.ErrInvalid)
 	}
 	var id string
-	err := db.QueryRow(ctx, `INSERT INTO item_links (source_id, target_id, type, created_by) VALUES ($1, $2, $3, $4) RETURNING id`,
+	err := db.QueryRow(ctx, `INSERT INTO item_links (source_id, target_id, type, created_by) VALUES ($1, $2, $3, NULLIF($4, '')::uuid) RETURNING id`,
 		source.ID, target.ID, linkType, actorID).Scan(&id)
 	if err := uniqueErr(err, "these items are already linked this way"); err != nil {
 		return "", err
@@ -173,7 +173,7 @@ func AddComment(ctx context.Context, db identity.DB, it Item, authorID string, b
 		return Comment{}, fmt.Errorf("%w: a comment cannot be empty", identity.ErrInvalid)
 	}
 	var id string
-	if err := db.QueryRow(ctx, `INSERT INTO comments (item_id, author_id, body, body_text) VALUES ($1, $2, $3, $4) RETURNING id`,
+	if err := db.QueryRow(ctx, `INSERT INTO comments (item_id, author_id, body, body_text) VALUES ($1, NULLIF($2, '')::uuid, $3, $4) RETURNING id`,
 		it.ID, authorID, b, text).Scan(&id); err != nil {
 		return Comment{}, err
 	}

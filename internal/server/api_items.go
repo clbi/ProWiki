@@ -340,6 +340,8 @@ type itemView struct {
 	MyRole      authz.Role     `json:"myRole"`
 	// Users referred to by user-type custom fields, by id.
 	FieldUsers map[string]*items.UserRef `json:"fieldUsers"`
+	// Links to GitLab branches, merge requests, commits and pipelines.
+	ExternalLinks []items.ExternalLink `json:"externalLinks"`
 }
 
 func (a *api) handleGetItem(w http.ResponseWriter, r *http.Request) {
@@ -396,10 +398,15 @@ func (a *api) writeItem(w http.ResponseWriter, r *http.Request, p auth.Principal
 		a.fail(w, r, err)
 		return
 	}
+	external, err := items.ExternalLinks(ctx, a.pool, it.ID)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
 	httpx.WriteJSON(w, http.StatusOK, itemView{
 		Item: it, Type: typ, Statuses: wf.Statuses, Transitions: next,
 		Children: nonNil(children), Links: nonNil(links),
-		CanEdit: role.Allows(authz.EditContent), MyRole: role, FieldUsers: fieldUsers,
+		CanEdit: role.Allows(authz.EditContent), MyRole: role, FieldUsers: fieldUsers, ExternalLinks: nonNil(external),
 	})
 }
 

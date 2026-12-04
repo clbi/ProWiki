@@ -25,11 +25,15 @@ func TestOpenAPIRoutesExist(t *testing.T) {
 	n := 0
 	for path, ops := range spec.Paths {
 		for method := range ops {
-			if method == "parameters" {
+			if method == "parameters" || method == "servers" {
 				continue
 			}
 			n++
-			url := "/api/v1" + param.ReplaceAllStringFunc(path, func(p string) string {
+			prefix := "/api/v1"
+			if strings.HasPrefix(path, "/hooks/") {
+				prefix = "" // served outside the API base path
+			}
+			url := prefix + param.ReplaceAllStringFunc(path, func(p string) string {
 				if p == "{type}" {
 					return "user"
 				}

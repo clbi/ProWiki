@@ -854,6 +854,222 @@ paths:
         "200": { $ref: "#/components/responses/ItemView" }
         "404": { $ref: "#/components/responses/Error" }
 
+  /spaces/{key}/automation/rules:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+    get:
+      operationId: listAutomationRules
+      summary: Automation rules of a space, with the available triggers and action types (space admin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rules: { type: array, items: { $ref: "#/components/schemas/AutomationRule" } }
+                  triggers: { type: array, items: { type: string } }
+                  actionTypes: { type: array, items: { type: string } }
+    post:
+      operationId: createAutomationRule
+      summary: Create a rule (space admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AutomationRule" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AutomationRule" }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /spaces/{key}/automation/rules/{id}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      operationId: updateAutomationRule
+      summary: Replace a rule (space admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AutomationRule" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AutomationRule" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteAutomationRule
+      summary: Delete a rule (space admin)
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /spaces/{key}/automation/runs:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+    get:
+      operationId: listAutomationRuns
+      summary: The latest 100 rule runs in a space (space admin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  runs:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        ruleId: { type: string, format: uuid }
+                        ruleName: { type: string }
+                        itemKey: { type: [string, "null"] }
+                        trigger: { type: string }
+                        outcome: { type: string, enum: [done, skipped, failed] }
+                        message: { type: string }
+                        createdAt: { type: string, format: date-time }
+
+  /spaces/{key}/integrations/gitlab:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+    get:
+      operationId: listGitLabIntegrations
+      summary: GitLab integrations of a space (space admin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  integrations: { type: array, items: { $ref: "#/components/schemas/GitLabIntegration" } }
+    post:
+      operationId: createGitLabIntegration
+      summary: |
+        Connect a GitLab project or group (space admin). The response holds the webhook URL and the secret
+        token to paste into GitLab; the secret is shown only once. Default automation rules are added unless
+        `defaultRules` is false.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                url: { type: string, description: GitLab project or group URL, for display }
+                defaultRules: { type: boolean, default: true }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GitLabIntegration" }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /spaces/{key}/integrations/gitlab/{id}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      operationId: deleteGitLabIntegration
+      summary: Remove an integration and its delivery log; item links stay (space admin)
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /spaces/{key}/integrations/gitlab/{id}/deliveries:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: listGitLabDeliveries
+      summary: The latest 100 webhook deliveries with their outcome (space admin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deliveries: { type: array, items: { $ref: "#/components/schemas/WebhookDelivery" } }
+
+  /spaces/{key}/integrations/gitlab/{id}/deliveries/{delivery}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: delivery, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: getGitLabDelivery
+      summary: One delivery with its payload (space admin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WebhookDelivery" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /spaces/{key}/integrations/gitlab/{id}/deliveries/{delivery}/replay:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: delivery, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: replayGitLabDelivery
+      summary: Process a stored delivery again (space admin)
+      responses:
+        "202": { description: Queued }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /hooks/gitlab/{id}:
+    servers:
+      - url: /
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: receiveGitLabWebhook
+      summary: |
+        GitLab webhook endpoint (push, merge request and pipeline events). Authenticated with the
+        integration secret in `X-Gitlab-Token`; deliveries are deduplicated on `X-Gitlab-Event-UUID`
+        and processed in the background.
+      security: []
+      parameters:
+        - { name: X-Gitlab-Token, in: header, required: true, schema: { type: string } }
+        - { name: X-Gitlab-Event, in: header, schema: { type: string } }
+        - { name: X-Gitlab-Event-UUID, in: header, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "202":
+          description: Stored and queued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deliveryId: { type: string }
+                  duplicate: { type: boolean }
+        "401": { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     session:
@@ -1261,6 +1477,8 @@ components:
         links: { type: array, items: { $ref: "#/components/schemas/ItemLink" } }
         canEdit: { type: boolean }
         myRole: { type: string, enum: [viewer, editor, admin] }
+        fieldUsers: { type: object, additionalProperties: { $ref: "#/components/schemas/UserRef" } }
+        externalLinks: { type: array, items: { $ref: "#/components/schemas/ExternalLink" } }
 
     Comment:
       type: object
@@ -1269,4 +1487,66 @@ components:
         author: { $ref: "#/components/schemas/UserRef" }
         body: { $ref: "#/components/schemas/Document" }
         createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    AutomationAction:
+      type: object
+      required: [type]
+      properties:
+        type: { type: string, enum: [transition, assign, add_label, comment, update] }
+        status: { type: string, description: "transition: target status name" }
+        user: { type: string, description: "assign: user id, reporter or none" }
+        label: { type: string }
+        text: { type: string, description: "comment: text with {{url}}, {{ref}}, {{title}}, {{user}} placeholders from the event" }
+        patch: { type: object, additionalProperties: true, description: "update: an item patch" }
+
+    AutomationRule:
+      type: object
+      required: [name, trigger, actions]
+      properties:
+        id: { type: string, format: uuid, readOnly: true }
+        spaceId: { type: string, format: uuid, readOnly: true }
+        name: { type: string }
+        enabled: { type: boolean }
+        trigger:
+          type: string
+          enum: [item.created, item.transitioned, gitlab.branch.created, gitlab.mr.opened, gitlab.mr.merged, gitlab.mr.closed, gitlab.pipeline.failed, gitlab.pipeline.succeeded]
+        condition: { type: string, description: Query the item must match, e.g. category = todo }
+        toStatus: { type: string, description: "item.transitioned only: the target status" }
+        actions: { type: array, items: { $ref: "#/components/schemas/AutomationAction" } }
+        createdAt: { type: string, format: date-time, readOnly: true }
+        updatedAt: { type: string, format: date-time, readOnly: true }
+
+    GitLabIntegration:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        spaceId: { type: string, format: uuid }
+        name: { type: string }
+        url: { type: string }
+        enabled: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        webhookUrl: { type: string, description: URL to configure in GitLab }
+        secret: { type: string, description: Secret token for GitLab; only returned on create }
+
+    WebhookDelivery:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        event: { type: string }
+        status: { type: string, enum: [pending, processed, ignored, failed] }
+        result: { type: string }
+        receivedAt: { type: string, format: date-time }
+        processedAt: { type: [string, "null"], format: date-time }
+        payload: { type: object }
+
+    ExternalLink:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [gitlab_branch, gitlab_mr, gitlab_commit, gitlab_pipeline] }
+        externalId: { type: string }
+        url: { type: string }
+        title: { type: string }
+        state: { type: string }
         updatedAt: { type: string, format: date-time }

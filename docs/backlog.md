@@ -39,7 +39,7 @@ first. Milestones match section 13 of the [spec](spec.md).
 | P-13 | Kanban board | Columns by status, drag to transition, swimlanes, WIP limits, quick filters | P-11 |
 | P-14 | Search | Full-text over pages, items, comments; permission filtered; quick-search dialog | P-04, P-10 |
 | P-15 | Notifications | In-app inbox, email via SMTP, user settings, digest | P-05, P-10 |
-| P-16 | Job queue | Postgres job queue (River) running in the binary; used by webhooks, notifications, recurrences | F-03 |
+| P-16 | Job queue | Postgres job queue (own, `SKIP LOCKED`) running in the binary; used by webhooks, notifications, recurrences | F-03 |
 | P-17 | Automation rules | Trigger/condition/action engine on item events and schedules | P-10, P-16 |
 | P-18 | GitLab integration | Connection per space, webhook endpoint with secret, delivery log and replay, key parsing, default rules, GitLab panel on item | P-17 |
 | P-19 | Generic webhooks | Inbound with JSON mapping; outbound signed events with retries | P-17 |

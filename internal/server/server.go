@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -37,12 +38,15 @@ type Deps struct {
 	Version  string
 	// MembersCanCreateSpaces lets users with the member role create spaces.
 	MembersCanCreateSpaces bool
+	// BaseURL is the public URL, used to show webhook addresses.
+	BaseURL string
 }
 
 type api struct {
 	log                    *slog.Logger
 	pool                   *pgxpool.Pool
 	membersCanCreateSpaces bool
+	baseURL                string
 }
 
 // New returns the root HTTP handler.
@@ -74,11 +78,12 @@ func New(d Deps) http.Handler {
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "no such endpoint")
 	})
 	if d.Pool != nil {
-		a := &api{log: d.Log, pool: d.Pool, membersCanCreateSpaces: d.MembersCanCreateSpaces}
+		a := &api{log: d.Log, pool: d.Pool, membersCanCreateSpaces: d.MembersCanCreateSpaces, baseURL: strings.TrimSuffix(d.BaseURL, "/")}
 		a.identityRoutes(mux)
 		a.spaceRoutes(mux)
 		a.pageRoutes(mux)
 		a.itemRoutes(mux)
+		a.automationRoutes(mux)
 	}
 
 	mux.Handle("/", d.Frontend)
