@@ -52,6 +52,10 @@ type Config struct {
 	SMTPTLS string
 	// DigestHour is the hour of day (server time zone) for daily digests.
 	DigestHour int
+
+	// WebhookAllowPrivate lets outbound webhooks reach private and loopback
+	// addresses. Off by default so space admins cannot probe the network.
+	WebhookAllowPrivate bool
 }
 
 // OIDCProvider configures one OpenID Connect identity provider.
@@ -90,6 +94,9 @@ func load(getenv func(string) string) (Config, error) {
 	}
 	if c.MembersCanCreateSpaces, err = parseBool(getenv("PROWIKI_MEMBERS_CAN_CREATE_SPACES"), true); err != nil {
 		return c, fmt.Errorf("PROWIKI_MEMBERS_CAN_CREATE_SPACES: %w", err)
+	}
+	if c.WebhookAllowPrivate, err = parseBool(getenv("PROWIKI_WEBHOOK_ALLOW_PRIVATE"), false); err != nil {
+		return c, fmt.Errorf("PROWIKI_WEBHOOK_ALLOW_PRIVATE: %w", err)
 	}
 	if c.DevMode, err = parseBool(getenv("PROWIKI_DEV_MODE"), false); err != nil {
 		return c, fmt.Errorf("PROWIKI_DEV_MODE: %w", err)

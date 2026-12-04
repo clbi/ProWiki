@@ -27,8 +27,9 @@ export async function request<T>(url: string, init: RequestInit = {}): Promise<T
     const body = await res.json().catch(() => ({ error: { code: 'unknown', message: res.statusText } }))
     throw new ApiRequestError(res.status, body.error)
   }
-  if (res.status === 204) return undefined as T
-  return res.json() as Promise<T>
+  // 204 and 202 (queued) answers may have no body.
+  const text = await res.text()
+  return (text ? JSON.parse(text) : undefined) as T
 }
 
 /** Calls the REST API under /api/v1. */
@@ -281,6 +282,8 @@ export type AutomationRule = {
   trigger: string
   condition: string
   toStatus: string
+  integrationId?: string | null
+  event?: string
   actions: AutomationAction[]
   createdAt: string
   updatedAt: string
@@ -315,6 +318,50 @@ export type WebhookDelivery = {
   result: string
   receivedAt: string
   processedAt: string | null
+}
+
+export type WebhookMapping = {
+  event?: string
+  itemKey?: string
+  matchField?: string
+  matchPath?: string
+  fields?: Record<string, string>
+  create?: { type: string; title: string; events?: string[]; field?: string } | null
+}
+
+export type InboundWebhook = {
+  id: string
+  spaceId: string
+  name: string
+  mapping: WebhookMapping
+  enabled: boolean
+  createdAt: string
+  webhookUrl: string
+  secret?: string
+}
+
+export type OutboundWebhook = {
+  id: string
+  spaceId: string
+  name: string
+  url: string
+  events: string[]
+  secret: string
+  enabled: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export type OutboundSend = {
+  id: string
+  event: string
+  status: 'pending' | 'retrying' | 'sent' | 'failed'
+  attempts: number
+  responseCode: number | null
+  lastError: string
+  createdAt: string
+  sentAt: string | null
+  payload?: unknown
 }
 
 export type PortfolioType = Pick<ItemType, 'id' | 'key' | 'name' | 'color' | 'fields' | 'scoring'> & { spaceKey: string }

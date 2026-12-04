@@ -46,6 +46,7 @@ All configuration is through environment variables.
 | `PROWIKI_SMTP_USERNAME`, `PROWIKI_SMTP_PASSWORD` | (empty) | SMTP login, if the server needs one. |
 | `PROWIKI_SMTP_FROM` | (required with a host) | Sender address, e.g. `ProWiki <prowiki@example.com>`. |
 | `PROWIKI_DIGEST_HOUR` | `7` | Hour of day (server time zone) when daily digests are sent. |
+| `PROWIKI_WEBHOOK_ALLOW_PRIVATE` | `false` | Let outbound webhooks call private and loopback addresses. Off so space admins cannot reach internal services. |
 | `PROWIKI_OIDC_PROVIDERS` | | Comma-separated provider ids, e.g. `entra,keycloak`. Each id is configured with the variables below. |
 
 ### Identity providers

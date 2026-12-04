@@ -40,15 +40,31 @@ func Enqueue(ctx context.Context, db identity.DB, kind string, payload any) erro
 
 // EnqueueAt adds a job to run at or after at (zero means now).
 func EnqueueAt(ctx context.Context, db identity.DB, kind string, payload any, at time.Time) error {
+	return EnqueueWith(ctx, db, kind, payload, Options{RunAt: at})
+}
+
+// Options tune a job. Zero values mean the defaults.
+type Options struct {
+	RunAt       time.Time
+	MaxAttempts int
+}
+
+// EnqueueWith adds a job with options.
+func EnqueueWith(ctx context.Context, db identity.DB, kind string, payload any, o Options) error {
 	b, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
 	var runAt *time.Time
-	if !at.IsZero() {
-		runAt = &at
+	if !o.RunAt.IsZero() {
+		runAt = &o.RunAt
 	}
-	_, err = db.Exec(ctx, `INSERT INTO jobs (kind, payload, run_at) VALUES ($1, $2, coalesce($3, now()))`, kind, b, runAt)
+	var maxAttempts *int
+	if o.MaxAttempts > 0 {
+		maxAttempts = &o.MaxAttempts
+	}
+	_, err = db.Exec(ctx, `INSERT INTO jobs (kind, payload, run_at, max_attempts) VALUES ($1, $2, coalesce($3, now()), coalesce($4, 5))`,
+		kind, b, runAt, maxAttempts)
 	if err != nil {
 		return fmt.Errorf("enqueue %s: %w", kind, err)
 	}
