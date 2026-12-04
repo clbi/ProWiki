@@ -1919,6 +1919,192 @@ paths:
                       inherent: { type: array, items: { type: array, items: { type: integer } } }
                       residual: { type: array, items: { type: array, items: { type: integer } } }
 
+  /frameworks:
+    get:
+      operationId: listFrameworks
+      summary: Frameworks and whether the caller may manage them
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /frameworks/import:
+    post:
+      operationId: importFramework
+      summary: Import or replace a framework from YAML or CSV (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FrameworkImport" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /frameworks/{fw}:
+    parameters:
+      - { name: fw, in: path, required: true, schema: { type: string }, description: Framework key }
+    get:
+      operationId: getFramework
+      summary: A framework with its requirements
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object } } } }
+        "400": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteFramework
+      summary: Delete a framework with its mappings and SoA entries (admin)
+      responses:
+        "204": { description: Deleted }
+        "400": { $ref: "#/components/responses/Error" }
+  /framework-library:
+    get:
+      operationId: frameworkLibrary
+      summary: Frameworks shipped with ProWiki, with whether each is installed
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /framework-library/{fw}:
+    parameters:
+      - { name: fw, in: path, required: true, schema: { type: string }, description: Framework key }
+    post:
+      operationId: installFramework
+      summary: Install or update a shipped framework (admin)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /requirements:
+    get:
+      operationId: searchRequirements
+      summary: Find requirements by ref or title
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { name: framework, in: query, schema: { type: string } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /spaces/{key}/controls:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+    get:
+      operationId: listControls
+      summary: Controls of a space
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object } } } }
+        "400": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createControl
+      summary: Add a control (editor)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ControlInput" }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Control" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /controls/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: getControl
+      summary: A control
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Control" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: updateControl
+      summary: Change a control and its requirement mapping (editor)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ControlInput" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Control" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteControl
+      summary: Delete a control (editor)
+      responses:
+        "204": { description: Deleted }
+        "400": { $ref: "#/components/responses/Error" }
+  /controls/{id}/links:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: addControlLink
+      summary: Link a control to a risk or evidence item, or a policy page
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind]
+              properties:
+                kind: { type: string, enum: [mitigates, evidence, policy] }
+                item: { type: string, description: Item key, for mitigates and evidence }
+                pageId: { type: string, format: uuid, description: For policy }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Control" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /controls/{id}/links/{link}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: link, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      operationId: removeControlLink
+      summary: Remove a control link
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Control" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /spaces/{key}/soa:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+    get:
+      operationId: statementOfApplicability
+      summary: Statement of Applicability with coverage per requirement
+      parameters:
+        - { name: framework, in: query, required: true, schema: { type: string }, description: Framework key }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /spaces/{key}/soa.csv:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+    get:
+      operationId: exportStatementOfApplicability
+      summary: Statement of Applicability as CSV
+      parameters:
+        - { name: framework, in: query, required: true, schema: { type: string }, description: Framework key }
+      responses:
+        "200": { description: CSV, content: { text/csv: { schema: { type: string } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /spaces/{key}/soa/{requirement}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+      - { name: requirement, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      operationId: setApplicability
+      summary: Mark a requirement applicable or excluded with a justification (editor)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [applicable]
+              properties:
+                applicable: { type: boolean }
+                justification: { type: string, description: Required when not applicable }
+      responses:
+        "204": { description: Saved }
+        "400": { $ref: "#/components/responses/Error" }
+  /compliance:
+    get:
+      operationId: complianceOverview
+      summary: Coverage per space and framework across visible spaces
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object } } } }
+        "400": { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     session:
@@ -2040,6 +2226,43 @@ components:
           schema: { $ref: "#/components/schemas/ItemView" }
 
   schemas:
+    FrameworkImport:
+      type: object
+      required: [format, content]
+      properties:
+        format: { type: string, enum: [yaml, csv] }
+        content: { type: string, description: "YAML with key, name, version, description, requirements[{ref, title, section, description}]; or CSV with columns ref, title, section, description" }
+        key: { type: string, description: CSV only }
+        name: { type: string, description: CSV only }
+        version: { type: string }
+        description: { type: string }
+    ControlInput:
+      type: object
+      required: [ref, title]
+      properties:
+        ref: { type: string }
+        title: { type: string }
+        description: { type: string }
+        ownerId: { type: string, format: uuid, nullable: true }
+        status: { type: string, enum: [planned, in_progress, implemented, not_applicable] }
+        effectiveness: { type: string, enum: ["", effective, partially_effective, ineffective] }
+        testFrequencyMonths: { type: integer, nullable: true }
+        lastTestedAt: { type: string, format: date, nullable: true }
+        evidence: { type: string }
+        requirementIds: { type: array, items: { type: string, format: uuid } }
+    Control:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        spaceKey: { type: string }
+        ref: { type: string }
+        title: { type: string }
+        status: { type: string }
+        effectiveness: { type: string }
+        nextTestDue: { type: string, format: date, nullable: true }
+        testOverdue: { type: boolean }
+        requirements: { type: array, items: { type: object } }
+        links: { type: array, items: { type: object } }
     RiskMatrix:
       type: object
       properties:

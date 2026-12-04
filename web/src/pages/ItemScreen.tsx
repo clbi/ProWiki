@@ -6,6 +6,7 @@ import { type FormEvent, type ReactNode, useState } from 'react'
 import { Attachments } from '../components/Attachments'
 import { DocEditor, DocView } from '../components/Editor'
 import { RiskAssessment } from '../components/RiskBits'
+import { ControlStatusPill } from '../components/ControlBits'
 import { Avatar, CreateItem, PriorityIcon, StatusPill, TypeIcon, UserPicker } from '../components/ItemBits'
 import { Button, ErrorText, Input, Select } from '../components/ui'
 import { useUploader } from '../lib/attachments'
@@ -86,6 +87,7 @@ export function ItemScreen({ spaceKey, itemKey }: { spaceKey: string; itemKey: s
           />
         </Section>
         {view.data.risk && <RiskAssessment view={view.data} />}
+        {view.data.controls.length > 0 && <LinkedControls view={view.data} />}
         <Attachments owner={`/items/${item.key}`} canEdit={canEdit} className="mt-6" />
 
         {type.fields.some((f) => f.group === 'screening') && <Screening view={view.data} canEdit={canEdit} onSave={(fields) => save({ fields })} />}
@@ -893,5 +895,28 @@ function WatchButton({ view, onView }: { view: ItemView; onView: (v: ItemView) =
         {view.watchers} {view.watchers === 1 ? 'watcher' : 'watchers'}
       </span>
     </button>
+  )
+}
+
+const controlLinkLabel = { mitigates: 'Mitigated by', evidence: 'Evidence for', policy: 'Policy for' } as const
+
+function LinkedControls({ view }: { view: ItemView }) {
+  return (
+    <Section title="Controls">
+      <ul className="space-y-1 rounded-lg border border-slate-200 bg-white p-3 text-sm">
+        {view.controls.map((c) => (
+          <li key={`${c.id}-${c.kind}`} className="flex items-center gap-2">
+            <span className="w-24 shrink-0 text-xs text-slate-500">{controlLinkLabel[c.kind ?? 'mitigates']}</span>
+            <Link to="/spaces/$key/controls" params={{ key: c.spaceKey }} className="truncate hover:underline">
+              <span className="font-medium">{c.ref}</span> {c.title}
+            </Link>
+            <span className="text-xs text-slate-500">{c.spaceKey}</span>
+            <span className="ml-auto">
+              <ControlStatusPill status={c.status} />
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Section>
   )
 }

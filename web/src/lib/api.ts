@@ -312,6 +312,7 @@ export type ItemView = {
   watching: boolean
   watchers: number
   risk?: RiskView
+  controls: ControlRef[]
 }
 
 export type Comment = { id: string; author: UserRef | null; body: Doc; createdAt: string; updatedAt: string }
@@ -523,3 +524,79 @@ export type RiskView = Risk & { canDecide: boolean; needsAdmin: boolean }
 export type RiskRow = Risk & { key: string; title: string; spaceKey: string; spaceName: string; status: string; statusCategory: StatusCategory }
 
 export type RiskRegister = { matrix: RiskMatrix; risks: RiskRow[]; heat: { inherent: number[][]; residual: number[][] } }
+
+export type Framework = {
+  id: string
+  key: string
+  name: string
+  version: string
+  description: string
+  source: 'library' | 'import'
+  requirementCount: number
+  updatedAt: string
+}
+
+export type Requirement = { id: string; ref: string; title: string; description: string; section: string }
+
+export type RequirementRef = { id: string; frameworkKey: string; frameworkName: string; ref: string; title: string }
+
+export type LibraryFramework = { key: string; name: string; version: string; description: string; requirementCount: number; installed: boolean }
+
+export type ControlStatus = 'planned' | 'in_progress' | 'implemented' | 'not_applicable'
+
+export type Effectiveness = '' | 'effective' | 'partially_effective' | 'ineffective'
+
+export type ControlLinkKind = 'mitigates' | 'evidence' | 'policy'
+
+export type ControlLink = { id: string; kind: ControlLinkKind; itemKey?: string; pageId?: string; title: string; spaceKey: string; done: boolean }
+
+export type Control = {
+  id: string
+  spaceId: string
+  spaceKey: string
+  ref: string
+  title: string
+  description: string
+  owner: UserRef | null
+  status: ControlStatus
+  effectiveness: Effectiveness
+  testFrequencyMonths: number | null
+  lastTestedAt: string | null
+  nextTestDue: string | null
+  testOverdue: boolean
+  evidence: string
+  requirements: RequirementRef[]
+  links: ControlLink[]
+  updatedAt: string
+}
+
+export type ControlInput = {
+  ref: string
+  title: string
+  description: string
+  ownerId: string | null
+  status: ControlStatus
+  effectiveness: Effectiveness
+  testFrequencyMonths: number | null
+  lastTestedAt: string | null
+  evidence: string
+  requirementIds: string[]
+}
+
+export type ControlRef = { id: string; ref: string; title: string; spaceKey: string; status: ControlStatus; kind?: ControlLinkKind }
+
+export type Coverage = 'covered' | 'partial' | 'gap' | 'not_applicable'
+
+export type SoARow = Requirement & { applicable: boolean; justification: string; coverage: Coverage; controls: ControlRef[] }
+
+export type SoASummary = { total: number; applicable: number; covered: number; partial: number; gap: number; notApplicable: number }
+
+export type Posture = {
+  spaceKey: string
+  spaceName: string
+  frameworkKey: string
+  frameworkName: string
+  summary: SoASummary
+  controls: number
+  testsOverdue: number
+}

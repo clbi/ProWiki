@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, Outlet, useLocation, useParams } from '@tanstack/react-router'
 import clsx from 'clsx'
-import { FileCheck2, KanbanSquare, LayoutDashboard, ListTodo, Settings, Trash2, Users } from 'lucide-react'
+import { ClipboardCheck, FileCheck2, KanbanSquare, LayoutDashboard, ListTodo, Settings, ShieldCheck, Trash2, Users } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { PageTree } from '../components/PageTree'
 import { Button, ErrorText, Input, Select } from '../components/ui'
@@ -33,6 +33,12 @@ export function SpaceLayout({ spaceKey }: { spaceKey: string }) {
               ['/items', 'Items', ListTodo],
               ['/board', 'Board', KanbanSquare],
               ['/register', 'Page register', FileCheck2],
+              ...(s.type === 'management-system'
+                ? ([
+                    ['/controls', 'Controls', ShieldCheck],
+                    ['/soa', 'Statement of Applicability', ClipboardCheck],
+                  ] as const)
+                : []),
               ...(s.myRole === 'admin' ? ([['/settings', 'Settings', Settings]] as const) : []),
             ] as const
           ).map(([sub, label, Icon]) => {

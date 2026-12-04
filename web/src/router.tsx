@@ -14,6 +14,9 @@ import type { SearchKind } from './lib/api'
 import { SpaceSettings } from './pages/SpaceSettings'
 import { PageRegister } from './pages/PageRegister'
 import { Risks, type RisksView } from './pages/Risks'
+import { Controls, type ControlsView } from './pages/Controls'
+import { SpaceControls } from './pages/SpaceControls'
+import { SoA } from './pages/SoA'
 import { Spaces } from './pages/Spaces'
 import { Tokens } from './pages/Tokens'
 import { meQuery } from './lib/session'
@@ -115,6 +118,24 @@ const registerRoute = createRoute({
     return <PageRegister spaceKey={key} />
   },
 })
+const spaceControlsRoute = createRoute({
+  getParentRoute: () => spaceRoute,
+  path: 'controls',
+  component: function SpaceControlsRoute() {
+    const { key } = spaceRoute.useParams()
+    return <SpaceControls key={key} spaceKey={key} />
+  },
+})
+const soaRoute = createRoute({
+  getParentRoute: () => spaceRoute,
+  path: 'soa',
+  validateSearch: (s: Record<string, unknown>): { framework?: string } => ({ framework: typeof s.framework === 'string' && s.framework ? s.framework : undefined }),
+  component: function SoARoute() {
+    const { key } = spaceRoute.useParams()
+    const { framework } = soaRoute.useSearch()
+    return <SoA spaceKey={key} framework={framework ?? ''} />
+  },
+})
 const settingsRoute = createRoute({
   getParentRoute: () => spaceRoute,
   path: 'settings',
@@ -161,10 +182,19 @@ const risksRoute = createRoute({
     return <Risks space={space ?? ''} open={!all} view={view ?? 'register'} />
   },
 })
+const controlsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/controls',
+  validateSearch: (s: Record<string, unknown>): { view?: ControlsView } => ({ view: s.view === 'frameworks' ? s.view : undefined }),
+  component: function ControlsRoute() {
+    const { view } = controlsRoute.useSearch()
+    return <Controls view={view ?? 'overview'} />
+  },
+})
 const tokensRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/tokens', component: Tokens })
 const notificationSettingsRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/notifications', component: NotificationSettings })
 
-export const routeTree = rootRoute.addChildren([loginRoute, appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, risksRoute, searchRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, registerRoute, settingsRoute]), tokensRoute, notificationSettingsRoute])])
+export const routeTree = rootRoute.addChildren([loginRoute, appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, risksRoute, controlsRoute, searchRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, registerRoute, spaceControlsRoute, soaRoute, settingsRoute]), tokensRoute, notificationSettingsRoute])])
 
 export function createAppRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient } })

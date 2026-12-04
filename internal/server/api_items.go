@@ -12,6 +12,7 @@ import (
 
 	"github.com/clbi/prowiki/internal/auth"
 	"github.com/clbi/prowiki/internal/authz"
+	"github.com/clbi/prowiki/internal/controls"
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/identity"
@@ -348,6 +349,8 @@ type itemView struct {
 	Watchers int  `json:"watchers"`
 	// Risk assessment, for items of risk types.
 	Risk *riskView `json:"risk,omitempty"`
+	// Controls linked to the item (mitigating a risk, or with the item as evidence).
+	Controls []controls.ControlRef `json:"controls"`
 }
 
 func (a *api) handleGetItem(w http.ResponseWriter, r *http.Request) {
@@ -429,8 +432,14 @@ func (a *api) writeItem(w http.ResponseWriter, r *http.Request, p auth.Principal
 		v := a.riskView(r, role, m, rk)
 		risk = &v
 	}
+	ctrlFilter, ctrlArgs := authz.SpaceFilter(p, "s", 0)
+	linkedControls, err := controls.ForItem(ctx, a.pool, it.ID, ctrlFilter, ctrlArgs)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
 	httpx.WriteJSON(w, http.StatusOK, itemView{
-		Watching: watching, Watchers: watchers, Risk: risk,
+		Watching: watching, Watchers: watchers, Risk: risk, Controls: nonNil(linkedControls),
 		Item: it, Type: typ, Statuses: wf.Statuses, Transitions: next,
 		Children: nonNil(children), Links: nonNil(links),
 		CanEdit: role.Allows(authz.EditContent), MyRole: role, FieldUsers: fieldUsers, ExternalLinks: nonNil(external),
