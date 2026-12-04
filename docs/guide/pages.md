@@ -11,6 +11,22 @@ Click **New page** above the page tree, or **Add child page** (the **+** that ap
 template to start from (see [Templates](#templates)). Click **Edit** on a page to change it, then **Save**.
 Every save creates a new version.
 
+### Editing together
+
+Several people can edit the same page at once. Everyone sees the others' changes as they type, with a
+coloured cursor and name for each person, and **Also editing** above the title lists who else is there.
+The title is shared too. Undo only undoes your own changes.
+
+![Two people editing a page at once](../images/guide/page-coedit.png)
+
+Edits are shared live but not saved: **Save** creates the version, with everyone's changes so far. The
+others see who saved and can keep editing; their next save adds their changes on top. If the last
+person leaves without saving, the unsaved changes are gone, just as when you edit alone. If the
+connection drops, keep typing: your changes stay in the tab and are shared when it comes back.
+
+Pages that need [approval](#approval) are edited one person at a time, because each change becomes
+a draft for review.
+
 ![Editing a page](../images/guide/page-edit.png)
 
 The toolbar has headings, bold, italic, links, lists, checklists, quotes, code blocks and tables. It also has:

@@ -210,6 +210,10 @@ The container must reach the database and be reachable over HTTPS. Put it
 behind a reverse proxy or load balancer that terminates TLS, and set
 `PROWIKI_BASE_URL` to the public `https://` URL: it is used for sign-in
 redirects and in links in email, and it makes session cookies `Secure`.
+The proxy must pass WebSocket upgrades on `/api/v1/pages/*/collab` (live
+co-editing of pages) and allow long-lived connections; with nginx, set
+`proxy_http_version 1.1` and the `Upgrade` and `Connection` headers. If
+WebSockets are blocked, pages are still edited one person at a time.
 
 ### Docker
 
@@ -238,7 +242,11 @@ Run one or more replicas of the image behind a Service and an Ingress. Point
 the liveness probe at `/healthz` and the readiness probe at `/readyz`.
 Keep secrets (database URL, client secrets, SMTP and S3 keys) in a Secret and
 load them with `envFrom`. Several replicas can run at once: sessions,
-background jobs and rate limits live in Postgres.
+background jobs and rate limits live in Postgres. Live co-editing of pages
+keeps each page's room in the replica that serves it, so with more than one
+replica turn on session affinity (sticky sessions) for the Ingress, or people
+on different replicas edit the page separately and the second save gets a
+conflict message.
 
 ### Azure Container Apps, AWS App Runner, Fly.io and similar
 
