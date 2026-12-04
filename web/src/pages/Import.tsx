@@ -7,7 +7,7 @@ import { spacesQuery } from '../lib/spaces'
 
 const sourceLabel: Record<ImportInput['source'], string> = { jira: 'Jira project', confluence: 'Confluence space' }
 
-/** Admin page that imports a Jira project or a Confluence space from Atlassian Cloud into a space. */
+/** Admin page that imports a Jira project or a Confluence space from Atlassian Cloud or Data Center into a space. */
 export function Import() {
   const qc = useQueryClient()
   const spaces = useQuery(spacesQuery)
@@ -16,7 +16,8 @@ export function Import() {
     queryFn: () => api<{ imports: ImportRun[] }>('/admin/imports'),
     refetchInterval: (q) => (q.state.data?.imports.some((i) => i.status === 'running') ? 2000 : false),
   })
-  const [form, setForm] = useState<ImportInput>({ source: 'jira', site: '', email: '', token: '', key: '', spaceId: '' })
+  const [form, setForm] = useState<ImportInput>({ source: 'jira', edition: 'cloud', site: '', email: '', token: '', key: '', spaceId: '' })
+  const dc = form.edition === 'datacenter'
   const set = (p: Partial<ImportInput>) => setForm((f) => ({ ...f, ...p }))
   const start = useMutation({
     mutationFn: () => api<ImportRun>('/admin/imports', { method: 'POST', body: JSON.stringify(form) }),
@@ -34,11 +35,12 @@ export function Import() {
       <h1 className="text-2xl font-semibold tracking-tight">Import from Jira and Confluence</h1>
       <p className="mt-1 text-sm text-slate-600">
         Bring a Jira project's issues, with comments, parents and links, or a Confluence space's pages, with their hierarchy, into a ProWiki space.
-        Works with Atlassian Cloud. Create an API token at{' '}
+        Works with Atlassian Cloud and with Data Center and Server. On Cloud, create an API token at{' '}
         <a className="text-brand-600 hover:underline" href="https://id.atlassian.com/manage-profile/security/api-tokens" target="_blank" rel="noreferrer">
           id.atlassian.com
         </a>
-        . The token is used only during the import and is not saved. Running the same import again adds only what is new.
+        ; on Data Center, create a personal access token in your profile, or use a username and password. Sign-in details are used only during the import
+        and are not saved. Running the same import again adds only what is new.
       </p>
       <form onSubmit={submit} className="mt-6 grid max-w-2xl grid-cols-2 gap-4 text-sm">
         <label>
@@ -52,16 +54,36 @@ export function Import() {
           <span className="font-medium">{form.source === 'jira' ? 'Project key' : 'Space key'}</span>
           <Input required value={form.key} onChange={(e) => set({ key: e.target.value })} placeholder={form.source === 'jira' ? 'e.g. PAY' : 'e.g. DOCS'} className="mt-1 block w-full" />
         </label>
-        <label className="col-span-2">
+        <label>
+          <span className="font-medium">Hosting</span>
+          <Select value={form.edition} onChange={(e) => set({ edition: e.target.value as ImportInput['edition'] })} className="mt-1 block w-full">
+            <option value="cloud">Atlassian Cloud</option>
+            <option value="datacenter">Data Center or Server</option>
+          </Select>
+        </label>
+        <label>
           <span className="font-medium">Site</span>
-          <Input required value={form.site} onChange={(e) => set({ site: e.target.value })} placeholder="https://acme.atlassian.net" className="mt-1 block w-full" />
+          <Input
+            required
+            value={form.site}
+            onChange={(e) => set({ site: e.target.value })}
+            placeholder={dc ? (form.source === 'jira' ? 'https://jira.example.com' : 'https://wiki.example.com') : 'https://acme.atlassian.net'}
+            className="mt-1 block w-full"
+          />
         </label>
         <label>
-          <span className="font-medium">Atlassian account email</span>
-          <Input required type="email" value={form.email} onChange={(e) => set({ email: e.target.value })} className="mt-1 block w-full" />
+          <span className="font-medium">{dc ? 'Username (optional)' : 'Atlassian account email'}</span>
+          <Input
+            required={!dc}
+            type={dc ? 'text' : 'email'}
+            value={form.email}
+            onChange={(e) => set({ email: e.target.value })}
+            placeholder={dc ? 'Leave empty for a personal access token' : undefined}
+            className="mt-1 block w-full"
+          />
         </label>
         <label>
-          <span className="font-medium">API token</span>
+          <span className="font-medium">{dc ? (form.email ? 'Password' : 'Personal access token') : 'API token'}</span>
           <Input required type="password" autoComplete="off" value={form.token} onChange={(e) => set({ token: e.target.value })} className="mt-1 block w-full" />
         </label>
         <label className="col-span-2">

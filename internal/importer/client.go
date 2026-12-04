@@ -11,16 +11,18 @@ import (
 	"strings"
 )
 
-// client calls an Atlassian Cloud site with an account email and API token.
+// client calls an Atlassian site. Cloud takes an account email and API
+// token; Data Center takes a username and password, or a personal access
+// token alone.
 type client struct {
-	site  string // https://acme.atlassian.net, no trailing slash
-	email string
+	site  string // https://acme.atlassian.net or https://jira.example.com/jira, no trailing slash
+	email string // or username; empty sends the token as a bearer token
 	token string
 	http  *http.Client
 }
 
 // errAuth is a rejected email or API token.
-var errAuth = errors.New("the site rejected the email or API token")
+var errAuth = errors.New("the site rejected the sign-in details or token")
 
 // errNotFound is a missing project, space or object (or one the account
 // can't see).
@@ -47,7 +49,11 @@ func (c *client) get(ctx context.Context, path string, q url.Values, out any) er
 	if err != nil {
 		return err
 	}
-	req.SetBasicAuth(c.email, c.token)
+	if c.email == "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	} else {
+		req.SetBasicAuth(c.email, c.token)
+	}
 	req.Header.Set("Accept", "application/json")
 	res, err := c.http.Do(req)
 	if err != nil {

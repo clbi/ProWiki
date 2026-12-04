@@ -85,10 +85,95 @@ func jiraTime(s string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-func (r *run) jiraUser(ctx context.Context, accountID string) (*atlassianUser, error) {
+// jiraAPI is the REST API base: v3 with ADF on Cloud, v2 with wiki markup
+// on Data Center and Server.
+func jiraAPI(dc bool) string {
+	if dc {
+		return "/rest/api/2"
+	}
+	return "/rest/api/3"
+}
+
+func (r *run) jiraUser(ctx context.Context, id string) (*atlassianUser, error) {
 	var u atlassianUser
-	err := r.c.get(ctx, "/rest/api/3/user", url.Values{"accountId": {accountID}}, &u)
+	q := url.Values{"accountId": {id}}
+	if r.dc {
+		q = url.Values{"username": {id}}
+	}
+	err := r.c.get(ctx, jiraAPI(r.dc)+"/user", q, &u)
 	return &u, err
+}
+
+// jiraDoc converts a description or comment: ADF on Cloud, wiki markup as a
+// string on Data Center.
+func jiraDoc(raw json.RawMessage, mention mentionFunc) json.RawMessage {
+	if len(raw) > 0 && raw[0] == '"' {
+		var s string
+		_ = json.Unmarshal(raw, &s)
+		return ConvertWiki(s, mention)
+	}
+	return ConvertADF(raw, mention)
+}
+
+// jiraPage is one page of search results with each issue's epic link, which
+// Data Center keeps in a custom field.
+type jiraPage struct {
+	issues []jiraIssue
+	epics  []string
+	more   bool
+}
+
+// epicLinkField finds the Data Center "Epic Link" custom field, if any.
+func (r *run) epicLinkField(ctx context.Context) string {
+	var fields []struct {
+		ID     string `json:"id"`
+		Name   string `json:"name"`
+		Custom bool   `json:"custom"`
+	}
+	if err := r.c.get(ctx, "/rest/api/2/field", nil, &fields); err != nil {
+		return ""
+	}
+	for _, f := range fields {
+		if f.Custom && strings.EqualFold(f.Name, "Epic Link") {
+			return f.ID
+		}
+	}
+	return ""
+}
+
+// searchDC reads issues with offsets, as Data Center has no page tokens.
+func (r *run) searchDC(ctx context.Context, jql, epicField string, start int) (jiraPage, error) {
+	fields := jiraFields
+	if epicField != "" {
+		fields += "," + epicField
+	}
+	q := url.Values{"jql": {jql}, "fields": {fields}, "maxResults": {"100"}, "startAt": {strconv.Itoa(start)}}
+	var res struct {
+		Issues []json.RawMessage `json:"issues"`
+		Total  int               `json:"total"`
+	}
+	if err := r.c.get(ctx, "/rest/api/2/search", q, &res); err != nil {
+		return jiraPage{}, err
+	}
+	var p jiraPage
+	for _, raw := range res.Issues {
+		var is jiraIssue
+		if err := json.Unmarshal(raw, &is); err != nil {
+			return jiraPage{}, err
+		}
+		var extra struct {
+			Fields map[string]json.RawMessage `json:"fields"`
+		}
+		_ = json.Unmarshal(raw, &extra)
+		var epic string
+		if epicField != "" {
+			_ = json.Unmarshal(extra.Fields[epicField], &epic)
+		}
+		p.issues = append(p.issues, is)
+		p.epics = append(p.epics, epic)
+	}
+	p.more = len(res.Issues) > 0 && start+len(res.Issues) < res.Total
+	return p, nil
 }
 
 // jira imports every issue of a project, oldest first, then sets parents
@@ -104,17 +189,31 @@ func (r *run) jira(ctx context.Context, p jiraProject) error {
 		links          [][2]string // link type name, target key
 	}
 	var pending []later
-	q := url.Values{"jql": {fmt.Sprintf(`project = "%s" ORDER BY created ASC`, p.Key)}, "fields": {jiraFields}, "maxResults": {"100"}}
+	jql := fmt.Sprintf(`project = "%s" ORDER BY created ASC`, p.Key)
+	q := url.Values{"jql": {jql}, "fields": {jiraFields}, "maxResults": {"100"}}
+	epicField := ""
+	if r.dc {
+		epicField = r.epicLinkField(ctx)
+	}
+	start := 0
 	for pages := 0; pages < 10000; pages++ {
 		var res struct {
 			Issues        []jiraIssue `json:"issues"`
 			NextPageToken string      `json:"nextPageToken"`
 			IsLast        bool        `json:"isLast"`
 		}
-		if err := r.c.get(ctx, "/rest/api/3/search/jql", q, &res); err != nil {
+		var epics []string
+		if r.dc {
+			pg, err := r.searchDC(ctx, jql, epicField, start)
+			if err != nil {
+				return fmt.Errorf("read issues: %w", err)
+			}
+			res.Issues, epics, res.IsLast = pg.issues, pg.epics, !pg.more
+			start += len(pg.issues)
+		} else if err := r.c.get(ctx, "/rest/api/3/search/jql", q, &res); err != nil {
 			return fmt.Errorf("read issues: %w", err)
 		}
-		for _, is := range res.Issues {
+		for n, is := range res.Issues {
 			id, created, err := r.jiraIssue(ctx, types, mention, is)
 			if err != nil {
 				if errors.Is(err, identity.ErrInvalid) {
@@ -130,6 +229,8 @@ func (r *run) jira(ctx context.Context, p jiraProject) error {
 			l := later{itemID: id}
 			if is.Fields.Parent != nil {
 				l.parent = is.Fields.Parent.Key
+			} else if n < len(epics) && epics[n] != "" {
+				l.parent = epics[n]
 			}
 			for _, link := range is.Fields.IssueLinks {
 				if link.OutwardIssue != nil {
@@ -138,7 +239,7 @@ func (r *run) jira(ctx context.Context, p jiraProject) error {
 			}
 			pending = append(pending, l)
 		}
-		if res.IsLast || res.NextPageToken == "" || len(res.Issues) == 0 {
+		if res.IsLast || len(res.Issues) == 0 || (!r.dc && res.NextPageToken == "") {
 			break
 		}
 		q.Set("nextPageToken", res.NextPageToken)
@@ -204,13 +305,7 @@ func (r *run) jiraIssue(ctx context.Context, types *typeMapper, mention mentionF
 		n.Title = n.Title[:300]
 	}
 	if len(f.Description) > 0 && string(f.Description) != "null" {
-		if f.Description[0] == '"' {
-			var s string
-			_ = json.Unmarshal(f.Description, &s)
-			n.Description = PlainDoc(s)
-		} else {
-			n.Description = ConvertADF(f.Description, mention)
-		}
+		n.Description = jiraDoc(f.Description, mention)
 	}
 	if st, ok := types.status(ctx, typ, f.Status.Name, f.Status.Category.Key); ok {
 		n.Status = st
@@ -262,7 +357,7 @@ func (r *run) jiraComments(ctx context.Context, mention mentionFunc, is jiraIssu
 				Total    int           `json:"total"`
 			}
 			q := url.Values{"startAt": {strconv.Itoa(start)}, "maxResults": {"100"}, "orderBy": {"created"}}
-			if err := r.c.get(ctx, "/rest/api/3/issue/"+url.PathEscape(is.Key)+"/comment", q, &res); err != nil {
+			if err := r.c.get(ctx, jiraAPI(r.dc)+"/issue/"+url.PathEscape(is.Key)+"/comment", q, &res); err != nil {
 				return err
 			}
 			comments = append(comments, res.Comments...)
@@ -280,17 +375,12 @@ func (r *run) jiraComments(ctx context.Context, mention mentionFunc, is jiraIssu
 		if _, ok := r.mapped(ctx, "comment", is.Key+"/"+c.ID); ok {
 			continue
 		}
-		body := ConvertADF(c.Body, mention)
-		if len(c.Body) > 0 && c.Body[0] == '"' {
-			var s string
-			_ = json.Unmarshal(c.Body, &s)
-			body = PlainDoc(s)
-		}
+		body := jiraDoc(c.Body, mention)
 		author := r.userID
 		if u := r.user(ctx, c.Author); u != nil {
 			author = *u
 		} else if c.Author != nil {
-			body = prependByline(body, r.names[c.Author.AccountID], c.Created)
+			body = prependByline(body, r.names[c.Author.id()], c.Created)
 		}
 		err := pgx.BeginFunc(ctx, r.s.Pool, func(tx pgx.Tx) error {
 			cm, err := items.AddComment(ctx, tx, it, author, body)

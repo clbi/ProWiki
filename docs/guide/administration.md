@@ -42,11 +42,17 @@ wheel, notifications, exports, the assistant and MCP. Space admins always see ev
 
 ## Moving from Jira and Confluence
 
-**Administration > Import** copies a Jira project or a Confluence space from Atlassian Cloud into a ProWiki
-space. Create the space first, then enter the site (such as `https://acme.atlassian.net`), the email of an
-Atlassian account that can see the project or space, an
-[API token](https://id.atlassian.com/manage-profile/security/api-tokens) and the key. The token is used only
-while the import runs and is never saved.
+**Administration > Import** copies a Jira project or a Confluence space from Atlassian Cloud, or from Data
+Center or Server, into a ProWiki space. Create the space first, then choose where Jira or Confluence is hosted
+and enter the site, the sign-in details and the project or space key. The sign-in details are used only while
+the import runs and are never saved.
+
+- **Atlassian Cloud**: the site (such as `https://acme.atlassian.net`), the email of an account that can see
+  the project or space, and an [API token](https://id.atlassian.com/manage-profile/security/api-tokens).
+- **Data Center or Server**: the address you open Jira or Confluence at, including any path (such as
+  `https://intranet.example.com/jira`), and a personal access token (create it under your profile), or a
+  username and password. ProWiki must be able to reach that address. Jira's "Epic Link" becomes the
+  parent, and descriptions and comments written in Jira's wiki markup are converted to rich text.
 
 From **Jira** you get every issue with its description, status, priority, labels, due date, assignee,
 reporter, comments, parent and links (blocks, duplicates and others as "relates to"). Issue types and
@@ -55,7 +61,9 @@ type the space doesn't have is added. Where Jira allows a parent that ProWiki's 
 sub-task under a task, the two are linked instead.
 
 From **Confluence** you get the current pages with their hierarchy and order, starting from the space's home
-page. Formatting, tables, task lists, panels (as callouts), code blocks and @mentions carry over.
+page. Formatting, tables, task lists, panels and info, note, warning and tip macros (as callouts), code
+blocks, expand sections and @mentions carry over. Macros that only make sense in Confluence, such as the
+table of contents, are left out.
 
 People are matched by email, or else by a display name only one user has. What someone without a match did is
 kept under your name, and their comments start with "Name wrote on date". Imports don't send notifications or

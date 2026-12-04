@@ -137,7 +137,7 @@ func TestImport(t *testing.T) {
 
 	bad := req
 	bad.Token = "nope"
-	if _, err := svc.Start(ctx, bad, me.ID); !errors.Is(err, identity.ErrInvalid) || !strings.Contains(err.Error(), "API token") {
+	if _, err := svc.Start(ctx, bad, me.ID); !errors.Is(err, identity.ErrInvalid) || !strings.Contains(err.Error(), "token") {
 		t.Fatalf("bad token: %v", err)
 	}
 	bad = req

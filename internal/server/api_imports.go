@@ -7,7 +7,7 @@ import (
 	"github.com/clbi/prowiki/internal/importer"
 )
 
-// Imports from Jira and Confluence Cloud (admins).
+// Imports from Jira and Confluence, Cloud or Data Center (admins).
 func (a *api) importRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/admin/imports", a.handleListImports)
 	mux.HandleFunc("POST /api/v1/admin/imports", a.handleStartImport)

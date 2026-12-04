@@ -269,10 +269,13 @@ export type Import = {
 
 export type ImportInput = {
   source: 'jira' | 'confluence'
-  /** Such as https://acme.atlassian.net */
+  /** cloud (default) or datacenter, which also covers Server */
+  edition?: 'cloud' | 'datacenter'
+  /** Such as https://acme.atlassian.net, or https://jira.example.com/jira for Data Center */
   site: string
-  email: string
-  /** Atlassian API token */
+  /** Cloud: the account email. Data Center: a username, or empty to send the token as a personal access token */
+  email?: string
+  /** Cloud: an API token. Data Center: a personal access token, or the password when a username is given */
   token: string
   /** Jira project key or Confluence space key */
   key: string
