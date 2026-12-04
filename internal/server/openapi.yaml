@@ -251,7 +251,7 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
     post:
       operationId: startImport
-      summary: Import a Jira project or Confluence space from Atlassian Cloud into a space (admins)
+      summary: Import a Jira project or Confluence space from Atlassian Cloud or Data Center into a space (admins)
       description: >
         Checks the connection, then imports in the background. The email and API token are used only during the
         import and are not stored. Running the same import again adds only issues, comments and pages that are new.
@@ -3286,12 +3286,16 @@ components:
         syncedAt: { type: string, format: date-time }
     ImportInput:
       type: object
-      required: [source, site, email, token, key, spaceId]
+      required: [source, site, token, key, spaceId]
       properties:
         source: { type: string, enum: [jira, confluence] }
-        site: { type: string, description: "Such as https://acme.atlassian.net" }
-        email: { type: string }
-        token: { type: string, description: Atlassian API token }
+        edition:
+          type: string
+          enum: [cloud, datacenter]
+          description: cloud (default) or datacenter, which also covers Server
+        site: { type: string, description: "Such as https://acme.atlassian.net, or https://jira.example.com/jira for Data Center" }
+        email: { type: string, description: "Cloud: the account email. Data Center: a username, or empty to send the token as a personal access token" }
+        token: { type: string, description: "Cloud: an API token. Data Center: a personal access token, or the password when a username is given" }
         key: { type: string, description: Jira project key or Confluence space key }
         spaceId: { type: string, format: uuid }
     Import:

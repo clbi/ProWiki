@@ -71,5 +71,5 @@ first. Milestones match section 13 of the [spec](spec.md).
 ## Later
 
 
-- Jira and Confluence import: attachments and images, Data Center/Server, Confluence page comments.
+- Jira and Confluence import: attachments and images, Confluence page comments.
 - Issue sync: comments and assignees, webhooks instead of polling.

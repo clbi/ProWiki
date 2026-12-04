@@ -1,5 +1,5 @@
 // Package importer brings Jira issues and Confluence pages from Atlassian
-// Cloud into a ProWiki space. The account email and API token are used only
+// Cloud or Data Center (and Server) into a ProWiki space. Sign-in details are used only
 // while the import runs and are never stored. Every imported issue, comment
 // and page is recorded, so running the same import again adds only what is
 // new and an interrupted import can be resumed.
@@ -33,9 +33,17 @@ const (
 	SourceConfluence = "confluence"
 )
 
+// Editions of Jira and Confluence.
+const (
+	EditionCloud      = "cloud"
+	EditionDataCenter = "datacenter"
+)
+
 // Request starts an import.
 type Request struct {
-	Source  string `json:"source"`
+	Source string `json:"source"`
+	// Edition is cloud (the default) or datacenter, which also covers Server.
+	Edition string `json:"edition"`
 	Site    string `json:"site"`
 	Email   string `json:"email"`
 	Token   string `json:"token"`
@@ -112,8 +120,9 @@ func invalid(format string, a ...any) error {
 	return fmt.Errorf("%w: "+format, append([]any{identity.ErrInvalid}, a...)...)
 }
 
-// normalizeSite checks the site URL and returns it as scheme://host.
-func (s *Service) normalizeSite(raw string) (string, error) {
+// normalizeSite checks the site URL and returns it as scheme://host, with
+// the path for Data Center, which often runs under one such as /jira.
+func (s *Service) normalizeSite(raw string, keepPath bool) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if !strings.Contains(raw, "://") {
 		raw = "https://" + raw
@@ -124,6 +133,9 @@ func (s *Service) normalizeSite(raw string) (string, error) {
 	}
 	if u.Scheme != "https" && !(u.Scheme == "http" && s.AllowPrivate) {
 		return "", invalid("the site address must start with https://")
+	}
+	if keepPath {
+		return u.Scheme + "://" + u.Host + strings.TrimRight(u.EscapedPath(), "/"), nil
 	}
 	return u.Scheme + "://" + u.Host, nil
 }
@@ -143,11 +155,21 @@ func (s *Service) Start(ctx context.Context, req Request, userID string) (Import
 	if req.Source != SourceJira && req.Source != SourceConfluence {
 		return Import{}, invalid("source must be jira or confluence")
 	}
-	site, err := s.normalizeSite(req.Site)
+	if req.Edition == "" {
+		req.Edition = EditionCloud
+	}
+	if req.Edition != EditionCloud && req.Edition != EditionDataCenter {
+		return Import{}, invalid("edition must be cloud or datacenter")
+	}
+	dc := req.Edition == EditionDataCenter
+	site, err := s.normalizeSite(req.Site, dc)
 	if err != nil {
 		return Import{}, err
 	}
-	if strings.TrimSpace(req.Email) == "" || strings.TrimSpace(req.Token) == "" {
+	if strings.TrimSpace(req.Token) == "" || (!dc && strings.TrimSpace(req.Email) == "") {
+		if dc {
+			return Import{}, invalid("enter a personal access token, or a username and password")
+		}
 		return Import{}, invalid("enter the account email and an API token")
 	}
 	if req.Key == "" || len(req.Key) > 255 {
@@ -170,13 +192,13 @@ func (s *Service) Start(ctx context.Context, req Request, userID string) (Import
 	case SourceJira:
 		var p jiraProject
 		req.Key = strings.ToUpper(req.Key)
-		if err := c.get(ctx, "/rest/api/3/project/"+url.PathEscape(req.Key), nil, &p); err != nil {
+		if err := c.get(ctx, jiraAPI(dc)+"/project/"+url.PathEscape(req.Key), nil, &p); err != nil {
 			return Import{}, connectErr("Jira project", req.Key, err)
 		}
 		req.Key = p.Key
 		job = func(ctx context.Context, r *run) error { return r.jira(ctx, p) }
 	case SourceConfluence:
-		sp, err := confluenceSpace(ctx, c, req.Key)
+		sp, err := confluenceSpace(ctx, c, req.Key, dc)
 		if err != nil {
 			return Import{}, connectErr("Confluence space", req.Key, err)
 		}
@@ -201,7 +223,7 @@ func (s *Service) Start(ctx context.Context, req Request, userID string) (Import
 	bg := context.WithoutCancel(ctx)
 	bg = audit.WithActor(bg, audit.Actor{ID: &userID, Type: audit.ActorUser, Source: audit.SourceImport})
 	bg = notify.WithQuiet(outbound.WithQuiet(items.WithDepth(bg, items.MaxDepth)))
-	r := &run{s: s, c: c, id: id, source: req.Source, site: site, spaceID: req.SpaceID, userID: userID, users: map[string]*string{}}
+	r := &run{s: s, c: c, dc: dc, id: id, source: req.Source, site: site, spaceID: req.SpaceID, userID: userID, users: map[string]*string{}}
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
@@ -226,6 +248,7 @@ func connectErr(what, key string, err error) error {
 type run struct {
 	s       *Service
 	c       *client
+	dc      bool // Data Center or Server
 	id      string
 	source  string
 	site    string
@@ -292,23 +315,39 @@ func (r *run) record(ctx context.Context, tx pgx.Tx, objectType, externalID, obj
 	return err
 }
 
-// atlassianUser is how Jira and Confluence describe a person.
+// atlassianUser is how Jira and Confluence describe a person. Cloud has
+// account ids; Jira Data Center has usernames and Confluence Data Center
+// user keys.
 type atlassianUser struct {
 	AccountID   string `json:"accountId"`
+	UserKey     string `json:"userKey"`
+	Name        string `json:"name"`
+	Username    string `json:"username"`
 	Email       string `json:"emailAddress"`
 	DisplayName string `json:"displayName"`
 	PublicName  string `json:"publicName"`
 	ConfEmail   string `json:"email"`
 }
 
+// id is the identifier mentions use.
+func (u *atlassianUser) id() string {
+	for _, s := range []string{u.AccountID, u.UserKey, u.Name, u.Username} {
+		if s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
 // user maps an Atlassian person to a ProWiki user by email, or else by a
 // display name that only one active user has. Emails are often hidden by
 // Atlassian privacy settings, so the name is the usual match.
 func (r *run) user(ctx context.Context, u *atlassianUser) *string {
-	if u == nil || u.AccountID == "" {
+	if u == nil || u.id() == "" {
 		return nil
 	}
-	if id, ok := r.users[u.AccountID]; ok {
+	key := u.id()
+	if id, ok := r.users[key]; ok {
 		return id
 	}
 	email := u.Email
@@ -322,7 +361,7 @@ func (r *run) user(ctx context.Context, u *atlassianUser) *string {
 	if r.names == nil {
 		r.names = map[string]string{}
 	}
-	r.names[u.AccountID] = name
+	r.names[key] = name
 	var ids []string
 	if email != "" {
 		rows, err := r.s.Pool.Query(ctx, `SELECT id FROM users WHERE lower(email) = lower($1) AND status = 'active'`, email)
@@ -340,7 +379,7 @@ func (r *run) user(ctx context.Context, u *atlassianUser) *string {
 	if len(ids) == 1 {
 		id = &ids[0]
 	}
-	r.users[u.AccountID] = id
+	r.users[key] = id
 	return id
 }
 
