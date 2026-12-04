@@ -273,6 +273,9 @@ func Create(ctx context.Context, db identity.DB, spaceID, reporterID string, n N
 	if err := addHistory(ctx, db, id, []Change{{Field: "created", To: it.Key}}); err != nil {
 		return Item{}, err
 	}
+	if err := emit(ctx, db, it, TriggerCreated, nil); err != nil {
+		return Item{}, err
+	}
 	return it, audit.Record(ctx, db, audit.Entry{Action: "item.create", ObjectType: "item", ObjectID: id, SpaceID: &spaceID,
 		After: map[string]any{"key": it.Key, "type": typ.Key, "title": it.Title, "status": status.Name}})
 }
@@ -531,6 +534,9 @@ func Move(ctx context.Context, db identity.DB, id, toStatus string, role authz.R
 	}
 	after, err := Get(ctx, db, id)
 	if err != nil {
+		return Item{}, err
+	}
+	if err := emit(ctx, db, after, TriggerTransitioned, map[string]any{"from": it.StatusName, "to": to.Name}); err != nil {
 		return Item{}, err
 	}
 	return after, audit.Record(ctx, db, audit.Entry{Action: "item.transition", ObjectType: "item", ObjectID: id, SpaceID: &it.SpaceID,

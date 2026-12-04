@@ -1,12 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import clsx from 'clsx'
-import { Link2, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { CircleCheck, CircleDashed, CircleX, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, Link2, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { type FormEvent, type ReactNode, useState } from 'react'
 import { DocEditor, DocView } from '../components/Editor'
 import { Avatar, CreateItem, PriorityIcon, StatusPill, TypeIcon, UserPicker } from '../components/ItemBits'
 import { Button, ErrorText, Input, Select } from '../components/ui'
-import { api, type Comment, type Doc, type FieldDef, type HistoryEntry, type ItemView, type Priority } from '../lib/api'
+import { api, type Comment, type Doc, type ExternalLink, type FieldDef, type HistoryEntry, type ItemView, type Priority } from '../lib/api'
 import { formatValue, itemQuery, priorities } from '../lib/items'
 import { useMe } from '../lib/session'
 
@@ -80,6 +80,7 @@ export function ItemScreen({ spaceKey, itemKey }: { spaceKey: string; itemKey: s
 
         {(type.level > 0 || view.data.children.length > 0) && <Children view={view.data} spaceKey={spaceKey} />}
         <Links view={view.data} onView={onView} />
+        {view.data.externalLinks.length > 0 && <Development links={view.data.externalLinks} />}
         <Activity itemKey={itemKey} canEdit={canEdit} />
       </div>
 
@@ -513,6 +514,62 @@ function Links({ view, onView }: { view: ItemView; onView: (v: ItemView) => void
   )
 }
 
+const devGroups: { kind: ExternalLink['kind']; label: string }[] = [
+  { kind: 'gitlab_mr', label: 'Merge requests' },
+  { kind: 'gitlab_branch', label: 'Branches' },
+  { kind: 'gitlab_pipeline', label: 'Pipelines' },
+  { kind: 'gitlab_commit', label: 'Commits' },
+]
+
+function DevIcon({ link }: { link: ExternalLink }) {
+  const cls = 'size-4 shrink-0'
+  switch (link.kind) {
+    case 'gitlab_mr':
+      return link.state === 'merged' ? <GitMerge className={clsx(cls, 'text-violet-600')} aria-label="merged" /> : <GitPullRequest className={clsx(cls, link.state === 'closed' ? 'text-slate-400' : 'text-green-600')} aria-label={link.state} />
+    case 'gitlab_branch':
+      return <GitBranch className={clsx(cls, link.state === 'deleted' ? 'text-slate-400' : 'text-slate-600')} aria-label={link.state} />
+    case 'gitlab_pipeline':
+      return link.state === 'success' ? (
+        <CircleCheck className={clsx(cls, 'text-green-600')} aria-label="passed" />
+      ) : link.state === 'failed' ? (
+        <CircleX className={clsx(cls, 'text-red-600')} aria-label="failed" />
+      ) : (
+        <CircleDashed className={clsx(cls, 'text-blue-600')} aria-label={link.state} />
+      )
+    default:
+      return <GitCommitHorizontal className={clsx(cls, 'text-slate-500')} aria-label="commit" />
+  }
+}
+
+function Development({ links }: { links: ExternalLink[] }) {
+  return (
+    <Section title="Development">
+      <div className="space-y-3 rounded-lg border border-slate-200 bg-white p-3">
+        {devGroups.map((g) => {
+          const list = links.filter((l) => l.kind === g.kind)
+          if (list.length === 0) return null
+          return (
+            <div key={g.kind}>
+              <h3 className="text-xs font-semibold text-slate-500 uppercase">{g.label}</h3>
+              <ul className="mt-1 space-y-1">
+                {list.slice(0, g.kind === 'gitlab_commit' ? 5 : 20).map((l) => (
+                  <li key={l.id} className="flex items-center gap-2 text-sm">
+                    <DevIcon link={l} />
+                    <a href={l.url} target="_blank" rel="noreferrer noopener" className="min-w-0 flex-1 truncate hover:text-brand-700 hover:underline">
+                      {l.title || l.externalId}
+                    </a>
+                    <span className="text-xs text-slate-500">{l.kind === 'gitlab_commit' ? l.externalId.slice(0, 8) : l.state}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )
+        })}
+      </div>
+    </Section>
+  )
+}
+
 function Activity({ itemKey, canEdit }: { itemKey: string; canEdit: boolean }) {
   const [tab, setTab] = useState<'comments' | 'history'>('comments')
   return (
@@ -573,7 +630,7 @@ function Comments({ itemKey, canEdit }: { itemKey: string; canEdit: boolean }) {
           <Avatar user={c.author} size="md" />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 text-sm">
-              <span className="font-medium">{c.author?.displayName ?? 'Deleted user'}</span>
+              <span className="font-medium">{c.author?.displayName ?? 'Automation'}</span>
               <span className="text-xs text-slate-500">{new Date(c.createdAt).toLocaleString()}</span>
               {c.updatedAt !== c.createdAt && <span className="text-xs text-slate-400">(edited)</span>}
               {canEdit && c.author?.id === me.user.id && editing !== c.id && (

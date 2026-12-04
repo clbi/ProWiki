@@ -69,6 +69,23 @@ The REST API is described in [internal/server/openapi.yaml](internal/server/open
 
 Health endpoints: `/healthz` (process is up) and `/readyz` (database reachable).
 
+## GitLab integration
+
+1. In a space, open **Settings → GitLab** and connect a GitLab project path
+   (for example `acme/webshop`). ProWiki shows a webhook URL and a secret
+   token once; copy both.
+2. In GitLab, open **Settings → Webhooks** for the project or group, paste
+   the URL and the secret token, and enable push, merge request and
+   pipeline events.
+3. Name branches, MR titles or commit messages with item keys such as
+   `SHOP-12`. ProWiki links them to the item, and the default automation
+   rules move it to the first in-progress status when a branch or MR is
+   opened and to the first done status when the MR merges.
+
+Rules can be changed under **Settings → Automation**. Deliveries and their
+results are listed on the GitLab tab and can be replayed. `PROWIKI_BASE_URL`
+must be the public URL so the webhook URL is right.
+
 ## Tests
 
 ```sh

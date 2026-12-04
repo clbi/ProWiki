@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/clbi/prowiki/internal/auth"
 	"github.com/clbi/prowiki/internal/config"
 	"github.com/clbi/prowiki/internal/testdb"
@@ -23,12 +25,17 @@ type apiClient struct {
 }
 
 func newAPI(t *testing.T) http.Handler {
+	h, _ := newAPIWithPool(t)
+	return h
+}
+
+func newAPIWithPool(t *testing.T) (http.Handler, *pgxpool.Pool) {
 	pool := testdb.New(t)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	cfg := config.Config{BaseURL: "http://prowiki.test", SessionTTL: time.Hour, DevMode: true,
 		DefaultRole: "member", BootstrapAdminEmail: "admin@example.com"}
 	return New(Deps{Log: log, DB: pool, Pool: pool, Auth: auth.NewService(cfg, pool, log),
-		Frontend: http.NotFoundHandler(), Version: "test", MembersCanCreateSpaces: true})
+		Frontend: http.NotFoundHandler(), Version: "test", MembersCanCreateSpaces: true, BaseURL: cfg.BaseURL}), pool
 }
 
 func devLogin(t *testing.T, h http.Handler, email string) *apiClient {

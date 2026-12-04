@@ -14,9 +14,11 @@ servers) makes small installs harder.
   PostgREST; ProWiki owns its schema in a dedicated `prowiki` schema.
 - Driver `pgx`; queries generated with `sqlc`; migrations with `goose`,
   embedded in the binary and applied at startup (can be disabled).
-- Background jobs in a Postgres-backed queue (River), using
-  `SELECT ... FOR UPDATE SKIP LOCKED`; works through a direct or session
-  pooler connection.
+- Background jobs in a small Postgres-backed queue of our own (`internal/jobs`,
+  table `jobs`), using `SELECT ... FOR UPDATE SKIP LOCKED` with retries and
+  exponential backoff. It runs in the binary and works through a direct or
+  session pooler connection. (Amended 2026-12-04: originally River; our own
+  queue avoids a second schema and a large dependency for a few job kinds.)
 - Full-text search with `tsvector` columns and GIN indexes.
 - Attachments in Postgres (`bytea`) by default; S3-compatible storage as an
   option.

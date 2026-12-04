@@ -16,8 +16,12 @@ import (
 
 	"github.com/clbi/prowiki/internal/audit"
 	"github.com/clbi/prowiki/internal/auth"
+	"github.com/clbi/prowiki/internal/automation"
 	"github.com/clbi/prowiki/internal/config"
 	"github.com/clbi/prowiki/internal/db"
+	"github.com/clbi/prowiki/internal/gitlab"
+	"github.com/clbi/prowiki/internal/items"
+	"github.com/clbi/prowiki/internal/jobs"
 	"github.com/clbi/prowiki/internal/server"
 	"github.com/clbi/prowiki/internal/web"
 )
@@ -59,6 +63,15 @@ func run() error {
 		}
 	}
 	go maintain(ctx, pool, log)
+
+	worker := jobs.NewWorker(pool, log)
+	worker.Handle(items.JobItemEvent, automation.HandleItemEvent(pool))
+	worker.Handle(gitlab.JobDelivery, gitlab.HandleDelivery(pool))
+	workerDone := make(chan struct{})
+	go func() {
+		worker.Run(ctx, 2)
+		close(workerDone)
+	}()
 	authSvc := auth.NewService(cfg, pool, log)
 	if len(cfg.OIDCProviders) == 0 && !cfg.DevMode {
 		log.Warn("no identity providers configured; set PROWIKI_OIDC_PROVIDERS so users can sign in")
@@ -75,6 +88,7 @@ func run() error {
 			Version:  version,
 
 			MembersCanCreateSpaces: cfg.MembersCanCreateSpaces,
+			BaseURL:                cfg.BaseURL,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
@@ -98,6 +112,10 @@ func run() error {
 	if err := srv.Shutdown(shutdownCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
+	select {
+	case <-workerDone:
+	case <-shutdownCtx.Done():
+	}
 	return nil
 }
 
@@ -120,6 +138,9 @@ func maintain(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger) {
 		}
 		if err := auth.DeleteExpired(ctx, pool); err != nil && ctx.Err() == nil {
 			log.Warn("could not delete expired sessions", "error", err)
+		}
+		if err := jobs.Cleanup(ctx, pool, 7*24*time.Hour); err != nil && ctx.Err() == nil {
+			log.Warn("could not clean up jobs", "error", err)
 		}
 		select {
 		case <-ctx.Done():
