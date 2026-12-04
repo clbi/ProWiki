@@ -41,8 +41,6 @@ side by side, share the same permission model, and link to each other.
   organization.
 - Languages other than English in the UI.
 - Replacing GitLab for code, merge requests or CI.
-- Real-time collaborative editing of the same page (single-editor with
-  conflict detection first; may come later).
 - Native mobile apps (the web UI must work well on tablets and phones).
 
 ## 3. Users and roles

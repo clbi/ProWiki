@@ -2,7 +2,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { diffWords } from 'diff'
 import { BadgeCheck, History, Lock, Pencil, SlidersHorizontal, Trash2, X } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { type Editor } from '@tiptap/react'
+import { yUndoPluginKey } from '@tiptap/y-tiptap'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Attachments } from '../components/Attachments'
 import { DocEditor, DocView } from '../components/Editor'
 import { PageComments, PageWatchButton } from '../components/PageComments'
@@ -12,7 +14,9 @@ import { RestrictionsPanel } from '../components/RestrictionsPanel'
 import { Button, ErrorText } from '../components/ui'
 import { useUploader } from '../lib/attachments'
 import { api, ApiRequestError, type Doc, type PageVersion, type PageView } from '../lib/api'
+import { CollabProvider, type CollabStatus, type CollabUser, collabURL, colorFor, setText } from '../lib/collab'
 import { draftQuery, pageCommentsQuery, pageQuery, pageTreeQuery } from '../lib/pages'
+import { useMe } from '../lib/session'
 
 export function PageScreen({ spaceKey, pageId, edit }: { spaceKey: string; pageId: string; edit: boolean }) {
   const page = useQuery(pageQuery(pageId))
@@ -107,22 +111,100 @@ export function PageScreen({ spaceKey, pageId, edit }: { spaceKey: string; pageI
 function PageEditorLoader({ page, onDone }: { page: PageView; onDone: () => void }) {
   const draft = useQuery({ ...draftQuery(page.id), enabled: !!page.approval.draft })
   if (page.approval.draft && !draft.data) return draft.error ? <ErrorText error={draft.error} /> : null
-  return <PageEditor page={page} start={draft.data ? { title: draft.data.title, body: draft.data.body! } : { title: page.title, body: page.body }} onDone={onDone} />
+  // Pages that need approval are edited as personal drafts, so not live.
+  if (page.approval.required) {
+    return <PageEditor page={page} start={draft.data ? { title: draft.data.title, body: draft.data.body! } : { title: page.title, body: page.body }} onDone={onDone} />
+  }
+  return <LivePageEditor page={page} onDone={onDone} />
 }
 
-function PageEditor({ page, start, onDone }: { page: PageView; start: { title: string; body: Doc }; onDone: () => void }) {
+/** Edits together with everyone else who has the page open for editing; falls back to editing alone. */
+function LivePageEditor({ page, onDone }: { page: PageView; onDone: () => void }) {
+  const me = useMe()
+  const user = useMemo(() => ({ id: me.user.id, name: me.user.displayName, color: colorFor(me.user.id) }), [me.user.id, me.user.displayName])
+  const [conn, setConn] = useState<{ provider: CollabProvider; status: CollabStatus } | null>(null)
+  useEffect(() => {
+    const provider = new CollabProvider(collabURL(page.id), user)
+    let failed = false
+    const update = (status: CollabStatus) => {
+      if (failed) return
+      if (status === 'failed') failed = true
+      setConn({ provider, status })
+    }
+    update('connecting')
+    const off = provider.on('status', update)
+    const timeout = setTimeout(() => provider.status === 'connecting' && update('failed'), 5000)
+    return () => {
+      off()
+      clearTimeout(timeout)
+      provider.destroy()
+    }
+  }, [page.id, user])
+  const start = { title: page.title, body: page.body }
+  if (!conn || conn.status === 'connecting') return <p className="text-sm text-slate-500">Connecting…</p>
+  if (conn.status === 'failed') return <PageEditor page={page} start={start} onDone={onDone} />
+  return <PageEditor page={page} start={start} onDone={onDone} live={{ provider: conn.provider, user, status: conn.status }} />
+}
+
+type Live = { provider: CollabProvider; user: CollabUser; status: CollabStatus }
+
+function PageEditor({ page, start, onDone, live }: { page: PageView; start: { title: string; body: Doc }; onDone: () => void; live?: Live }) {
   const qc = useQueryClient()
   const upload = useUploader(`/pages/${page.id}`)
-  const [title, setTitle] = useState(start.title)
+  const ytitle = live?.provider.doc.getText('title')
+  const [title, setTitle] = useState(() => (ytitle && ytitle.length > 0 ? ytitle.toString() : start.title))
   const [doc, setDoc] = useState<Doc>(start.body)
+  const [baseVersion, setBaseVersion] = useState(page.version)
+  const [peers, setPeers] = useState<CollabUser[]>([])
+  const [savedBy, setSavedBy] = useState<string | null>(null)
+  const editorRef = useRef<Editor | null>(null)
+  const peerSaved = useRef(false)
   const needsApproval = page.approval.required
+
+  const seed = useCallback(() => {
+    const editor = editorRef.current
+    if (!live || !editor || !ytitle || !live.provider.takeSeed()) return
+    editor.commands.setContent(start.body)
+    setText(ytitle, start.title)
+    // Undo should not empty the page.
+    yUndoPluginKey.getState(editor.state)?.undoManager.clear()
+  }, [live, ytitle, start.body, start.title])
+
+  useEffect(() => {
+    if (!live || !ytitle) return
+    const p = live.provider
+    const onTitle = () => setTitle(ytitle.toString())
+    ytitle.observe(onTitle)
+    const onPeers = () => {
+      const byId = new Map(p.peers().map((u) => [u.id, u]))
+      setPeers([...byId.values()].filter((u) => u.id !== live.user.id))
+    }
+    onPeers()
+    p.awareness.on('change', onPeers)
+    const offSeed = p.on('seed', seed)
+    const offSaved = p.on('saved', (version, by) => {
+      peerSaved.current = true
+      setBaseVersion(version)
+      setSavedBy(by)
+    })
+    return () => {
+      ytitle.unobserve(onTitle)
+      p.awareness.off('change', onPeers)
+      offSeed()
+      offSaved()
+      // What we show outside the editor is older than what someone saved.
+      if (peerSaved.current) qc.invalidateQueries({ queryKey: pageQuery(page.id).queryKey })
+    }
+  }, [live, ytitle, seed, qc, page.id])
+
   const save = useMutation({
     mutationFn: () =>
       api<PageView>(`/pages/${page.id}`, {
         method: 'PUT',
-        body: JSON.stringify({ title, body: doc, baseVersion: page.version }),
+        body: JSON.stringify({ title, body: doc, baseVersion }),
       }),
     onSuccess: (p) => {
+      live?.provider.sendSaved(p.version)
       qc.setQueryData(pageQuery(page.id).queryKey, p)
       qc.removeQueries({ queryKey: ['pages', page.id, 'draft'] })
       qc.invalidateQueries({ queryKey: pageTreeQuery(p.spaceKey).queryKey })
@@ -133,21 +215,51 @@ function PageEditor({ page, start, onDone }: { page: PageView; start: { title: s
 
   return (
     <div>
+      {live && (peers.length > 0 || live.status === 'offline' || savedBy) && (
+        <div role="status" className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-600">
+          {peers.length > 0 && (
+            <span className="flex items-center gap-1.5">
+              Also editing:
+              {peers.map((u) => (
+                <span key={u.id} className="rounded-full px-2 py-0.5 text-xs font-medium text-white" style={{ backgroundColor: u.color }}>
+                  {u.name}
+                </span>
+              ))}
+            </span>
+          )}
+          {live.status === 'offline' && <span className="text-amber-700">Reconnecting… your changes are kept in this tab.</span>}
+          {savedBy && <span>{savedBy} saved the page. Saving again adds your changes on top.</span>}
+        </div>
+      )}
       <input
         aria-label="Title"
         value={title}
         maxLength={300}
-        onChange={(e) => setTitle(e.target.value)}
+        onChange={(e) => {
+          setTitle(e.target.value)
+          if (ytitle) setText(ytitle, e.target.value)
+        }}
         placeholder="Page title"
         className="mb-3 w-full bg-transparent text-3xl font-semibold tracking-tight outline-none placeholder:text-slate-300"
       />
-      <DocEditor doc={start.body} onChange={setDoc} upload={upload} />
+      <DocEditor
+        doc={start.body}
+        onChange={setDoc}
+        upload={upload}
+        collab={live && { provider: live.provider, user: live.user }}
+        onEditor={(e) => {
+          editorRef.current = e
+          if (!live) return
+          setDoc(e.getJSON() as Doc)
+          seed()
+        }}
+      />
       <div className="mt-3 flex items-center gap-2">
         <Button onClick={() => save.mutate()} disabled={save.isPending || !title.trim()}>
           {needsApproval ? 'Submit for approval' : 'Save'}
         </Button>
         <Button variant="secondary" onClick={onDone}>
-          Cancel
+          {live ? 'Close' : 'Cancel'}
         </Button>
         {conflict ? (
           <p role="alert" className="text-sm text-red-600">

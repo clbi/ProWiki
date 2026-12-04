@@ -1,6 +1,8 @@
 import { TaskItem, TaskList } from '@tiptap/extension-list'
 import { TableKit } from '@tiptap/extension-table'
 import { Placeholder } from '@tiptap/extensions'
+import Collaboration from '@tiptap/extension-collaboration'
+import CollaborationCaret from '@tiptap/extension-collaboration-caret'
 import { type Editor, EditorContent, useEditor, useEditorState } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import clsx from 'clsx'
@@ -33,14 +35,17 @@ import {
 } from 'lucide-react'
 import type { Attachment, Doc } from '../lib/api'
 import { filesContent } from '../lib/attachments'
+import type { CollabProvider, CollabUser } from '../lib/collab'
 import { mermaidExample } from '../lib/mermaid'
 import { blockExtensions } from './blocks'
 import { embedExtensions } from './embeds'
 import { MentionExtension } from './mention'
 import { type Anchor, QuoteHighlight } from './quoteHighlight'
 
+const starterKit = StarterKit.configure({ link: { openOnClick: false, autolink: true }, codeBlock: false })
+
 const extensions = [
-  StarterKit.configure({ link: { openOnClick: false, autolink: true }, codeBlock: false }),
+  starterKit,
   TaskList,
   TaskItem.configure({ nested: true }),
   TableKit.configure({ table: { resizable: false } }),
@@ -126,13 +131,39 @@ export type Uploader = (files: File[]) => Promise<Attachment[]>
  * upload set, files can be attached from the toolbar, pasted or dropped:
  * images appear in the text, other files as links.
  */
-export function DocEditor({ doc, onChange, compact, upload }: { doc: Doc; onChange: (d: Doc) => void; compact?: boolean; upload?: Uploader }) {
+/** Editing with others: the document lives in the provider's Yjs doc, and undo only undoes your own changes. */
+function collabExtensions(c: CollabProvider, user: CollabUser) {
+  return [
+    StarterKit.configure({ link: { openOnClick: false, autolink: true }, codeBlock: false, undoRedo: false }),
+    ...extensions.slice(1),
+    Collaboration.configure({ document: c.doc }),
+    CollaborationCaret.configure({ provider: c, user }),
+  ]
+}
+
+export function DocEditor({
+  doc,
+  onChange,
+  compact,
+  upload,
+  collab,
+  onEditor,
+}: {
+  doc: Doc
+  onChange: (d: Doc) => void
+  compact?: boolean
+  upload?: Uploader
+  /** Edit together with others through this provider; doc is then ignored. */
+  collab?: { provider: CollabProvider; user: CollabUser }
+  onEditor?: (e: Editor) => void
+}) {
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
   const insertFiles = useRef<(files: File[], pos?: number) => boolean>(() => false)
   const editor = useEditor({
-    extensions,
-    content: doc,
+    extensions: collab ? collabExtensions(collab.provider, collab.user) : extensions,
+    content: collab ? undefined : doc,
+    onCreate: ({ editor }) => onEditor?.(editor),
     autofocus: compact ? false : 'end',
     immediatelyRender: true,
     onUpdate: ({ editor }) => onChange(editor.getJSON() as Doc),

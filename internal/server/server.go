@@ -14,6 +14,7 @@ import (
 	"github.com/clbi/prowiki/internal/ai"
 	"github.com/clbi/prowiki/internal/attachments"
 	"github.com/clbi/prowiki/internal/auth"
+	"github.com/clbi/prowiki/internal/collab"
 	"github.com/clbi/prowiki/internal/graphsync"
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/importer"
@@ -90,6 +91,7 @@ type api struct {
 	graphSync              *graphsync.Syncer
 	importer               *importer.Service
 	trackers               *trackers.Service
+	collab                 *collab.Hub
 	mux                    http.Handler // for tools, which call the API in-process
 }
 
@@ -140,6 +142,8 @@ func New(d Deps) http.Handler {
 		a.userRoutes(mux)
 		a.spaceRoutes(mux)
 		a.pageRoutes(mux)
+		a.collab = &collab.Hub{Log: d.Log}
+		a.collabRoutes(mux)
 		a.itemRoutes(mux)
 		a.automationRoutes(mux)
 		a.discoveryRoutes(mux)

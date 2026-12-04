@@ -620,6 +620,24 @@ paths:
         "204": { description: Deleted }
         "403": { $ref: "#/components/responses/Error" }
 
+  /pages/{id}/collab:
+    parameters:
+      - $ref: "#/components/parameters/PageId"
+    get:
+      operationId: pageCollab
+      summary: WebSocket for live co-editing of a page
+      description: |
+        Upgrades to a WebSocket that relays Yjs updates and awareness between
+        everyone editing the page. Needs edit access. Messages are binary; the
+        first byte is the type: 0x01 update, 0x02 awareness, 0x03 snapshot
+        (client: uint32 upTo + state), 0x04 saved (JSON {version}), 0x05 hello
+        (JSON {clientId}), 0x10 init (JSON {seed, peers}), 0x11 synced,
+        0x12 compact (uint32 upTo), 0x13 left (JSON {clientId}), 0x14 seed.
+        Saving still uses PUT /pages/{id}. Rooms live in one server process.
+      responses:
+        "101": { description: Switching protocols }
+        "403": { $ref: "#/components/responses/Error" }
+
   /pages/{id}/move:
     parameters:
       - $ref: "#/components/parameters/PageId"

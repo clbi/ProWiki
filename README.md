@@ -38,7 +38,7 @@ your data stays yours, and sign-in works with Entra ID, Keycloak or built-in acc
 
 | Area | What you get |
 |---|---|
-| Wiki | Page tree, rich text editor with tables, checklists, callouts, images and Mermaid diagrams, page templates, versions with diff and restore, inline comments, @mentions, watchers, page properties (owner, status, classification, review date), approval workflow, page restrictions |
+| Wiki | Page tree, rich text editor with live co-editing (shared cursors), tables, checklists, callouts, images and Mermaid diagrams, page templates, versions with diff and restore, inline comments, @mentions, watchers, page properties (owner, status, classification, review date), approval workflow, page restrictions |
 | Work tracking | Item types with custom fields, configurable workflows, list with a query language, kanban board with swimlanes and WIP limits, saved views, bulk edit, links and hierarchy, attachments, history |
 | Discovery | Idea type with RICE, ICE, value/effort or weighted scoring, ranked list, matrix and funnel, screening questions that create DPIA tasks, promote to epic |
 | Planning | Timeline across spaces with drag to reschedule, milestones and dependency lines |
