@@ -40,6 +40,30 @@ When a space role is too broad, restrict further:
 Restricted content is hidden everywhere: lists, boards, search, the timeline, the risk register, the annual
 wheel, notifications, exports, the assistant and MCP. Space admins always see everything in their space.
 
+## Moving from Jira and Confluence
+
+**Administration > Import** copies a Jira project or a Confluence space from Atlassian Cloud into a ProWiki
+space. Create the space first, then enter the site (such as `https://acme.atlassian.net`), the email of an
+Atlassian account that can see the project or space, an
+[API token](https://id.atlassian.com/manage-profile/security/api-tokens) and the key. The token is used only
+while the import runs and is never saved.
+
+From **Jira** you get every issue with its description, status, priority, labels, due date, assignee,
+reporter, comments, parent and links (blocks, duplicates and others as "relates to"). Issue types and
+statuses are matched by name, and otherwise statuses by their category (to do, in progress, done). An issue
+type the space doesn't have is added. Where Jira allows a parent that ProWiki's hierarchy doesn't, such as a
+sub-task under a task, the two are linked instead.
+
+From **Confluence** you get the current pages with their hierarchy and order, starting from the space's home
+page. Formatting, tables, task lists, panels (as callouts), code blocks and @mentions carry over.
+
+People are matched by email, or else by a display name only one user has. What someone without a match did is
+kept under your name, and their comments start with "Name wrote on date". Imports don't send notifications or
+webhooks. Images and attachments are not copied yet; they show as a placeholder with their name.
+
+Running the same import again adds only issues, comments and pages that are new, so you can import once to
+try it out and again on the day you switch. The import list shows progress and notes about anything skipped.
+
 ## Organisation settings
 
 - **AI settings**: the assistant and the MCP server; see [AI assistant and MCP](ai.md).

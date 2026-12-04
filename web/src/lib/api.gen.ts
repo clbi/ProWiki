@@ -250,6 +250,35 @@ export type GroupMapping = {
   groupId: string
 }
 
+export type Import = {
+  id: string
+  source: 'jira' | 'confluence'
+  site: string
+  externalKey: string
+  spaceId: string
+  spaceKey: string
+  status: 'running' | 'done' | 'failed'
+  created: number
+  skipped: number
+  warnings: string[]
+  error: string
+  createdBy: string | null
+  startedAt: string
+  finishedAt: string | null
+}
+
+export type ImportInput = {
+  source: 'jira' | 'confluence'
+  /** Such as https://acme.atlassian.net */
+  site: string
+  email: string
+  /** Atlassian API token */
+  token: string
+  /** Jira project key or Confluence space key */
+  key: string
+  spaceId: string
+}
+
 export type InboundWebhook = {
   id: string
   spaceId: string

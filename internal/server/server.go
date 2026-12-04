@@ -16,6 +16,7 @@ import (
 	"github.com/clbi/prowiki/internal/auth"
 	"github.com/clbi/prowiki/internal/graphsync"
 	"github.com/clbi/prowiki/internal/httpx"
+	"github.com/clbi/prowiki/internal/importer"
 	"github.com/clbi/prowiki/internal/scim"
 )
 
@@ -83,6 +84,7 @@ type api struct {
 	localAccounts          bool
 	mailer                 auth.Mailer
 	graphSync              *graphsync.Syncer
+	importer               *importer.Service
 	mux                    http.Handler // for tools, which call the API in-process
 }
 
@@ -119,9 +121,10 @@ func New(d Deps) http.Handler {
 		a := &api{log: d.Log, pool: d.Pool, membersCanCreateSpaces: d.MembersCanCreateSpaces, baseURL: strings.TrimSuffix(d.BaseURL, "/"),
 			emailEnabled: d.EmailEnabled, attachments: d.Attachments, version: d.Version,
 			newProvider: d.AIProvider, aiKeys: d.AIKeys, mux: mux, localAccounts: d.LocalAccounts, mailer: d.Mailer,
-			graphSync: d.GraphSync}
+			graphSync: d.GraphSync, importer: &importer.Service{Pool: d.Pool, Log: d.Log, AllowPrivate: d.WebhookAllowPrivate}}
 		a.identityRoutes(mux)
 		a.graphSyncRoutes(mux)
+		a.importRoutes(mux)
 		a.viewRoutes(mux)
 		a.itemRestrictionRoutes(mux)
 		a.userRoutes(mux)

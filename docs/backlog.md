@@ -71,7 +71,7 @@ first. Milestones match section 13 of the [spec](spec.md).
 ## Later
 
 
-- Jira and Confluence importers.
+- Jira and Confluence import: attachments and images, Data Center/Server, Confluence page comments.
 - Outbound GitLab sync (create issues from stories, two-way status).
 - GitHub and Azure DevOps integrations.
 - Real-time collaborative editing.

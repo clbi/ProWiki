@@ -36,6 +36,7 @@ const (
 	SourceMCP     Source = "mcp"
 	SourceAI      Source = "ai"
 	SourceSCIM    Source = "scim"
+	SourceImport  Source = "import"
 	SourceSystem  Source = "system"
 )
 

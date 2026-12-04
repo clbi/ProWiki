@@ -103,8 +103,17 @@ func Send(ctx context.Context, db identity.DB, t Target, kind, actorID, body str
 	return err
 }
 
+type quietKey struct{}
+
+// WithQuiet returns a context in which no notifications are sent, for bulk
+// changes such as an import.
+func WithQuiet(ctx context.Context) context.Context { return context.WithValue(ctx, quietKey{}, true) }
+
 // SendTo is Send, returning the users that were notified.
 func SendTo(ctx context.Context, db identity.DB, t Target, kind, actorID, body string, recipients []string) ([]string, error) {
+	if q, _ := ctx.Value(quietKey{}).(bool); q {
+		return nil, nil
+	}
 	seen := map[string]bool{actorID: true, "": true}
 	var to []string
 	for _, r := range recipients {
