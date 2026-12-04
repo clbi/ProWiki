@@ -821,6 +821,50 @@ export type TemplateProperties = {
   custom: Record<string, string>
 }
 
+export type TrackerConnection = {
+  id: string
+  spaceId: string
+  provider: 'gitlab' | 'github' | 'azure-devops'
+  name: string
+  baseUrl: string
+  project: string
+  workItemType: string
+  autoTypes: string[]
+  enabled: boolean
+  lastPolledAt: string | null
+  lastError: string
+  createdAt: string
+  /** Number of synced items */
+  linked: number
+}
+
+export type TrackerInput = {
+  /** Ignored on update */
+  provider: 'gitlab' | 'github' | 'azure-devops'
+  name: string
+  /** GitLab server, GitHub API (https://api.github.com) or Azure DevOps organization URL; empty for the default */
+  baseUrl: string
+  /** GitLab group/project, GitHub owner/repo or Azure DevOps project */
+  project: string
+  /** Azure DevOps work item type */
+  workItemType?: string
+  /** Access token; empty on update keeps the current one */
+  token: string
+  /** Item type keys whose new items are sent automatically */
+  autoTypes: string[]
+  enabled?: boolean
+}
+
+export type TrackerLink = {
+  connectionId: string
+  connectionName: string
+  provider: 'gitlab' | 'github' | 'azure-devops'
+  externalKey: string
+  url: string
+  state: 'open' | 'closed'
+  syncedAt: string
+}
+
 export type Transition = {
   /** Status name; empty means from any status */
   from: string

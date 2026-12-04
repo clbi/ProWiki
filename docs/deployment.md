@@ -388,3 +388,7 @@ personal API token under **API tokens** and connect their client to
     internal services.
   - Secrets come from your platform's secret store, not from the image or a
     committed file.
+  - `PROWIKI_SECRET_KEY` is a long random value (for example
+    `openssl rand -base64 32`), set only if you use issue sync. It encrypts
+    the stored GitLab, GitHub and Azure DevOps tokens; back it up, because
+    tokens can't be read without it.

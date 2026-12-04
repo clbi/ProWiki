@@ -217,10 +217,16 @@ type quietKey struct{}
 // such as an import.
 func WithQuiet(ctx context.Context) context.Context { return context.WithValue(ctx, quietKey{}, true) }
 
+// Quiet reports whether ctx is from WithQuiet.
+func Quiet(ctx context.Context) bool {
+	q, _ := ctx.Value(quietKey{}).(bool)
+	return q
+}
+
 // Emit records an event for every enabled subscription of the space that
 // wants it and queues the sends. Call it in the transaction of the change.
 func Emit(ctx context.Context, db identity.DB, spaceID, event string, data any) error {
-	if q, _ := ctx.Value(quietKey{}).(bool); q {
+	if Quiet(ctx) {
 		return nil
 	}
 	rows, err := db.Query(ctx, `SELECT w.id, s.key FROM webhook_subscriptions w JOIN spaces s ON s.id = w.space_id

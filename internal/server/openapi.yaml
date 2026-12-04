@@ -1530,6 +1530,65 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
 
+  /items/{item}/tracker:
+    get:
+      operationId: getItemTracker
+      summary: The item's synced issue, and the connections it can be sent to
+      parameters:
+        - { name: item, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [link, connections]
+                properties:
+                  link:
+                    nullable: true
+                    allOf: [{ $ref: "#/components/schemas/TrackerLink" }]
+                  connections:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, provider]
+                      properties:
+                        id: { type: string, format: uuid }
+                        name: { type: string }
+                        provider: { type: string, enum: [gitlab, github, azure-devops] }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: sendItemToTracker
+      summary: Create the item's issue in a connected project now, or update it
+      parameters:
+        - { name: item, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [connectionId], properties: { connectionId: { type: string, format: uuid } } }
+      responses:
+        "200":
+          description: Synced
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [link]
+                properties:
+                  link: { $ref: "#/components/schemas/TrackerLink" }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: unlinkItemFromTracker
+      summary: Stop syncing the item; the issue stays
+      parameters:
+        - { name: item, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Unlinked }
+        "404": { $ref: "#/components/responses/Error" }
+
   /items/{item}/history:
     parameters:
       - $ref: "#/components/parameters/ItemKey"
@@ -2068,6 +2127,73 @@ paths:
                   duplicate: { type: boolean }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+
+  /spaces/{key}/trackers:
+    get:
+      operationId: listTrackers
+      summary: Issue sync connections to GitLab, GitHub and Azure DevOps (space admins)
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [connections, secretKeySet]
+                properties:
+                  connections: { type: array, items: { $ref: "#/components/schemas/TrackerConnection" } }
+                  secretKeySet: { type: boolean, description: Whether PROWIKI_SECRET_KEY is set; tokens can only be stored when it is }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createTracker
+      summary: Connect a project; the token is checked and stored encrypted (space admins)
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TrackerInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TrackerConnection" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /spaces/{key}/trackers/{id}:
+    put:
+      operationId: updateTracker
+      summary: Change a connection's name, automatic types, enabled flag or token (space admins)
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TrackerInput" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TrackerConnection" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteTracker
+      summary: Remove a connection; issues stay in the tracker (space admins)
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Removed }
+        "404": { $ref: "#/components/responses/Error" }
 
   /spaces/{key}/webhooks:
     parameters:
@@ -3100,6 +3226,46 @@ components:
           schema: { $ref: "#/components/schemas/ItemView" }
 
   schemas:
+    TrackerInput:
+      type: object
+      required: [provider, name, baseUrl, project, token, autoTypes]
+      properties:
+        provider: { type: string, enum: [gitlab, github, azure-devops], description: Ignored on update }
+        name: { type: string }
+        baseUrl: { type: string, description: "GitLab server, GitHub API (https://api.github.com) or Azure DevOps organization URL; empty for the default" }
+        project: { type: string, description: "GitLab group/project, GitHub owner/repo or Azure DevOps project" }
+        workItemType: { type: string, x-optional: true, description: Azure DevOps work item type, default User Story }
+        token: { type: string, description: Access token; empty on update keeps the current one }
+        autoTypes: { type: array, items: { type: string }, description: Item type keys whose new items are sent automatically }
+        enabled: { type: boolean, x-optional: true }
+    TrackerConnection:
+      type: object
+      required: [id, spaceId, provider, name, baseUrl, project, workItemType, autoTypes, enabled, lastPolledAt, lastError, createdAt, linked]
+      properties:
+        id: { type: string, format: uuid }
+        spaceId: { type: string, format: uuid }
+        provider: { type: string, enum: [gitlab, github, azure-devops] }
+        name: { type: string }
+        baseUrl: { type: string }
+        project: { type: string }
+        workItemType: { type: string }
+        autoTypes: { type: array, items: { type: string } }
+        enabled: { type: boolean }
+        lastPolledAt: { type: string, format: date-time, nullable: true }
+        lastError: { type: string }
+        createdAt: { type: string, format: date-time }
+        linked: { type: integer, description: Number of synced items }
+    TrackerLink:
+      type: object
+      required: [connectionId, connectionName, provider, externalKey, url, state, syncedAt]
+      properties:
+        connectionId: { type: string, format: uuid }
+        connectionName: { type: string }
+        provider: { type: string, enum: [gitlab, github, azure-devops] }
+        externalKey: { type: string }
+        url: { type: string }
+        state: { type: string, enum: [open, closed] }
+        syncedAt: { type: string, format: date-time }
     ImportInput:
       type: object
       required: [source, site, email, token, key, spaceId]

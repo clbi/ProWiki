@@ -289,6 +289,9 @@ func Create(ctx context.Context, db identity.DB, spaceID, reporterID string, n N
 	if err := onCreated(ctx, db, it); err != nil {
 		return Item{}, err
 	}
+	if err := runChangeHooks(ctx, db, it, ChangeCreated, nil); err != nil {
+		return Item{}, err
+	}
 	if err := emit(ctx, db, it, TriggerCreated, nil); err != nil {
 		return Item{}, err
 	}
@@ -515,6 +518,13 @@ func Update(ctx context.Context, db identity.DB, id string, patch Patch) (Item, 
 		if err := outbound.Emit(ctx, db, after.SpaceID, "item.updated", map[string]any{"item": after, "changes": changes}); err != nil {
 			return Item{}, err
 		}
+		fields := make([]string, len(changes))
+		for i, c := range changes {
+			fields[i] = c.Field
+		}
+		if err := runChangeHooks(ctx, db, after, ChangeUpdated, fields); err != nil {
+			return Item{}, err
+		}
 	}
 	return after, audit.Record(ctx, db, audit.Entry{Action: "item.update", ObjectType: "item", ObjectID: id, SpaceID: &before.SpaceID,
 		Metadata: map[string]any{"key": after.Key, "changes": changes}})
@@ -575,6 +585,9 @@ func Move(ctx context.Context, db identity.DB, id, toStatus string, role authz.R
 		if err := h(ctx, db, after); err != nil {
 			return Item{}, err
 		}
+	}
+	if err := runChangeHooks(ctx, db, after, ChangeTransitioned, []string{"status"}); err != nil {
+		return Item{}, err
 	}
 	if err := outbound.Emit(ctx, db, after.SpaceID, "item.transitioned", map[string]any{"item": after, "from": it.StatusName, "to": to.Name}); err != nil {
 		return Item{}, err

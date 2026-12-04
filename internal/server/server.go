@@ -18,6 +18,7 @@ import (
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/importer"
 	"github.com/clbi/prowiki/internal/scim"
+	"github.com/clbi/prowiki/internal/trackers"
 )
 
 //go:embed openapi.yaml
@@ -66,6 +67,9 @@ type Deps struct {
 	LocalAccounts bool
 	// Mailer sends invite emails when EmailEnabled is set.
 	Mailer auth.Mailer
+	// Trackers syncs items to GitLab, GitHub and Azure DevOps issues; nil
+	// builds one without a secret key.
+	Trackers *trackers.Service
 	// GraphSync syncs group members from Microsoft Graph; nil when off.
 	GraphSync *graphsync.Syncer
 }
@@ -85,6 +89,7 @@ type api struct {
 	mailer                 auth.Mailer
 	graphSync              *graphsync.Syncer
 	importer               *importer.Service
+	trackers               *trackers.Service
 	mux                    http.Handler // for tools, which call the API in-process
 }
 
@@ -123,6 +128,11 @@ func New(d Deps) http.Handler {
 			newProvider: d.AIProvider, aiKeys: d.AIKeys, mux: mux, localAccounts: d.LocalAccounts, mailer: d.Mailer,
 			graphSync: d.GraphSync, importer: &importer.Service{Pool: d.Pool, Log: d.Log, AllowPrivate: d.WebhookAllowPrivate}}
 		a.identityRoutes(mux)
+		a.trackers = d.Trackers
+		if a.trackers == nil {
+			a.trackers = &trackers.Service{Pool: d.Pool, Log: d.Log, BaseURL: d.BaseURL, AllowPrivate: d.WebhookAllowPrivate}
+		}
+		a.trackerRoutes(mux)
 		a.graphSyncRoutes(mux)
 		a.importRoutes(mux)
 		a.viewRoutes(mux)

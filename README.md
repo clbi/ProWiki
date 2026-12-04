@@ -45,7 +45,7 @@ your data stays yours, and sign-in works with Entra ID, Keycloak or built-in acc
 | Risk | One risk matrix for the organisation, inherent and residual scoring, treatment, acceptance with approval above appetite, register and heat maps |
 | Compliance | Framework library (ISO 27001, ISO 27701, GDPR, NIS2) or your own import, controls with owners, tests and evidence, Statement of Applicability, coverage |
 | Management systems | ISMS and PIMS templates, annual wheel, recurring work with lead time, control tests scheduled automatically |
-| Integrations | Import from Jira and Confluence Cloud, GitLab webhooks, generic inbound and outbound webhooks, automation rules, Excel and CSV exports, full space export |
+| Integrations | Issue sync to GitLab, GitHub and Azure DevOps, import from Jira and Confluence Cloud, GitLab webhooks, generic inbound and outbound webhooks, automation rules, Excel and CSV exports, full space export |
 | AI | In-app assistant on AWS Bedrock, the Claude API, Azure OpenAI, OpenAI or an OpenAI-compatible server, with proposals you confirm, MCP server with OAuth sign-in for Copilot, Claude and other clients, per-space opt-out, run log |
 | Platform | Single binary with the frontend embedded, Postgres (Supabase works), OIDC with Entra ID and Keycloak, SCIM provisioning, local accounts, API tokens, OpenAPI spec, audit log |
 
@@ -103,6 +103,7 @@ follow the [deployment guide](docs/deployment.md).
 | `PROWIKI_SMTP_USERNAME`, `PROWIKI_SMTP_PASSWORD` | (empty) | SMTP login, if the server needs one. |
 | `PROWIKI_SMTP_FROM` | (required with a host) | Sender address, e.g. `ProWiki <prowiki@example.com>`. |
 | `PROWIKI_DIGEST_HOUR` | `7` | Hour of day (server time zone) when daily digests are sent. |
+| `PROWIKI_SECRET_KEY` | | Passphrase that encrypts stored access tokens, such as for issue sync. Required to connect GitLab, GitHub or Azure DevOps projects. Keep it stable: changing it makes stored tokens unreadable. |
 | `PROWIKI_WEBHOOK_ALLOW_PRIVATE` | `false` | Let outbound webhooks call private and loopback addresses. Off so space admins cannot reach internal services. |
 | `PROWIKI_ATTACHMENT_MAX_MB` | `25` | Largest file users can attach to pages and items. |
 | `PROWIKI_S3_BUCKET` | | Store attachment content in this S3-compatible bucket instead of Postgres. Files uploaded before stay where they are. |

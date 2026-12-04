@@ -30,6 +30,24 @@ ProWiki links the branches, merge requests and commits to the item, where they a
 Add automation rules to move the work: for example, *when a merge request is opened, move to In review*,
 and *when it is merged, move to Done*. Every delivery is logged and can be replayed.
 
+## Issue sync with GitLab, GitHub and Azure DevOps
+
+Product managers shape stories in ProWiki; developers work on issues in their own tracker. Under **Space settings >
+Issue sync**, a space admin connects a GitLab project, a GitHub repository or an Azure DevOps project with an
+access token (stored encrypted; the server needs `PROWIKI_SECRET_KEY`).
+
+- Pick item types to send automatically, such as Story. Any other item can be sent from its page with
+  **Create issue in GitLab** (or GitHub, Azure DevOps).
+- ProWiki keeps the issue's title, description (as Markdown, or HTML in Azure DevOps) and labels up to date,
+  with a link back to the item. Edit those in ProWiki: changes made in the tracker are overwritten.
+- Moving the item to a done status closes the issue, and moving it back reopens it. Closing or reopening the
+  issue in the tracker moves the item, checked every two minutes, so ProWiki needs no public address.
+- The item page shows the issue and its state. **Stop syncing** keeps the issue but stops updates.
+
+Tokens: GitLab needs the `api` scope, GitHub a fine-grained token with read and write access to issues, and
+Azure DevOps a personal access token with Work Items (read and write). In Azure DevOps choose the work item type
+(User Story by default); its done and active states are found automatically.
+
 ## Inbound webhooks
 
 **Settings > Webhooks** accepts JSON from other tools, such as monitoring or a service desk. Map paths in the
