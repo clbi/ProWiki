@@ -130,6 +130,26 @@ Entra leaves the claim out; in that case, under **Enterprise applications >
 ProWiki > Properties**, assign groups to the application and change the
 groups claim to **Groups assigned to the application**.
 
+#### Group sync with Microsoft Graph (optional)
+
+Group claims only change when a user signs in. With Graph sync, ProWiki reads
+the members of every mapped Entra group from Microsoft Graph each hour, so
+someone removed from a group in Entra loses access within the hour. It also
+reads a user's groups from Graph at sign-in when they are in too many for the
+token, so the 200-group limit above no longer matters.
+
+1. Under **API permissions**, add the Microsoft Graph **application**
+   permission `GroupMember.Read.All` and grant admin consent.
+2. Set `PROWIKI_OIDC_ENTRA_GRAPH_SYNC=true`. ProWiki uses the same client id
+   and secret, with the client credentials flow.
+3. Map Entra groups as above. Nested groups count: a user in a group inside a
+   mapped group is a member.
+
+**Administration > Users > Group sync** shows the last run and has a **Sync
+now** button. Only members from sign-in are changed, never members added in
+ProWiki or by SCIM. If Graph can't return a group, that group is left as it
+is. Use either Graph sync or SCIM for groups, not both.
+
 #### Provisioning users and groups with SCIM (optional)
 
 With SCIM, Entra creates users before their first sign-in, disables them when

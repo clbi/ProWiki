@@ -4,7 +4,7 @@ import { X } from 'lucide-react'
 import { UserPicker } from '../components/ItemBits'
 import { Button, ErrorText, Input, Select } from '../components/ui'
 import { type AdminUser, api, type Group, type PasswordLink, type User } from '../lib/api'
-import type { SCIMToken } from '../lib/api.gen'
+import type { GraphSync, SCIMToken } from '../lib/api.gen'
 import { useMe } from '../lib/session'
 
 type UsersView = { users: AdminUser[]; localAccounts: boolean; emailEnabled: boolean }
@@ -51,6 +51,7 @@ export function Users() {
       )}
       <Groups />
       <Provisioning />
+      <GraphSyncPanel />
     </div>
   )
 }
@@ -120,6 +121,44 @@ function Provisioning() {
           ))}
         </ul>
       )}
+    </section>
+  )
+}
+
+/** Group sync from Microsoft Graph, shown only when an Entra provider has it turned on. */
+function GraphSyncPanel() {
+  const qc = useQueryClient()
+  const data = useQuery({ queryKey: ['graph-sync'], queryFn: () => api<GraphSync>('/admin/graph-sync') })
+  const run = useMutation({
+    mutationFn: () => api<GraphSync>('/admin/graph-sync', { method: 'POST' }),
+    onSuccess: (r) => {
+      qc.setQueryData(['graph-sync'], r)
+      qc.invalidateQueries({ queryKey: ['groups'] })
+    },
+  })
+  if (!data.data?.enabled) return null
+  const st = data.data.status
+  return (
+    <section className="mt-10">
+      <h2 className="text-xl font-semibold tracking-tight">Group sync (Microsoft Graph)</h2>
+      <p className="mt-1 text-sm text-slate-600">
+        Members of mapped Entra groups are read from Microsoft Graph every hour, so people who leave a group lose access without signing in again.
+        Provider: {data.data.providers.join(', ')}.
+      </p>
+      <div className="mt-3 flex items-center gap-3 text-sm">
+        <Button type="button" onClick={() => run.mutate()} disabled={run.isPending}>
+          {run.isPending ? 'Syncing…' : 'Sync now'}
+        </Button>
+        {st ? (
+          <span className={st.ok ? 'text-slate-600' : 'text-red-700'}>
+            Last run {new Date(st.ranAt).toLocaleString()}: {st.groups} groups, {st.added} added, {st.removed} removed
+            {st.error ? `. ${st.error}` : ''}
+          </span>
+        ) : (
+          <span className="text-slate-500">Not run yet.</span>
+        )}
+      </div>
+      <ErrorText error={run.error} />
     </section>
   )
 }

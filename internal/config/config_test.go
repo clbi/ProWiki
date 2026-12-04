@@ -72,6 +72,7 @@ func TestLoadProviders(t *testing.T) {
 		"PROWIKI_OIDC_ENTRA_TENANT_ID":     "t1",
 		"PROWIKI_OIDC_ENTRA_CLIENT_ID":     "id",
 		"PROWIKI_OIDC_ENTRA_CLIENT_SECRET": "secret",
+		"PROWIKI_OIDC_ENTRA_GRAPH_SYNC":    "true",
 		"PROWIKI_OIDC_KC_TYPE":             "keycloak",
 		"PROWIKI_OIDC_KC_ISSUER":           "https://kc.example.com/realms/acme/",
 		"PROWIKI_OIDC_KC_CLIENT_ID":        "prowiki",
@@ -85,7 +86,7 @@ func TestLoadProviders(t *testing.T) {
 		t.Fatalf("got %d providers", len(c.OIDCProviders))
 	}
 	e, k := c.OIDCProviders[0], c.OIDCProviders[1]
-	if e.Issuer != "https://login.microsoftonline.com/t1/v2.0" || e.Name != "Microsoft" || e.GroupsClaim != "groups" {
+	if e.Issuer != "https://login.microsoftonline.com/t1/v2.0" || e.Name != "Microsoft" || e.GroupsClaim != "groups" || !e.GraphSync || e.TenantID != "t1" {
 		t.Fatalf("entra: %+v", e)
 	}
 	if k.Issuer != "https://kc.example.com/realms/acme" || k.Name != "Keycloak" || k.GroupsClaim != "roles" {
@@ -98,6 +99,8 @@ func TestLoadProvidersErrors(t *testing.T) {
 		"entra without tenant": {"PROWIKI_OIDC_PROVIDERS": "entra", "PROWIKI_OIDC_ENTRA_CLIENT_ID": "a", "PROWIKI_OIDC_ENTRA_CLIENT_SECRET": "b"},
 		"missing secret":       {"PROWIKI_OIDC_PROVIDERS": "kc", "PROWIKI_OIDC_KC_TYPE": "keycloak", "PROWIKI_OIDC_KC_ISSUER": "https://x", "PROWIKI_OIDC_KC_CLIENT_ID": "a"},
 		"unknown type":         {"PROWIKI_OIDC_PROVIDERS": "x", "PROWIKI_OIDC_X_TYPE": "saml"},
+		"graph sync on keycloak": {"PROWIKI_OIDC_PROVIDERS": "kc", "PROWIKI_OIDC_KC_TYPE": "keycloak", "PROWIKI_OIDC_KC_ISSUER": "https://x",
+			"PROWIKI_OIDC_KC_CLIENT_ID": "a", "PROWIKI_OIDC_KC_CLIENT_SECRET": "b", "PROWIKI_OIDC_KC_GRAPH_SYNC": "true"},
 	}
 	for name, m := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -106,5 +109,19 @@ func TestLoadProvidersErrors(t *testing.T) {
 				t.Fatal("expected error")
 			}
 		})
+	}
+}
+
+func TestEntraTenantFromIssuer(t *testing.T) {
+	c, err := load(env(map[string]string{
+		"PROWIKI_DATABASE_URL":             "x",
+		"PROWIKI_OIDC_PROVIDERS":           "entra",
+		"PROWIKI_OIDC_ENTRA_ISSUER":        "https://login.microsoftonline.com/abc-123/v2.0",
+		"PROWIKI_OIDC_ENTRA_CLIENT_ID":     "id",
+		"PROWIKI_OIDC_ENTRA_CLIENT_SECRET": "secret",
+		"PROWIKI_OIDC_ENTRA_GRAPH_SYNC":    "1",
+	}))
+	if err != nil || c.OIDCProviders[0].TenantID != "abc-123" || !c.OIDCProviders[0].GraphSync {
+		t.Fatalf("%+v %v", c.OIDCProviders, err)
 	}
 }

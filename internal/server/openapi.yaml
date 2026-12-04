@@ -208,6 +208,32 @@ paths:
         "204": { description: Revoked }
         "404": { $ref: "#/components/responses/Error" }
 
+  /admin/graph-sync:
+    get:
+      operationId: getGraphSync
+      summary: Microsoft Graph group sync settings and the last run (admins)
+      description: >
+        With PROWIKI_OIDC_<ID>_GRAPH_SYNC=true on an Entra provider, ProWiki reads the members of mapped Entra groups
+        from Microsoft Graph every hour, and reads a user's groups from Graph at sign-in when the token has too many.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GraphSync" }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: runGraphSync
+      summary: Run the group sync now (admins)
+      responses:
+        "200":
+          description: The result
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GraphSync" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
   /users:
     get:
       operationId: searchUsers
@@ -3024,6 +3050,26 @@ components:
           schema: { $ref: "#/components/schemas/ItemView" }
 
   schemas:
+    GraphSync:
+      type: object
+      required: [enabled, providers, status]
+      properties:
+        enabled: { type: boolean }
+        providers: { type: array, items: { type: string } }
+        status:
+          nullable: true
+          allOf: [{ $ref: "#/components/schemas/GraphSyncStatus" }]
+    GraphSyncStatus:
+      type: object
+      required: [ranAt, ok, groups, added, removed, duration]
+      properties:
+        ranAt: { type: string, format: date-time }
+        ok: { type: boolean }
+        error: { type: string, x-optional: true }
+        groups: { type: integer }
+        added: { type: integer }
+        removed: { type: integer }
+        duration: { type: string }
     SCIMToken:
       type: object
       properties:

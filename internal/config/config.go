@@ -88,6 +88,12 @@ type OIDCProvider struct {
 	ClientSecret string
 	GroupsClaim  string   // token claim holding group ids
 	Scopes       []string // requested scopes
+	// TenantID is the Entra directory id.
+	TenantID string
+	// GraphSync reads group members from Microsoft Graph (Entra only):
+	// hourly for mapped groups, and at sign-in when the token has too many
+	// groups to list them.
+	GraphSync bool
 }
 
 // SecureCookies reports whether cookies should be marked Secure.
@@ -219,12 +225,18 @@ func loadProviders(getenv func(string) string) ([]OIDCProvider, error) {
 		}
 		switch p.Type {
 		case "entra":
+			p.TenantID = key("TENANT_ID")
+			if p.TenantID == "" {
+				// https://login.microsoftonline.com/<tenant>/v2.0
+				if rest, ok := strings.CutPrefix(p.Issuer, "https://login.microsoftonline.com/"); ok {
+					p.TenantID, _, _ = strings.Cut(rest, "/")
+				}
+			}
 			if p.Issuer == "" {
-				tenant := key("TENANT_ID")
-				if tenant == "" {
+				if p.TenantID == "" {
 					return nil, fmt.Errorf("provider %s: set PROWIKI_OIDC_%s_TENANT_ID or _ISSUER", id, strings.ToUpper(id))
 				}
-				p.Issuer = "https://login.microsoftonline.com/" + tenant + "/v2.0"
+				p.Issuer = "https://login.microsoftonline.com/" + p.TenantID + "/v2.0"
 			}
 			p.Name = valueOr(p.Name, "Microsoft")
 		case "keycloak":
@@ -236,6 +248,13 @@ func loadProviders(getenv func(string) string) ([]OIDCProvider, error) {
 		}
 		if p.Issuer == "" || p.ClientID == "" || p.ClientSecret == "" {
 			return nil, fmt.Errorf("provider %s: issuer, client id and client secret are required", id)
+		}
+		var err error
+		if p.GraphSync, err = parseBool(key("GRAPH_SYNC"), false); err != nil {
+			return nil, fmt.Errorf("PROWIKI_OIDC_%s_GRAPH_SYNC: %w", strings.ToUpper(id), err)
+		}
+		if p.GraphSync && (p.Type != "entra" || p.TenantID == "") {
+			return nil, fmt.Errorf("provider %s: GRAPH_SYNC needs an entra provider with a tenant id", id)
 		}
 		p.Scopes = []string{"openid", "profile", "email"}
 		if extra := key("SCOPES"); extra != "" {

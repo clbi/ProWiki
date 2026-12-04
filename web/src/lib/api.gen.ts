@@ -221,6 +221,22 @@ export type GitLabIntegration = {
   secret?: string
 }
 
+export type GraphSync = {
+  enabled: boolean
+  providers: string[]
+  status: GraphSyncStatus | null
+}
+
+export type GraphSyncStatus = {
+  ranAt: string
+  ok: boolean
+  error?: string
+  groups: number
+  added: number
+  removed: number
+  duration: string
+}
+
 export type Group = {
   id: string
   name: string
