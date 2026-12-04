@@ -9,6 +9,7 @@ import { Button, ErrorText, Input, Select } from '../components/ui'
 import { api, type RiskMatrix, type RiskRow } from '../lib/api'
 import { matrixProblem, resizeMatrix, riskMatrixSettingsQuery, riskRegisterQuery, treatmentLabel } from '../lib/risks'
 import { spacesQuery } from '../lib/spaces'
+import { ExportLinks } from '../components/ExportLinks'
 
 export type RisksView = 'register' | 'matrix'
 
@@ -42,6 +43,7 @@ export function Risks({ space, open, view }: { space: string; open: boolean; vie
                 </option>
               ))}
             </Select>
+            <ExportLinks path="/exports/risks" params={{ space, open: open ? '' : 'false' }} />
           </>
         )}
       </div>

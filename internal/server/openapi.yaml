@@ -2358,6 +2358,115 @@ paths:
       responses:
         "200": { description: Runs }
 
+  /exports/risks:
+    get:
+      operationId: exportRisks
+      summary: Export the risk register
+      parameters:
+        - name: format
+          in: query
+          schema: { type: string, enum: [csv, xlsx], default: csv }
+        - name: space
+          in: query
+          schema: { type: string }
+          description: Space key
+        - name: open
+          in: query
+          schema: { type: string }
+          description: 'Set to false to include closed risks'
+      responses:
+        "200":
+          description: The register as CSV (UTF-8 with BOM) or an Excel workbook
+          content:
+            text/csv: {}
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet: {}
+
+  /exports/items:
+    get:
+      operationId: exportItems
+      summary: Export items matching a query (at most 1000)
+      parameters:
+        - name: format
+          in: query
+          schema: { type: string, enum: [csv, xlsx], default: csv }
+        - name: space
+          in: query
+          schema: { type: string }
+          description: Space key
+        - name: q
+          in: query
+          schema: { type: string }
+          description: Query
+      responses:
+        "200":
+          description: The register as CSV (UTF-8 with BOM) or an Excel workbook
+          content:
+            text/csv: {}
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet: {}
+
+  /spaces/{key}/exports/controls:
+    get:
+      operationId: exportControls
+      summary: Export the controls of a space
+      parameters:
+        - name: format
+          in: query
+          schema: { type: string, enum: [csv, xlsx], default: csv }
+      responses:
+        "200":
+          description: The register as CSV (UTF-8 with BOM) or an Excel workbook
+          content:
+            text/csv: {}
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet: {}
+
+  /spaces/{key}/exports/pages:
+    get:
+      operationId: exportPageRegister
+      summary: Export the page register of a space
+      parameters:
+        - name: format
+          in: query
+          schema: { type: string, enum: [csv, xlsx], default: csv }
+      responses:
+        "200":
+          description: The register as CSV (UTF-8 with BOM) or an Excel workbook
+          content:
+            text/csv: {}
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet: {}
+
+  /spaces/{key}/exports/soa:
+    get:
+      operationId: exportSoA
+      summary: Export the Statement of Applicability
+      parameters:
+        - name: format
+          in: query
+          schema: { type: string, enum: [csv, xlsx], default: csv }
+        - name: framework
+          in: query
+          schema: { type: string }
+          description: Framework key (required)
+      responses:
+        "200":
+          description: The register as CSV (UTF-8 with BOM) or an Excel workbook
+          content:
+            text/csv: {}
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet: {}
+
+  /spaces/{key}/export:
+    get:
+      operationId: exportSpace
+      summary: Export a whole space as a ZIP (space admins)
+      description: |
+        manifest.json, the space configuration as JSON files, pages/<id>.json
+        and items/<KEY>.json with comments, versions or history, and
+        attachments/<id>/<filename>. Recorded in the audit log.
+      responses:
+        "200":
+          description: ZIP archive
+          content:
+            application/zip: {}
+
   /space-templates:
     get:
       operationId: listSpaceTemplates

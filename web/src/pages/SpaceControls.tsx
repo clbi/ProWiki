@@ -8,6 +8,7 @@ import { Avatar, UserPicker } from '../components/ItemBits'
 import { Button, ErrorText, Input, Select } from '../components/ui'
 import { api, type Control, type ControlInput, type ControlLinkKind, type ControlStatus, type Effectiveness, type RequirementRef, type UserRef } from '../lib/api'
 import { controlStatuses, controlsQuery, effectivenessLabels, emptyControl, filterControls, inputOfControl, nextRef } from '../lib/controls'
+import { ExportLinks } from '../components/ExportLinks'
 
 /** Control catalog of a space (spec 5.3). */
 export function SpaceControls({ spaceKey }: { spaceKey: string }) {
@@ -28,8 +29,11 @@ export function SpaceControls({ spaceKey }: { spaceKey: string }) {
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-semibold tracking-tight">Controls</h1>
         <span className="text-sm text-slate-500">{controls.length} in this space</span>
+        <span className="ml-auto">
+          <ExportLinks path={`/spaces/${spaceKey}/exports/controls`} />
+        </span>
         {canEdit && (
-          <Button className="ml-auto" onClick={() => setSelected('new')}>
+          <Button onClick={() => setSelected('new')}>
             <Plus className="size-4" aria-hidden /> New control
           </Button>
         )}
