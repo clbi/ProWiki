@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@plugin "@tailwindcss/typography";
 
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -17,4 +18,42 @@ body,
 
 body {
   @apply bg-slate-50 text-slate-900 antialiased;
+}
+
+/* Rich text editor */
+.tiptap {
+  @apply min-h-64 outline-none;
+}
+.tiptap p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  @apply pointer-events-none float-left h-0 text-slate-400;
+}
+.tiptap ul[data-type="taskList"] {
+  @apply list-none pl-0;
+}
+.tiptap ul[data-type="taskList"] li {
+  @apply my-1 flex items-start gap-2;
+}
+.tiptap ul[data-type="taskList"] li p {
+  @apply my-0;
+}
+.tiptap ul[data-type="taskList"] li > label {
+  @apply mt-0.5;
+}
+.tiptap ul[data-type="taskList"] li > div {
+  @apply flex-1;
+}
+.tiptap table {
+  @apply w-full table-fixed border-collapse;
+}
+.tiptap td,
+.tiptap th {
+  @apply relative border border-slate-300 px-2 py-1 align-top;
+}
+.tiptap th {
+  @apply bg-slate-50 font-semibold;
+}
+.tiptap .selectedCell::after {
+  content: "";
+  @apply pointer-events-none absolute inset-0 bg-brand-100/50;
 }

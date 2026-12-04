@@ -77,6 +77,7 @@ func New(d Deps) http.Handler {
 		a := &api{log: d.Log, pool: d.Pool, membersCanCreateSpaces: d.MembersCanCreateSpaces}
 		a.identityRoutes(mux)
 		a.spaceRoutes(mux)
+		a.pageRoutes(mux)
 	}
 
 	mux.Handle("/", d.Frontend)

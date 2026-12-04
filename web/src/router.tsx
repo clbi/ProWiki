@@ -2,8 +2,9 @@ import type { QueryClient } from '@tanstack/react-query'
 import { createRootRouteWithContext, createRoute, createRouter, Outlet, redirect } from '@tanstack/react-router'
 import { Layout } from './components/Layout'
 import { Home } from './pages/Home'
+import { LazyPageScreen } from './pages/LazyPageScreen'
 import { Login } from './pages/Login'
-import { SpacePage } from './pages/Space'
+import { SpaceLayout, SpaceOverview } from './pages/Space'
 import { Spaces } from './pages/Spaces'
 import { Tokens } from './pages/Tokens'
 import { meQuery } from './lib/session'
@@ -44,12 +45,32 @@ const spaceRoute = createRoute({
   path: '/spaces/$key',
   component: function SpaceRoute() {
     const { key } = spaceRoute.useParams()
-    return <SpacePage key={key} spaceKey={key} />
+    return <SpaceLayout key={key} spaceKey={key} />
+  },
+})
+const spaceIndexRoute = createRoute({
+  getParentRoute: () => spaceRoute,
+  path: '/',
+  component: function SpaceIndex() {
+    const { key } = spaceRoute.useParams()
+    return <SpaceOverview spaceKey={key} />
+  },
+})
+const pageRoute = createRoute({
+  getParentRoute: () => spaceRoute,
+  path: 'pages/$pageId',
+  validateSearch: (s: Record<string, unknown>): { edit?: boolean } => ({
+    edit: s.edit === true || s.edit === 'true' ? true : undefined,
+  }),
+  component: function PageRoute() {
+    const { key, pageId } = pageRoute.useParams()
+    const { edit } = pageRoute.useSearch()
+    return <LazyPageScreen key={pageId} spaceKey={key} pageId={pageId} edit={!!edit} />
   },
 })
 const tokensRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/tokens', component: Tokens })
 
-export const routeTree = rootRoute.addChildren([loginRoute, appRoute.addChildren([homeRoute, spacesRoute, spaceRoute, tokensRoute])])
+export const routeTree = rootRoute.addChildren([loginRoute, appRoute.addChildren([homeRoute, spacesRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute]), tokensRoute])])
 
 export function createAppRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient } })

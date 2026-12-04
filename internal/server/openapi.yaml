@@ -309,6 +309,183 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
 
+  /spaces/{key}/pages:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+    get:
+      operationId: listPages
+      summary: Page tree of a space (only pages the caller can view)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [pages]
+                properties:
+                  pages: { type: array, items: { $ref: "#/components/schemas/PageNode" } }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createPage
+      summary: Create a page (space editor; edit permission on the parent)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: { type: string, minLength: 1, maxLength: 300 }
+                parentId: { type: [string, "null"], format: uuid }
+                body: { $ref: "#/components/schemas/Document" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Page" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /pages/{id}:
+    parameters:
+      - $ref: "#/components/parameters/PageId"
+    get:
+      operationId: getPage
+      summary: A page with content, breadcrumb and the caller's permissions
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PageView" }
+        "404": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: updatePage
+      summary: Save a new version. Fails with 409 if the page changed since baseVersion.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, baseVersion]
+              properties:
+                title: { type: string, minLength: 1, maxLength: 300 }
+                body: { $ref: "#/components/schemas/Document" }
+                baseVersion: { type: integer }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PageView" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deletePage
+      summary: Delete a page and its descendants
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /pages/{id}/move:
+    parameters:
+      - $ref: "#/components/parameters/PageId"
+    post:
+      operationId: movePage
+      summary: Move a page under a new parent (null for root) at an index among its siblings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                parentId: { type: [string, "null"], format: uuid }
+                index: { type: integer, minimum: 0 }
+      responses:
+        "204": { description: Moved }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /pages/{id}/versions:
+    parameters:
+      - $ref: "#/components/parameters/PageId"
+    get:
+      operationId: listPageVersions
+      summary: Versions of a page, newest first
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [versions]
+                properties:
+                  versions: { type: array, items: { $ref: "#/components/schemas/PageVersion" } }
+
+  /pages/{id}/versions/{version}:
+    parameters:
+      - $ref: "#/components/parameters/PageId"
+      - { name: version, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    get:
+      operationId: getPageVersion
+      summary: One version with content and plain text
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PageVersion" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /pages/{id}/versions/{version}/restore:
+    parameters:
+      - $ref: "#/components/parameters/PageId"
+      - { name: version, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    post:
+      operationId: restorePageVersion
+      summary: Save an old version's content as a new version
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PageView" }
+
+  /pages/{id}/restrictions:
+    parameters:
+      - $ref: "#/components/parameters/PageId"
+    get:
+      operationId: getPageRestrictions
+      summary: Restrictions set directly on the page
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Restrictions" }
+    put:
+      operationId: setPageRestrictions
+      summary: |
+        Replace the page's restrictions (edit permission). Restrictions are inherited and only narrow
+        access. Editors who are not space admins must keep themselves included.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Restrictions" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Restrictions" }
+        "400": { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     session:
@@ -325,6 +502,12 @@ components:
       in: path
       required: true
       schema: { type: string, pattern: "^[A-Za-z][A-Za-z0-9]{1,9}$" }
+
+    PageId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
 
   responses:
     Error:
@@ -437,3 +620,83 @@ components:
         name: { type: string }
         email: { type: string }
         role: { $ref: "#/components/schemas/SpaceRole" }
+
+    Document:
+      type: object
+      description: Rich text document (TipTap/ProseMirror JSON) with type "doc". At most 1 MiB.
+      required: [type]
+      properties:
+        type: { const: doc }
+        content: { type: array, items: { type: object } }
+
+    PageNode:
+      type: object
+      required: [id, parentId, position, title, canEdit, restricted]
+      properties:
+        id: { type: string, format: uuid }
+        parentId: { type: [string, "null"], format: uuid }
+        position: { type: integer }
+        title: { type: string }
+        canEdit: { type: boolean }
+        restricted: { type: boolean }
+
+    Page:
+      type: object
+      required: [id, spaceId, parentId, position, title, body, version, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        spaceId: { type: string, format: uuid }
+        parentId: { type: [string, "null"], format: uuid }
+        position: { type: integer }
+        title: { type: string }
+        body: { $ref: "#/components/schemas/Document" }
+        version: { type: integer }
+        createdBy: { type: string, format: uuid }
+        updatedBy: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    PageView:
+      allOf:
+        - $ref: "#/components/schemas/Page"
+        - type: object
+          required: [spaceKey, ancestors, canEdit, restricted]
+          properties:
+            spaceKey: { type: string }
+            ancestors:
+              type: array
+              items:
+                type: object
+                required: [id, title]
+                properties:
+                  id: { type: string, format: uuid }
+                  title: { type: string }
+            canEdit: { type: boolean }
+            restricted: { type: boolean }
+
+    PageVersion:
+      type: object
+      required: [version, title, authorName, createdAt]
+      properties:
+        version: { type: integer }
+        title: { type: string }
+        body: { $ref: "#/components/schemas/Document" }
+        text: { type: string }
+        authorId: { type: string, format: uuid }
+        authorName: { type: string }
+        createdAt: { type: string, format: date-time }
+
+    Restrictions:
+      type: object
+      required: [view, edit]
+      properties:
+        view: { type: array, items: { $ref: "#/components/schemas/RestrictionPrincipal" } }
+        edit: { type: array, items: { $ref: "#/components/schemas/RestrictionPrincipal" } }
+
+    RestrictionPrincipal:
+      type: object
+      required: [type, id]
+      properties:
+        type: { $ref: "#/components/schemas/PrincipalType" }
+        id: { type: string, format: uuid }
+        name: { type: string, readOnly: true }

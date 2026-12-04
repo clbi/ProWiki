@@ -91,6 +91,7 @@ gets its own temporary schema.
 | `internal/identity` | Users, groups, IdP group mappings |
 | `internal/authz` | Permission engine (space roles, SQL filters) |
 | `internal/spaces` | Spaces and members |
+| `internal/pages` | Wiki pages, versions, restrictions |
 | `internal/server` | HTTP routes and middleware |
 | `internal/web` | Embedded frontend (built into `internal/web/dist`) |
 | `web` | React + TypeScript frontend (Vite, Tailwind, TanStack) |
