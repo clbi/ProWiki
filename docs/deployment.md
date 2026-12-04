@@ -1,0 +1,325 @@
+# Deploying ProWiki
+
+ProWiki is one Go binary with the web app built in, shipped as a small
+container image (distroless, runs as non-root, listens on port 8080). It
+needs a PostgreSQL database and nothing else. Email, file storage in S3,
+single sign-on and AI are optional.
+
+This guide covers, in order:
+
+1. [Get the image](#1-get-the-image)
+2. [Create the database](#2-create-the-database)
+3. [Choose how people sign in](#3-choose-how-people-sign-in)
+4. [Run the container](#4-run-the-container)
+5. [First sign-in](#5-first-sign-in)
+6. [Optional: email](#6-optional-email)
+7. [Optional: attachments in S3](#7-optional-attachments-in-s3)
+8. [Optional: GitLab](#8-optional-gitlab)
+9. [Optional: AI assistant (AWS Bedrock) and MCP](#9-optional-ai-assistant-aws-bedrock-and-mcp)
+10. [Operations: health, backups, upgrades](#10-operations)
+
+Every setting is an environment variable. The full list is in the
+[README](../README.md#configuration).
+
+## 1. Get the image
+
+Every push to `main` publishes `ghcr.io/clbi/prowiki:main`, and every tag
+`vX.Y.Z` publishes `ghcr.io/clbi/prowiki:X.Y.Z` and `:latest`. Pin a version
+in production.
+
+New GitHub packages are private. Either make the package public under the
+package's settings on GitHub, or sign in before pulling with
+`docker login ghcr.io` and a token that has `read:packages`.
+
+To build it yourself:
+
+```sh
+docker build --build-arg VERSION=$(git describe --tags --always) -t prowiki .
+docker run --rm prowiki version
+```
+
+## 2. Create the database
+
+ProWiki needs PostgreSQL 15 or later. It creates its tables in its own schema
+(`prowiki` by default, see `PROWIKI_DATABASE_SCHEMA`) and applies migrations
+at startup (`PROWIKI_MIGRATE_ON_START=true`). It needs no extensions.
+
+Create a database user that owns the schema:
+
+```sql
+CREATE ROLE prowiki LOGIN PASSWORD 'change-me';
+CREATE DATABASE prowiki OWNER prowiki;
+```
+
+Set `PROWIKI_DATABASE_URL`, for example
+`postgres://prowiki:change-me@db.internal:5432/prowiki?sslmode=require`.
+
+### Supabase
+
+1. Create a project and copy the connection string under
+   **Connect > Session pooler** (port 5432). Do not use the transaction pooler
+   (port 6543): ProWiki uses prepared statements and session-level features
+   that it does not support. The direct connection also works if your network
+   has IPv6.
+2. Add `?sslmode=require` to the URL.
+3. Keep the default schema `prowiki` so ProWiki's tables stay apart from
+   Supabase's own schemas. ProWiki does not use the Supabase API, Auth or
+   Storage; row level security is not needed because only ProWiki connects.
+
+### Managed Postgres elsewhere
+
+Azure Database for PostgreSQL, Amazon RDS, Google Cloud SQL and similar work
+the same way. Use `sslmode=require` (or `verify-full` with the provider's CA).
+
+## 3. Choose how people sign in
+
+ProWiki supports three ways to sign in. You can combine them.
+
+| Method | When to use | Settings |
+|---|---|---|
+| Local accounts | No identity provider, small teams, trials | `PROWIKI_LOCAL_ACCOUNTS=true` (the default when no OIDC provider is set) |
+| Microsoft Entra ID | Your organization uses Microsoft 365 | `PROWIKI_OIDC_PROVIDERS=entra` and `PROWIKI_OIDC_ENTRA_*` |
+| Keycloak (or another OIDC provider) | You run Keycloak, Authentik, Okta, Google | `PROWIKI_OIDC_PROVIDERS=keycloak` and `PROWIKI_OIDC_KEYCLOAK_*` |
+
+In every case, set `PROWIKI_BOOTSTRAP_ADMIN_EMAIL` to the email of the first
+administrator.
+
+### Local accounts
+
+Users sign in with email and password. Admins invite users under
+**Administration > Users**; each invite is a one-time link that is valid for
+7 days. If email is configured (step 6), ProWiki sends the link; otherwise the
+admin copies it and sends it. With email, users can also reset a forgotten
+password themselves.
+
+Passwords are stored as Argon2id hashes and must have at least 12 characters.
+Failed sign-ins are rate limited per email and per IP address.
+
+To turn local accounts on next to an identity provider, set
+`PROWIKI_LOCAL_ACCOUNTS=true` explicitly. Users who sign in through the
+identity provider cannot add a password themselves, so the provider's rules
+(such as MFA) still apply to them. To turn local accounts off, set
+`PROWIKI_LOCAL_ACCOUNTS=false`.
+
+### Microsoft Entra ID
+
+1. In the Entra admin center, open **App registrations > New registration**.
+   - Name: ProWiki.
+   - Supported account types: single tenant.
+   - Redirect URI: platform **Web**, `https://prowiki.example.com/auth/callback/entra`.
+2. Under **Certificates & secrets**, create a client secret and copy its value.
+3. Under **Token configuration**, choose **Add groups claim**, select
+   **Security groups**, and under **ID** pick **Group ID**. Optional, but it
+   lets you map Entra groups to ProWiki groups.
+4. Under **API permissions**, keep `openid`, `profile` and `email` (Microsoft
+   Graph, delegated) and grant admin consent.
+5. Set:
+
+```sh
+PROWIKI_OIDC_PROVIDERS=entra
+PROWIKI_OIDC_ENTRA_TYPE=entra
+PROWIKI_OIDC_ENTRA_TENANT_ID=<directory (tenant) id>
+PROWIKI_OIDC_ENTRA_CLIENT_ID=<application (client) id>
+PROWIKI_OIDC_ENTRA_CLIENT_SECRET=<secret value>
+PROWIKI_OIDC_ENTRA_NAME=Microsoft
+```
+
+Group claims hold object ids. Map them to ProWiki groups with
+`POST /api/v1/admin/group-mappings`. If a user is in more than 200 groups,
+Entra leaves the claim out; in that case, under **Enterprise applications >
+ProWiki > Properties**, assign groups to the application and change the
+groups claim to **Groups assigned to the application**.
+
+### Keycloak
+
+1. In your realm, create a client: type **OpenID Connect**, client
+   authentication **on**, standard flow **on**.
+2. Valid redirect URI: `https://prowiki.example.com/auth/callback/keycloak`.
+3. Copy the client secret from the **Credentials** tab.
+4. Optional: under **Client scopes > prowiki-dedicated > Add mapper > By
+   configuration > Group Membership**, add claim `groups` with **Full group
+   path** on.
+5. Set:
+
+```sh
+PROWIKI_OIDC_PROVIDERS=keycloak
+PROWIKI_OIDC_KEYCLOAK_TYPE=keycloak
+PROWIKI_OIDC_KEYCLOAK_ISSUER=https://sso.example.com/realms/<realm>
+PROWIKI_OIDC_KEYCLOAK_CLIENT_ID=prowiki
+PROWIKI_OIDC_KEYCLOAK_CLIENT_SECRET=<secret>
+PROWIKI_OIDC_KEYCLOAK_NAME=Keycloak
+```
+
+To map realm roles instead of groups, set
+`PROWIKI_OIDC_KEYCLOAK_GROUPS_CLAIM=realm_access.roles`.
+
+Any other OpenID Connect provider works with `TYPE=generic` and its issuer URL.
+
+## 4. Run the container
+
+The container must reach the database and be reachable over HTTPS. Put it
+behind a reverse proxy or load balancer that terminates TLS, and set
+`PROWIKI_BASE_URL` to the public `https://` URL: it is used for sign-in
+redirects and in links in email, and it makes session cookies `Secure`.
+
+### Docker
+
+```sh
+docker run -d --name prowiki --restart unless-stopped -p 8080:8080 \
+  -e PROWIKI_DATABASE_URL='postgres://prowiki:change-me@db:5432/prowiki?sslmode=require' \
+  -e PROWIKI_BASE_URL=https://prowiki.example.com \
+  -e PROWIKI_BOOTSTRAP_ADMIN_EMAIL=you@example.com \
+  ghcr.io/clbi/prowiki:latest
+```
+
+### Docker Compose
+
+```yaml
+services:
+  prowiki:
+    image: ghcr.io/clbi/prowiki:latest
+    restart: unless-stopped
+    ports: ["8080:8080"]
+    env_file: prowiki.env # secrets stay out of the compose file
+```
+
+### Kubernetes
+
+Run one or more replicas of the image behind a Service and an Ingress. Point
+the liveness probe at `/healthz` and the readiness probe at `/readyz`.
+Keep secrets (database URL, client secrets, SMTP and S3 keys) in a Secret and
+load them with `envFrom`. Several replicas can run at once: sessions,
+background jobs and rate limits live in Postgres.
+
+### Azure Container Apps, AWS App Runner, Fly.io and similar
+
+Use the image, set the environment variables as secrets, expose port 8080 and
+use `/readyz` as the health check.
+
+## 5. First sign-in
+
+- **Local accounts:** on first start, ProWiki creates the bootstrap admin and
+  writes a one-time link to the log:
+
+  ```text
+  level=WARN msg="the bootstrap admin has no password yet; open this one-time link within 24 hours to set it" email=you@example.com link=https://prowiki.example.com/set-password?token=...
+  ```
+
+  Open the link, choose a password, and you are signed in as admin. If the
+  link expires, restart ProWiki to get a new one. The link is not logged again
+  once the admin has a password.
+- **Entra ID or Keycloak:** sign in with the account whose email matches
+  `PROWIKI_BOOTSTRAP_ADMIN_EMAIL`; it gets the admin role.
+
+Then, as admin:
+
+1. Invite users or let them sign in through your identity provider. Change
+   roles under **Administration > Users**: admins manage everything, members
+   can create spaces, guests only see spaces they are added to.
+2. Create a space. Pick the ISMS or PIMS template for a management system.
+3. Set `PROWIKI_DEFAULT_ROLE=guest` if users who sign in through the identity
+   provider should not see anything until they are added to a space.
+
+## 6. Optional: email
+
+Email is used for notifications, daily digests, invites and password resets.
+Without it, the in-app inbox still works and admins copy invite links by hand.
+
+```sh
+PROWIKI_SMTP_HOST=smtp.example.com
+PROWIKI_SMTP_PORT=587
+PROWIKI_SMTP_TLS=starttls # or tls (port 465), or none
+PROWIKI_SMTP_USERNAME=prowiki@example.com
+PROWIKI_SMTP_PASSWORD=<password>
+PROWIKI_SMTP_FROM='ProWiki <prowiki@example.com>'
+```
+
+Microsoft 365 (`smtp.office365.com`, port 587, SMTP AUTH turned on for the
+mailbox), Amazon SES, SendGrid and Postmark all work.
+
+## 7. Optional: attachments in S3
+
+By default, attachments are stored in Postgres, which is fine for small
+installs. For many or large files, use an S3-compatible bucket:
+
+```sh
+PROWIKI_S3_BUCKET=prowiki-files
+PROWIKI_S3_REGION=eu-north-1
+PROWIKI_S3_ACCESS_KEY_ID=<key>
+PROWIKI_S3_SECRET_ACCESS_KEY=<secret>
+# MinIO, Cloudflare R2 and other stores:
+# PROWIKI_S3_ENDPOINT=https://minio.example.com
+# PROWIKI_S3_PATH_STYLE=true
+```
+
+The key needs `s3:PutObject`, `s3:GetObject` and `s3:DeleteObject` on the
+bucket. Keep the bucket private: ProWiki checks permissions and streams the
+files itself. Files uploaded before you set a bucket stay in Postgres and keep
+working.
+
+## 8. Optional: GitLab
+
+See [GitLab integration](../README.md#gitlab-integration) in the README. The
+GitLab server must be able to reach `PROWIKI_BASE_URL`.
+
+## 9. Optional: AI assistant (AWS Bedrock) and MCP
+
+Nothing is sent to an AI model until an admin turns it on under
+**Administration > AI settings**. Spaces can opt out under their settings.
+
+### Assistant (AWS Bedrock)
+
+1. In the AWS console, under **Amazon Bedrock > Model access**, enable the
+   model you want, for example a Claude model, in your region.
+2. Give ProWiki AWS credentials with this policy:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [{
+       "Effect": "Allow",
+       "Action": ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
+       "Resource": "*"
+     }]
+   }
+   ```
+
+   ProWiki uses the standard AWS credential chain: an IAM role on ECS, EKS
+   (IRSA or Pod Identity) or EC2, or `AWS_ACCESS_KEY_ID` and
+   `AWS_SECRET_ACCESS_KEY` outside AWS. Narrow `Resource` to the model and
+   inference profile ARNs once you know them.
+3. Under **Administration > AI settings**, turn the assistant on, set the
+   region and the model or inference profile id, and choose which write
+   actions run without asking the user first.
+
+Every assistant run is listed on the AI settings page, and every change it
+makes is in the audit log as the user who asked.
+
+### MCP for Copilot and other clients
+
+Turn on the MCP server under **Administration > AI settings**. Users create a
+personal API token under **API tokens** and connect their client to
+`https://prowiki.example.com/mcp`. See [MCP](mcp.md) for client setup.
+
+## 10. Operations
+
+- **Health:** `/healthz` answers when the process runs; `/readyz` when the
+  database is reachable.
+- **Logs:** JSON to stdout (`PROWIKI_LOG_FORMAT=text` for people). Each
+  request has an id in the `X-Request-Id` header and the logs.
+- **Backups:** everything is in Postgres (plus the S3 bucket if you use one).
+  Use your provider's point-in-time recovery, or `pg_dump --schema=prowiki`.
+- **Upgrades:** pull the new image and restart. Migrations run at startup
+  and only move forward; take a backup before upgrading. To run migrations
+  as a separate step, set `PROWIKI_MIGRATE_ON_START=false` on the app and run
+  the new image once with it set to `true`.
+- **Audit log:** every change and admin action is recorded
+  and cannot be edited from the app.
+- **Security checklist:**
+  - `PROWIKI_DEV_MODE` is unset or `false`.
+  - `PROWIKI_BASE_URL` starts with `https://`.
+  - The database URL uses `sslmode=require` or stricter.
+  - `PROWIKI_WEBHOOK_ALLOW_PRIVATE` stays `false` unless webhooks must reach
+    internal services.
+  - Secrets come from your platform's secret store, not from the image or a
+    committed file.

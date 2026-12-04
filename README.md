@@ -3,6 +3,7 @@
 Process wiki and work tracker for product development, with a strong focus on
 risk, compliance (GRC) and management systems.
 
+- [Deployment guide](docs/deployment.md)
 - [Specification](docs/spec.md)
 - [Architecture decisions](docs/adr/README.md)
 - [Backlog](docs/backlog.md)
@@ -23,7 +24,8 @@ Run everything in containers with `docker compose up --build`.
 
 ## Configuration
 
-All configuration is through environment variables.
+All configuration is through environment variables. For a production setup,
+follow the [deployment guide](docs/deployment.md).
 
 | Variable | Default | Description |
 |---|---|---|
@@ -119,7 +121,7 @@ gets its own temporary schema.
 | `internal/config` | Environment configuration |
 | `internal/db` | Connection pool, embedded migrations, transactions |
 | `internal/audit` | Append-only audit log |
-| `internal/auth` | OIDC sign-in, sessions, API tokens, request authentication |
+| `internal/auth` | OIDC and password sign-in, sessions, API tokens, request authentication |
 | `internal/identity` | Users, groups, IdP group mappings |
 | `internal/authz` | Permission engine (space roles, SQL filters) |
 | `internal/spaces` | Spaces and members |
