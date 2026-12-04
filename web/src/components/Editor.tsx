@@ -7,6 +7,7 @@ import clsx from 'clsx'
 import {
   Bold,
   Code,
+  Columns3,
   Heading1,
   Heading2,
   Heading3,
@@ -19,11 +20,14 @@ import {
   Quote,
   Redo,
   SquareCode,
+  SquareStack,
   Strikethrough,
   Table,
+  TableProperties,
   Undo,
 } from 'lucide-react'
 import type { Doc } from '../lib/api'
+import { embedExtensions } from './embeds'
 import { MentionExtension } from './mention'
 
 const extensions = [
@@ -33,6 +37,7 @@ const extensions = [
   TableKit.configure({ table: { resizable: false } }),
   Placeholder.configure({ placeholder: 'Write something…' }),
   MentionExtension,
+  ...embedExtensions,
 ]
 
 const prose = 'prose prose-slate max-w-none prose-headings:tracking-tight prose-a:text-brand-600'
@@ -84,6 +89,13 @@ function Toolbar({ editor }: { editor: Editor }) {
   })
   const c = () => editor.chain().focus()
 
+  // Insert an embed after a selected embed instead of replacing it.
+  function embed(type: string) {
+    const sel = editor.state.selection
+    if ('node' in sel && sel.node) c().insertContentAt(sel.to, { type }).run()
+    else c().insertContent({ type }).run()
+  }
+
   function setLink() {
     const prev = editor.getAttributes('link').href as string | undefined
     const url = window.prompt('Link URL', prev ?? 'https://')
@@ -116,6 +128,11 @@ function Toolbar({ editor }: { editor: Editor }) {
         icon: Table,
         run: () => c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
       },
+    ],
+    [
+      { label: 'Embed item', icon: SquareStack, run: () => embed('itemEmbed') },
+      { label: 'Embed item list', icon: TableProperties, run: () => embed('itemList') },
+      { label: 'Embed board', icon: Columns3, run: () => embed('boardEmbed') },
     ],
     [
       { label: 'Undo', icon: Undo, disabled: !state.canUndo, run: () => c().undo().run() },

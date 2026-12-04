@@ -22,6 +22,7 @@ type node struct {
 	Attrs   struct {
 		ID    string `json:"id"`
 		Label string `json:"label"`
+		Key   string `json:"key"`
 	} `json:"attrs"`
 }
 
@@ -55,6 +56,14 @@ func writeText(b *strings.Builder, n node) {
 	}
 	if n.Type == "mention" {
 		b.WriteString("@" + n.Attrs.Label)
+		return
+	}
+	if n.Type == "itemEmbed" {
+		// An embedded item counts as a mention of its key, so search finds
+		// the page by it. Lists and boards are live queries and add no text.
+		if n.Attrs.Key != "" {
+			b.WriteString(n.Attrs.Key + "\n")
+		}
 		return
 	}
 	if n.Type == "hardBreak" {
