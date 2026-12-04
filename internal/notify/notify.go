@@ -23,6 +23,7 @@ const (
 	KindStatus   = "status"
 	KindMention  = "mention"
 	KindCreated  = "created"
+	KindUpdated  = "updated"
 )
 
 // Email modes.
@@ -248,7 +249,7 @@ func Describe(n Notification) string {
 		return who + " commented: " + n.Body
 	case KindMention:
 		return who + " mentioned you: " + n.Body
-	case KindCreated:
+	case KindCreated, KindUpdated:
 		return who + " " + n.Body
 	}
 	return strings.TrimSpace(who + " " + n.Body)

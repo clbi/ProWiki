@@ -117,6 +117,20 @@ export type PageView = {
   ancestors: { id: string; title: string }[]
   canEdit: boolean
   restricted: boolean
+  watching: boolean
+  watchers: number
+}
+
+export type PageComment = {
+  id: string
+  parentId: string | null
+  author: UserRef | null
+  body: Doc
+  quote: string
+  resolvedAt: string | null
+  resolvedBy: UserRef | null
+  createdAt: string
+  updatedAt: string
 }
 
 export type PageVersion = {

@@ -107,3 +107,33 @@ func VisiblePages(ctx context.Context, db identity.DB, p auth.Principal, ids []s
 	}
 	return out, rows.Err()
 }
+
+// PageViewers returns which of the given users may view the page, in order.
+// Disabled users are left out. Used to notify only people who can read it.
+func PageViewers(ctx context.Context, db identity.DB, pageID string, userIDs []string) ([]string, error) {
+	var out []string
+	for _, id := range userIDs {
+		u, err := identity.GetUser(ctx, db, id)
+		if errors.Is(err, identity.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if u.Status != "active" {
+			continue
+		}
+		groups, err := identity.GroupIDs(ctx, db, id)
+		if err != nil {
+			return nil, err
+		}
+		acc, err := PageAccessFor(ctx, db, auth.Principal{User: u, GroupIDs: groups}, pageID)
+		if err != nil {
+			return nil, err
+		}
+		if acc.CanView {
+			out = append(out, id)
+		}
+	}
+	return out, nil
+}

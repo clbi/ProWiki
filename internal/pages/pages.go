@@ -138,6 +138,9 @@ func Create(ctx context.Context, db identity.DB, spaceID, authorID string, n New
 	if err := emitPage(ctx, db, pg, "page.created"); err != nil {
 		return Page{}, err
 	}
+	if err := onPageSaved(ctx, db, pg, authorID, nil, true); err != nil {
+		return Page{}, err
+	}
 	return pg, audit.Record(ctx, db, audit.Entry{Action: "page.create", ObjectType: "page", ObjectID: pg.ID, SpaceID: &spaceID,
 		After: map[string]any{"title": pg.Title, "parentId": pg.ParentID}})
 }
@@ -207,6 +210,9 @@ func Update(ctx context.Context, db identity.DB, id, authorID string, e Edit) (P
 		return Page{}, err
 	}
 	if err := emitPage(ctx, db, pg, "page.updated"); err != nil {
+		return Page{}, err
+	}
+	if err := onPageSaved(ctx, db, pg, authorID, before.Body, false); err != nil {
 		return Page{}, err
 	}
 	return pg, audit.Record(ctx, db, audit.Entry{Action: "page.update", ObjectType: "page", ObjectID: pg.ID, SpaceID: &pg.SpaceID,

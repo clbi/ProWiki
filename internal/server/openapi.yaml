@@ -486,6 +486,112 @@ paths:
               schema: { $ref: "#/components/schemas/Restrictions" }
         "400": { $ref: "#/components/responses/Error" }
 
+  /pages/{id}/comments:
+    parameters:
+      - $ref: "#/components/parameters/PageId"
+    get:
+      operationId: listPageComments
+      summary: Comments on a page, oldest first. Replies carry parentId.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [comments]
+                properties:
+                  comments: { type: array, items: { $ref: "#/components/schemas/PageComment" } }
+    post:
+      operationId: addPageComment
+      summary: |
+        Comment on a page. Anyone who can view the page can comment. A quote anchors a new thread to
+        page text; parentId replies to a thread (and reopens it if resolved).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { $ref: "#/components/schemas/Document" }
+                parentId: { type: string, format: uuid }
+                quote: { type: string, maxLength: 1000 }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PageComment" }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /pages/{id}/comments/{comment}:
+    parameters:
+      - $ref: "#/components/parameters/PageId"
+      - { name: comment, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      operationId: updatePageComment
+      summary: Edit your own comment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { $ref: "#/components/schemas/Document" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PageComment" }
+        "403": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deletePageComment
+      summary: Delete a comment and its replies (author or space admin)
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /pages/{id}/comments/{comment}/resolve:
+    parameters:
+      - $ref: "#/components/parameters/PageId"
+      - { name: comment, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: resolvePageComment
+      summary: Resolve or reopen a thread (thread author or page editors)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                resolved: { type: boolean, default: true }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PageComment" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /pages/{id}/watch:
+    parameters:
+      - $ref: "#/components/parameters/PageId"
+    put:
+      operationId: watchPage
+      summary: Watch a page (get notified of edits and comments)
+      responses:
+        "200": { $ref: "#/components/responses/WatchState" }
+    delete:
+      operationId: unwatchPage
+      summary: Stop watching a page
+      responses:
+        "200": { $ref: "#/components/responses/WatchState" }
+
   /spaces/{key}/workflows:
     parameters:
       - $ref: "#/components/parameters/SpaceKey"
@@ -1744,9 +1850,11 @@ components:
       allOf:
         - $ref: "#/components/schemas/Page"
         - type: object
-          required: [spaceKey, ancestors, canEdit, restricted]
+          required: [spaceKey, ancestors, canEdit, restricted, watching, watchers]
           properties:
             spaceKey: { type: string }
+            watching: { type: boolean }
+            watchers: { type: integer }
             ancestors:
               type: array
               items:
@@ -1975,6 +2083,20 @@ components:
         id: { type: string, format: uuid }
         author: { $ref: "#/components/schemas/UserRef" }
         body: { $ref: "#/components/schemas/Document" }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    PageComment:
+      type: object
+      required: [id, body, quote, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        parentId: { type: string, format: uuid, nullable: true }
+        author: { $ref: "#/components/schemas/UserRef" }
+        body: { $ref: "#/components/schemas/Document" }
+        quote: { type: string, description: "Page text the thread is anchored to; empty for replies and general comments" }
+        resolvedAt: { type: string, format: date-time, nullable: true }
+        resolvedBy: { $ref: "#/components/schemas/UserRef" }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
 

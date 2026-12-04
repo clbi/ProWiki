@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
-import type { PageNode } from './api'
-import { buildTree, isSelfOrDescendant } from './pages'
+import type { PageComment, PageNode } from './api'
+import { buildTree, isSelfOrDescendant, threadsOf } from './pages'
 
 const n = (id: string, parentId: string | null, position: number): PageNode => ({
   id,
@@ -24,4 +24,23 @@ test('isSelfOrDescendant', () => {
   expect(isSelfOrDescendant(nodes, 'a', 'a')).toBe(true)
   expect(isSelfOrDescendant(nodes, 'a1', 'a')).toBe(false)
   expect(isSelfOrDescendant(nodes, 'a', 'b')).toBe(false)
+})
+
+test('threadsOf groups replies under their root in order', () => {
+  const c = (id: string, parentId: string | null): PageComment => ({
+    id,
+    parentId,
+    author: null,
+    body: { type: 'doc' },
+    quote: '',
+    resolvedAt: null,
+    resolvedBy: null,
+    createdAt: '',
+    updatedAt: '',
+  })
+  const t = threadsOf([c('a', null), c('b', null), c('a1', 'a'), c('b1', 'b'), c('a2', 'a')])
+  expect(t.map((x) => [x.root.id, x.replies.map((r) => r.id)])).toEqual([
+    ['a', ['a1', 'a2']],
+    ['b', ['b1']],
+  ])
 })

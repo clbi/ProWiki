@@ -80,3 +80,10 @@ body {
 .mention-email {
   @apply text-xs text-slate-500;
 }
+
+/* Text quoted by an open page comment thread. */
+.comment-highlight {
+  background-color: var(--color-amber-100);
+  border-bottom: 2px solid var(--color-amber-300);
+  cursor: pointer;
+}

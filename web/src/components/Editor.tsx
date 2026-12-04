@@ -4,6 +4,7 @@ import { Placeholder } from '@tiptap/extensions'
 import { type Editor, EditorContent, useEditor, useEditorState } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import clsx from 'clsx'
+import { useRef, useState } from 'react'
 import {
   Bold,
   Code,
@@ -16,6 +17,7 @@ import {
   List,
   ListChecks,
   ListOrdered,
+  MessageSquarePlus,
   type LucideIcon,
   Quote,
   Redo,
@@ -29,6 +31,7 @@ import {
 import type { Doc } from '../lib/api'
 import { embedExtensions } from './embeds'
 import { MentionExtension } from './mention'
+import { type Anchor, QuoteHighlight } from './quoteHighlight'
 
 const extensions = [
   StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
@@ -43,9 +46,69 @@ const extensions = [
 const prose = 'prose prose-slate max-w-none prose-headings:tracking-tight prose-a:text-brand-600'
 
 /** Read-only rendering of a page document. */
-export function DocView({ doc }: { doc: Doc }) {
-  const editor = useEditor({ extensions, content: doc, editable: false, immediatelyRender: true }, [doc])
-  return <EditorContent editor={editor} className={prose} data-testid="page-body" />
+export function DocView({
+  doc,
+  anchors,
+  onQuote,
+  onAnchorClick,
+}: {
+  doc: Doc
+  /** Comment threads whose quoted text is highlighted. */
+  anchors?: Anchor[]
+  /** When set, selecting text offers a button that passes the selection here. */
+  onQuote?: (text: string) => void
+  onAnchorClick?: (id: string) => void
+}) {
+  const anchorKey = anchors?.map((a) => a.id + '\u0000' + a.quote).join('\u0001') ?? ''
+  const editor = useEditor(
+    {
+      extensions: anchors?.length ? [...extensions, QuoteHighlight.configure({ anchors })] : extensions,
+      content: doc,
+      editable: false,
+      immediatelyRender: true,
+    },
+    [doc, anchorKey],
+  )
+  const wrap = useRef<HTMLDivElement>(null)
+  const [pick, setPick] = useState<{ text: string; x: number; y: number } | null>(null)
+  if (!onQuote && !onAnchorClick) return <EditorContent editor={editor} className={prose} data-testid="page-body" />
+
+  const onMouseUp = () => {
+    if (!onQuote) return
+    const sel = window.getSelection()
+    const box = wrap.current
+    if (!sel || sel.isCollapsed || !box || !box.contains(sel.anchorNode) || !box.contains(sel.focusNode)) return setPick(null)
+    const text = sel.toString().trim()
+    if (!text) return setPick(null)
+    const r = sel.getRangeAt(0).getBoundingClientRect()
+    const b = box.getBoundingClientRect()
+    setPick({ text: text.slice(0, 1000), x: r.left - b.left + r.width / 2, y: r.top - b.top })
+  }
+  const onClick = (e: React.MouseEvent) => {
+    const id = (e.target as HTMLElement).closest('.comment-highlight')?.getAttribute('data-comment-id')
+    if (id && onAnchorClick && window.getSelection()?.isCollapsed) onAnchorClick(id)
+  }
+  return (
+    <div ref={wrap} className="relative" onMouseUp={onMouseUp} onClick={onClick}>
+      <EditorContent editor={editor} className={prose} data-testid="page-body" />
+      {pick && (
+        <button
+          type="button"
+          className="absolute z-20 flex -translate-x-1/2 -translate-y-full items-center gap-1 rounded-md bg-slate-900 px-2 py-1 text-xs font-medium text-white shadow-lg hover:bg-slate-700"
+          style={{ left: pick.x, top: pick.y - 6 }}
+          onMouseDown={(e) => e.preventDefault()}
+          onMouseUp={(e) => e.stopPropagation()}
+          onClick={() => {
+            onQuote?.(pick.text)
+            setPick(null)
+            window.getSelection()?.removeAllRanges()
+          }}
+        >
+          <MessageSquarePlus className="size-3.5" aria-hidden /> Comment
+        </button>
+      )}
+    </div>
+  )
 }
 
 /** Rich text editor. onChange receives the document on every change. */
