@@ -101,6 +101,13 @@ type pageView struct {
 	Watching   bool             `json:"watching"`
 	Watchers   int              `json:"watchers"`
 	Properties pages.Properties `json:"properties"`
+	Approval   pageApproval     `json:"approval"`
+}
+
+type pageApproval struct {
+	pages.Approval
+	CanApprove bool `json:"canApprove"`
+	CanManage  bool `json:"canManage"`
 }
 
 func (a *api) handleGetPage(w http.ResponseWriter, r *http.Request) {
@@ -138,6 +145,10 @@ func (a *api) writePage(w http.ResponseWriter, r *http.Request, id string, acc a
 		a.fail(w, r, err)
 		return
 	}
+	if view.Approval, err = a.approvalView(r, pg, acc); err != nil {
+		a.fail(w, r, err)
+		return
+	}
 	httpx.WriteJSON(w, http.StatusOK, view)
 }
 
@@ -152,8 +163,7 @@ func (a *api) handleUpdatePage(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
-		_, err := pages.Update(r.Context(), tx, id, p.User.ID, body)
-		return err
+		return a.saveOrSubmit(r, tx, id, p.User.ID, body)
 	})
 	if err != nil {
 		a.fail(w, r, err)
@@ -251,8 +261,22 @@ func (a *api) handleRestoreVersion(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
-		_, err := pages.Restore(r.Context(), tx, id, v, p.User.ID)
-		return err
+		approval, err := pages.RequiresApproval(r.Context(), tx, id)
+		if err != nil || !approval {
+			if err == nil {
+				_, err = pages.Restore(r.Context(), tx, id, v, p.User.ID)
+			}
+			return err
+		}
+		old, err := pages.GetVersion(r.Context(), tx, id, v)
+		if err != nil {
+			return err
+		}
+		cur, err := pages.Get(r.Context(), tx, id)
+		if err != nil {
+			return err
+		}
+		return a.saveOrSubmit(r, tx, id, p.User.ID, pages.Edit{Title: old.Title, Body: old.Body, BaseVersion: cur.Version})
 	})
 	if err != nil {
 		a.fail(w, r, err)

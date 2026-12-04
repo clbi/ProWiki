@@ -1,5 +1,5 @@
 import { queryOptions } from '@tanstack/react-query'
-import { api, type Classification, type PageComment, type PageNode, type PageStatus, type PageTemplate, type PageView, type RegisterRow } from './api'
+import { api, type Classification, type PageComment, type PageDraft, type PageNode, type PageStatus, type PageTemplate, type PageView, type RegisterRow } from './api'
 
 export const pageTreeQuery = (spaceKey: string) =>
   queryOptions({
@@ -103,4 +103,23 @@ export function groupTemplates(list: PageTemplate[]): { label: string; templates
     { label: 'Built-in', templates: list.filter((t) => t.scope === 'builtin') },
   ]
   return groups.filter((g) => g.templates.length > 0)
+}
+
+export const draftQuery = (pageId: string) => ({
+  queryKey: ['pages', pageId, 'draft'],
+  queryFn: () => api<PageDraft>(`/pages/${pageId}/draft`),
+})
+
+/** Plain text of a document, for word diffs. */
+export function docText(doc: unknown): string {
+  const out: string[] = []
+  const walk = (n: unknown) => {
+    if (!n || typeof n !== 'object') return
+    const node = n as { type?: string; text?: string; content?: unknown[] }
+    if (node.type === 'text' && node.text) out.push(node.text)
+    for (const c of node.content ?? []) walk(c)
+    if (node.type && node.type !== 'text' && node.type !== 'doc') out.push('\n')
+  }
+  walk(doc)
+  return out.join('').replace(/\n{2,}/g, '\n').trim()
 }

@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { api, type Classification, type PageProperties as Props, type PageStatus, type PageView, type UserRef } from '../lib/api'
 import { classificationLabels, pageQuery, reviewState, statusLabels, templatesQuery, todayISO } from '../lib/pages'
 import { UserPicker } from './ItemBits'
+import { ApprovalSettings } from './PageApproval'
 import { Button, ErrorText, Input, Select } from './ui'
 
 const statusTone: Record<string, string> = {
@@ -208,6 +209,7 @@ export function PropertiesPanel({ page, onClose }: { page: PageView; onClose: ()
       </div>
       <ErrorText error={save.error} />
       <SaveAsTemplate page={page} />
+      {page.approval.canManage && <ApprovalSettings key={String(page.approval.required)} page={page} />}
     </aside>
   )
 }

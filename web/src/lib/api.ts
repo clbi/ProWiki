@@ -121,7 +121,31 @@ export type PageView = {
   watching: boolean
   watchers: number
   properties: PageProperties
+  approval: PageApproval
 }
+
+export type PageDraft = {
+  title: string
+  body?: Doc
+  authorId: string | null
+  authorName: string
+  baseVersion: number
+  state: 'pending' | 'rejected'
+  decidedByName: string
+  decisionComment: string
+  submittedAt: string
+  decidedAt: string | null
+}
+
+export type PageApproval = {
+  required: boolean
+  approvers: RestrictionPrincipal[]
+  draft: PageDraft | null
+  canApprove: boolean
+  canManage: boolean
+}
+
+export type PendingApproval = { pageId: string; title: string; spaceKey: string; authorName: string; submittedAt: string }
 
 export type PageStatus = '' | 'draft' | 'in_review' | 'approved' | 'retired'
 export type Classification = '' | 'public' | 'internal' | 'confidential' | 'restricted'
@@ -192,6 +216,8 @@ export type PageVersion = {
   text?: string
   authorName: string
   createdAt: string
+  approvedByName?: string
+  approvedAt?: string
 }
 
 export type RestrictionPrincipal = { type: 'user' | 'group'; id: string; name?: string }
