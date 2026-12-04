@@ -14,8 +14,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/clbi/prowiki/internal/audit"
 	"github.com/clbi/prowiki/internal/attachments"
+	"github.com/clbi/prowiki/internal/audit"
 	"github.com/clbi/prowiki/internal/auth"
 	"github.com/clbi/prowiki/internal/automation"
 	"github.com/clbi/prowiki/internal/config"
