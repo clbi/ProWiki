@@ -45,6 +45,48 @@ func processWorkflow() Workflow {
 	}
 }
 
+// discoveryWorkflow is for ideas (spec 5.1). Approval needs the compliance
+// screening answered; only approved ideas can be promoted.
+func discoveryWorkflow() Workflow {
+	screening := []string{"personal_data", "security_impact", "regulatory_scope"}
+	return Workflow{
+		Name: "Discovery",
+		Statuses: []Status{
+			{Name: "New", Category: CategoryTodo},
+			{Name: "Evaluating", Category: CategoryInProgress},
+			{Name: "Validated", Category: CategoryInProgress},
+			{Name: "Approved", Category: CategoryInProgress},
+			{Name: "Promoted", Category: CategoryDone},
+			{Name: "Parked", Category: CategoryTodo},
+			{Name: "Rejected", Category: CategoryDone},
+		},
+		Transitions: []Transition{
+			{To: "New"}, {To: "Evaluating"}, {To: "Validated"}, {To: "Parked"}, {To: "Rejected"},
+			{To: "Approved", Name: "Approve", RequiredFields: screening},
+			{From: "Approved", To: "Promoted", Name: "Promote"},
+		},
+	}
+}
+
+func ideaType() ItemType {
+	return ItemType{
+		Key: "idea", Name: "Idea", Color: "amber",
+		Description: "An early-phase idea, scored and screened before it becomes delivery work.",
+		Fields: []FieldDef{
+			{Key: "reach", Name: "Reach", Type: "number"},
+			{Key: "impact", Name: "Impact (0.25-3)", Type: "number"},
+			{Key: "confidence", Name: "Confidence %", Type: "number"},
+			{Key: "effort", Name: "Effort (weeks)", Type: "number"},
+			{Key: "personal_data", Name: "Processes personal data?", Type: "yes_no", Group: GroupScreening,
+				CreatesType: "task", CreatesTitle: "DPIA: {{title}}"},
+			{Key: "security_impact", Name: "Affects security?", Type: "yes_no", Group: GroupScreening,
+				CreatesType: "task", CreatesTitle: "Security review: {{title}}"},
+			{Key: "regulatory_scope", Name: "In regulatory scope (NIS2, DORA, AI Act...)?", Type: "yes_no", Group: GroupScreening},
+		},
+		Scoring: &Scoring{Model: "rice"},
+	}
+}
+
 func simpleWorkflow() Workflow {
 	return Workflow{
 		Name:        "Simple",
@@ -100,6 +142,33 @@ func SeedDefaults(ctx context.Context, db identity.DB, spaceID, spaceType string
 		if _, err := CreateType(ctx, db, spaceID, t); err != nil {
 			return fmt.Errorf("seed item type %s: %w", t.Key, err)
 		}
+	}
+	if spaceType == "product" {
+		return SeedDiscovery(ctx, db, spaceID)
+	}
+	return nil
+}
+
+// SeedDiscovery adds the Discovery workflow and the Idea type to a space.
+// It is used for new product spaces and can be run for an existing space
+// that has no idea type yet.
+func SeedDiscovery(ctx context.Context, db identity.DB, spaceID string) error {
+	if _, err := GetType(ctx, db, spaceID, "idea"); err == nil {
+		return fmt.Errorf("%w: this space already has an idea type", identity.ErrConflict)
+	}
+	w, err := CreateWorkflow(ctx, db, spaceID, discoveryWorkflow())
+	if err != nil {
+		return fmt.Errorf("seed discovery workflow: %w", err)
+	}
+	t := ideaType()
+	t.WorkflowID = w.ID
+	if _, err := GetType(ctx, db, spaceID, "task"); err != nil {
+		for i := range t.Fields {
+			t.Fields[i].CreatesType = ""
+		}
+	}
+	if _, err := CreateType(ctx, db, spaceID, t); err != nil {
+		return fmt.Errorf("seed idea type: %w", err)
 	}
 	return nil
 }

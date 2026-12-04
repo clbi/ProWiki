@@ -138,6 +138,12 @@ func parseFieldValue(ctx context.Context, db identity.DB, d FieldDef, raw json.R
 			return nil, bad("an http or https URL")
 		}
 		return s, nil
+	case "yes_no":
+		var b bool
+		if json.Unmarshal(raw, &b) != nil {
+			return nil, bad("true or false")
+		}
+		return b, nil
 	case "user":
 		var s string
 		if json.Unmarshal(raw, &s) != nil {

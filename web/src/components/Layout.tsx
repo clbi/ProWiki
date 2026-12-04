@@ -21,7 +21,7 @@ type NavItem = { label: string; icon: LucideIcon; to?: string }
 const nav: NavItem[] = [
   { label: 'Home', icon: Home, to: '/' },
   { label: 'Spaces', icon: BookOpen, to: '/spaces' },
-  { label: 'Ideas', icon: Lightbulb },
+  { label: 'Ideas', icon: Lightbulb, to: '/ideas' },
   { label: 'Boards', icon: KanbanSquare },
   { label: 'Risks', icon: ShieldAlert },
   { label: 'Controls', icon: ShieldCheck },

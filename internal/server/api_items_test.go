@@ -42,7 +42,7 @@ func TestItemsAPI(t *testing.T) {
 
 	// Seeded defaults for a product space.
 	var types struct{ ItemTypes []struct{ Key string } }
-	if code := owner.do("GET", "/api/v1/spaces/PROD/item-types", "", &types); code != 200 || len(types.ItemTypes) != 5 || types.ItemTypes[0].Key != "initiative" {
+	if code := owner.do("GET", "/api/v1/spaces/PROD/item-types", "", &types); code != 200 || len(types.ItemTypes) != 6 || types.ItemTypes[0].Key != "initiative" {
 		t.Fatalf("item types: %d %+v", code, types)
 	}
 	var wfs struct {
@@ -52,7 +52,7 @@ func TestItemsAPI(t *testing.T) {
 			Statuses []struct{ ID, Name, Category string }
 		}
 	}
-	if code := owner.do("GET", "/api/v1/spaces/PROD/workflows", "", &wfs); code != 200 || len(wfs.Workflows) != 1 || len(wfs.Workflows[0].Statuses) != 5 {
+	if code := owner.do("GET", "/api/v1/spaces/PROD/workflows", "", &wfs); code != 200 || len(wfs.Workflows) != 2 || len(wfs.Workflows[0].Statuses) != 5 {
 		t.Fatalf("workflows: %d %+v", code, wfs)
 	}
 

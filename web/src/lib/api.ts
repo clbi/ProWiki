@@ -138,9 +138,31 @@ export type Transition = { from: string; to: string; name: string; requiredRole:
 
 export type Workflow = { id: string; spaceId: string; name: string; statuses: Status[]; transitions: Transition[] }
 
-export type FieldType = 'text' | 'number' | 'select' | 'multi_select' | 'user' | 'date' | 'url' | 'rating'
+export type FieldType = 'text' | 'number' | 'select' | 'multi_select' | 'user' | 'date' | 'url' | 'rating' | 'yes_no'
 
-export type FieldDef = { id: string; key: string; name: string; type: FieldType; options: string[]; required: boolean }
+export type FieldDef = {
+  id: string
+  key: string
+  name: string
+  type: FieldType
+  options: string[]
+  required: boolean
+  /** '' or 'screening' (shown as a checklist on the item). */
+  group: '' | 'screening'
+  /** yes_no fields: answering yes creates a linked item of this type. */
+  createsType: string
+  createsTitle: string
+}
+
+export type ScoringModel = 'rice' | 'ice' | 'value_effort' | 'weighted'
+
+export type Scoring = {
+  model: ScoringModel
+  inputs?: Record<string, string>
+  criteria?: { field: string; weight: number }[]
+  matrixX?: string
+  matrixY?: string
+}
 
 export type ItemType = {
   id: string
@@ -152,6 +174,7 @@ export type ItemType = {
   level: number
   position: number
   fields: FieldDef[]
+  scoring: Scoring | null
 }
 
 export type Priority = 'lowest' | 'low' | 'medium' | 'high' | 'highest'
@@ -185,6 +208,8 @@ export type Item = {
   dueDate: string | null
   estimate: number | null
   fields: Record<string, unknown>
+  score: number | null
+  promotedToKey: string | null
   rank: number
   version: number
   createdAt: string
@@ -288,4 +313,13 @@ export type WebhookDelivery = {
   result: string
   receivedAt: string
   processedAt: string | null
+}
+
+export type PortfolioType = Pick<ItemType, 'id' | 'key' | 'name' | 'color' | 'fields' | 'scoring'> & { spaceKey: string }
+
+export type Portfolio = {
+  items: Item[]
+  types: PortfolioType[]
+  funnel: { status: string; category: StatusCategory; count: number }[]
+  truncated: boolean
 }

@@ -7,6 +7,7 @@ import { Items } from './pages/Items'
 import { LazyItemScreen, LazyPageScreen } from './pages/LazyPageScreen'
 import { Login } from './pages/Login'
 import { SpaceLayout, SpaceOverview } from './pages/Space'
+import { Ideas, type IdeasView } from './pages/Ideas'
 import { SpaceSettings } from './pages/SpaceSettings'
 import { Spaces } from './pages/Spaces'
 import { Tokens } from './pages/Tokens'
@@ -109,9 +110,21 @@ const settingsRoute = createRoute({
     return <SpaceSettings spaceKey={key} />
   },
 })
+const ideasRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/ideas',
+  validateSearch: (s: Record<string, unknown>): { space?: string; view?: IdeasView } => ({
+    space: typeof s.space === 'string' && s.space ? s.space : undefined,
+    view: s.view === 'matrix' || s.view === 'funnel' ? s.view : undefined,
+  }),
+  component: function IdeasRoute() {
+    const { space, view } = ideasRoute.useSearch()
+    return <Ideas space={space ?? ''} view={view ?? 'ranked'} />
+  },
+})
 const tokensRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/tokens', component: Tokens })
 
-export const routeTree = rootRoute.addChildren([loginRoute, appRoute.addChildren([homeRoute, spacesRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, settingsRoute]), tokensRoute])])
+export const routeTree = rootRoute.addChildren([loginRoute, appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, settingsRoute]), tokensRoute])])
 
 export function createAppRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient } })

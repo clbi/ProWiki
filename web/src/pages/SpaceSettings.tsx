@@ -5,11 +5,18 @@ import { useState } from 'react'
 import { TypeIcon } from '../components/ItemBits'
 import { AutomationRules, GitLabSettings } from './AutomationSettings'
 import { Button, ErrorText, Input, Select } from '../components/ui'
-import { api, type FieldDef, type FieldType, type ItemType, type Status, type StatusCategory, type Transition, type Workflow } from '../lib/api'
+import { api, type FieldDef, type FieldType, type ItemType, type Scoring, type ScoringModel, type Status, type StatusCategory, type Transition, type Workflow } from '../lib/api'
 import { categoryLabel, itemTypesQuery, typeColors, workflowsQuery } from '../lib/items'
 
 const categories: StatusCategory[] = ['todo', 'in_progress', 'done']
-const fieldTypes: FieldType[] = ['text', 'number', 'select', 'multi_select', 'user', 'date', 'url', 'rating']
+const fieldTypes: FieldType[] = ['text', 'number', 'select', 'multi_select', 'user', 'date', 'url', 'rating', 'yes_no']
+
+const scoringModels: { model: ScoringModel; label: string; inputs: string[] }[] = [
+  { model: 'rice', label: 'RICE (reach × impact × confidence% ÷ effort)', inputs: ['reach', 'impact', 'confidence', 'effort'] },
+  { model: 'ice', label: 'ICE (impact × confidence × ease)', inputs: ['impact', 'confidence', 'ease'] },
+  { model: 'value_effort', label: 'Value ÷ effort', inputs: ['value', 'effort'] },
+  { model: 'weighted', label: 'Weighted criteria', inputs: [] },
+]
 
 /** Space admin settings for item types and workflows. */
 export function SpaceSettings({ spaceKey }: { spaceKey: string }) {
@@ -51,8 +58,25 @@ function ItemTypes({ spaceKey }: { spaceKey: string }) {
   const types = useQuery(itemTypesQuery(spaceKey))
   const workflows = useQuery(workflowsQuery(spaceKey))
   const [open, setOpen] = useState<string | null>(null)
+  const qc = useQueryClient()
+  const discovery = useMutation({
+    mutationFn: () => api(`/spaces/${spaceKey}/discovery`, { method: 'POST' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['spaces', spaceKey] }),
+  })
   if (!types.data || !workflows.data) return null
-  const blank: ItemType = { id: '', key: '', name: '', description: '', color: 'slate', workflowId: workflows.data[0]?.id ?? '', level: 0, position: 0, fields: [] }
+  const blank: ItemType = {
+    id: '',
+    key: '',
+    name: '',
+    description: '',
+    color: 'slate',
+    workflowId: workflows.data[0]?.id ?? '',
+    level: 0,
+    position: 0,
+    fields: [],
+    scoring: null,
+  }
+  const hasIdeas = types.data.some((t) => t.key === 'idea')
   return (
     <div className="space-y-2">
       {types.data.map((t) => (
@@ -65,23 +89,44 @@ function ItemTypes({ spaceKey }: { spaceKey: string }) {
               level {t.level} · {workflows.data.find((w) => w.id === t.workflowId)?.name} · {t.fields.length} fields
             </span>
           </button>
-          {open === t.id && <TypeForm key={t.id} spaceKey={spaceKey} initial={t} workflows={workflows.data} onDone={() => setOpen(null)} />}
+          {open === t.id && <TypeForm key={t.id} spaceKey={spaceKey} initial={t} types={types.data} workflows={workflows.data} onDone={() => setOpen(null)} />}
         </div>
       ))}
       <div className="rounded-lg border border-dashed border-slate-300 bg-white">
         {open === 'new' ? (
-          <TypeForm spaceKey={spaceKey} initial={blank} workflows={workflows.data} onDone={() => setOpen(null)} />
+          <TypeForm spaceKey={spaceKey} initial={blank} types={types.data} workflows={workflows.data} onDone={() => setOpen(null)} />
         ) : (
           <button type="button" className="flex w-full items-center gap-2 px-4 py-3 text-sm text-slate-600" onClick={() => setOpen('new')}>
             <Plus className="size-4" aria-hidden /> New item type
           </button>
         )}
       </div>
+      {!hasIdeas && (
+        <div className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm">
+          <span className="flex-1 text-slate-600">Add the Idea type and Discovery workflow to evaluate ideas here before they become delivery work.</span>
+          <Button variant="secondary" onClick={() => discovery.mutate()} disabled={discovery.isPending}>
+            Add discovery
+          </Button>
+          <ErrorText error={discovery.error} />
+        </div>
+      )}
     </div>
   )
 }
 
-function TypeForm({ spaceKey, initial, workflows, onDone }: { spaceKey: string; initial: ItemType; workflows: Workflow[]; onDone: () => void }) {
+function TypeForm({
+  spaceKey,
+  initial,
+  types,
+  workflows,
+  onDone,
+}: {
+  spaceKey: string
+  initial: ItemType
+  types: ItemType[]
+  workflows: Workflow[]
+  onDone: () => void
+}) {
   const qc = useQueryClient()
   const [t, setT] = useState<ItemType>(initial)
   const isNew = initial.id === ''
@@ -187,6 +232,36 @@ function TypeForm({ spaceKey, initial, workflows, onDone }: { spaceKey: string; 
                       onChange={(e) => setField(i, { options: e.target.value.split(',').map((o) => o.trimStart()) })}
                     />
                   )}
+                  {f.type === 'yes_no' && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="flex items-center gap-1 text-xs">
+                        <input type="checkbox" checked={f.group === 'screening'} onChange={(e) => setField(i, { group: e.target.checked ? 'screening' : '' })} />
+                        Screening
+                      </label>
+                      <Select
+                        aria-label={`On yes, create (${f.name})`}
+                        className="py-1 text-xs"
+                        value={f.createsType}
+                        onChange={(e) => setField(i, { createsType: e.target.value, createsTitle: e.target.value ? f.createsTitle : '' })}
+                      >
+                        <option value="">On yes: nothing</option>
+                        {types.map((ty) => (
+                          <option key={ty.key} value={ty.key}>
+                            On yes: create {ty.name.toLowerCase()}
+                          </option>
+                        ))}
+                      </Select>
+                      {f.createsType && (
+                        <Input
+                          aria-label={`Follow-up title (${f.name})`}
+                          className="min-w-40 flex-1 py-1 text-xs"
+                          placeholder={`${f.name}: {{title}}`}
+                          value={f.createsTitle}
+                          onChange={(e) => setField(i, { createsTitle: e.target.value })}
+                        />
+                      )}
+                    </div>
+                  )}
                 </td>
                 <td className="py-1 pr-2 text-center">
                   <input type="checkbox" aria-label="Required" checked={f.required} onChange={(e) => setField(i, { required: e.target.checked })} />
@@ -200,10 +275,15 @@ function TypeForm({ spaceKey, initial, workflows, onDone }: { spaceKey: string; 
             ))}
           </tbody>
         </table>
-        <Button variant="secondary" className="mt-2" onClick={() => set({ fields: [...t.fields, { id: '', key: '', name: '', type: 'text', options: [], required: false }] })}>
+        <Button
+          variant="secondary"
+          className="mt-2"
+          onClick={() => set({ fields: [...t.fields, { id: '', key: '', name: '', type: 'text', options: [], required: false, group: '', createsType: '', createsTitle: '' }] })}
+        >
           <Plus className="size-4" aria-hidden /> Add field
         </Button>
       </div>
+      <ScoringForm fields={t.fields} scoring={t.scoring} onChange={(scoring) => set({ scoring })} />
       <ErrorText error={save.error ?? remove.error} />
       <div className="flex gap-2">
         <Button onClick={() => save.mutate()}>{isNew ? 'Create type' : 'Save'}</Button>
@@ -451,6 +531,88 @@ function WorkflowForm({ spaceKey, initial, onDone }: { spaceKey: string; initial
           </Button>
         )}
       </div>
+    </div>
+  )
+}
+
+/** Scoring model of an item type (discovery). Inputs map to number or rating fields. */
+function ScoringForm({ fields, scoring, onChange }: { fields: FieldDef[]; scoring: Scoring | null; onChange: (s: Scoring | null) => void }) {
+  const numeric = fields.filter((f) => (f.type === 'number' || f.type === 'rating') && f.key)
+  const model = scoringModels.find((m) => m.model === scoring?.model)
+  const fieldSelect = (label: string, value: string, set: (v: string) => void) => (
+    <Select aria-label={label} className="w-full py-1" value={value} onChange={(e) => set(e.target.value)}>
+      <option value="">—</option>
+      {numeric.map((f) => (
+        <option key={f.key} value={f.key}>
+          {f.name}
+        </option>
+      ))}
+    </Select>
+  )
+  return (
+    <div>
+      <h3 className="text-sm font-semibold">Scoring</h3>
+      <p className="text-xs text-slate-500">Scored types appear in the idea portfolio, ranked by score.</p>
+      <Select
+        aria-label="Scoring model"
+        className="mt-2"
+        value={scoring?.model ?? ''}
+        onChange={(e) => {
+          const m = e.target.value as ScoringModel | ''
+          if (!m) return onChange(null)
+          const def = scoringModels.find((x) => x.model === m)!
+          onChange({
+            model: m,
+            inputs: Object.fromEntries(def.inputs.map((k) => [k, numeric.find((f) => f.key === k)?.key ?? ''])),
+            criteria: m === 'weighted' ? numeric.slice(0, 2).map((f) => ({ field: f.key, weight: 1 })) : undefined,
+          })
+        }}
+      >
+        <option value="">Not scored</option>
+        {scoringModels.map((m) => (
+          <option key={m.model} value={m.model}>
+            {m.label}
+          </option>
+        ))}
+      </Select>
+      {scoring && model && model.inputs.length > 0 && (
+        <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-4">
+          {model.inputs.map((k) => (
+            <label key={k} className="text-xs capitalize">
+              {k}
+              {fieldSelect(`Scoring input ${k}`, scoring.inputs?.[k] ?? '', (v) => onChange({ ...scoring, inputs: { ...scoring.inputs, [k]: v }, matrixX: undefined, matrixY: undefined }))}
+            </label>
+          ))}
+        </div>
+      )}
+      {scoring?.model === 'weighted' && (
+        <div className="mt-2 space-y-2">
+          {(scoring.criteria ?? []).map((c, i) => (
+            <div key={i} className="flex items-center gap-2">
+              <div className="w-48">
+                {fieldSelect(`Criterion ${i + 1}`, c.field, (v) =>
+                  onChange({ ...scoring, criteria: scoring.criteria!.map((x, j) => (j === i ? { ...x, field: v } : x)) }),
+                )}
+              </div>
+              <Input
+                aria-label={`Weight ${i + 1}`}
+                type="number"
+                step="0.1"
+                className="w-24 py-1"
+                value={c.weight}
+                onChange={(e) => onChange({ ...scoring, criteria: scoring.criteria!.map((x, j) => (j === i ? { ...x, weight: Number(e.target.value) } : x)) })}
+              />
+              <Button variant="danger" aria-label={`Remove criterion ${i + 1}`} onClick={() => onChange({ ...scoring, criteria: scoring.criteria!.filter((_, j) => j !== i) })}>
+                <Trash2 className="size-4" aria-hidden />
+              </Button>
+            </div>
+          ))}
+          <Button variant="secondary" onClick={() => onChange({ ...scoring, criteria: [...(scoring.criteria ?? []), { field: '', weight: 1 }] })}>
+            <Plus className="size-4" aria-hidden /> Add criterion
+          </Button>
+          <p className="text-xs text-slate-500">Score = sum of weight × value. Use a negative weight for costs such as effort or risk.</p>
+        </div>
+      )}
     </div>
   )
 }

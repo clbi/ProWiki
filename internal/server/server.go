@@ -84,6 +84,7 @@ func New(d Deps) http.Handler {
 		a.pageRoutes(mux)
 		a.itemRoutes(mux)
 		a.automationRoutes(mux)
+		a.discoveryRoutes(mux)
 	}
 
 	mux.Handle("/", d.Frontend)

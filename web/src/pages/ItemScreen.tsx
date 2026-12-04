@@ -1,13 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import clsx from 'clsx'
-import { CircleCheck, CircleDashed, CircleX, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, Link2, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { ArrowUpRight, CircleCheck, CircleDashed, CircleX, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, Link2, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { type FormEvent, type ReactNode, useState } from 'react'
 import { DocEditor, DocView } from '../components/Editor'
 import { Avatar, CreateItem, PriorityIcon, StatusPill, TypeIcon, UserPicker } from '../components/ItemBits'
 import { Button, ErrorText, Input, Select } from '../components/ui'
-import { api, type Comment, type Doc, type ExternalLink, type FieldDef, type HistoryEntry, type ItemView, type Priority } from '../lib/api'
-import { formatValue, itemQuery, priorities } from '../lib/items'
+import { api, type Comment, type Doc, type ExternalLink, type FieldDef, type HistoryEntry, type Item, type ItemView, type Priority } from '../lib/api'
+import { formatValue, itemQuery, itemTypesQuery, priorities } from '../lib/items'
 import { useMe } from '../lib/session'
 
 const emptyDoc: Doc = { type: 'doc', content: [{ type: 'paragraph' }] }
@@ -78,6 +78,8 @@ export function ItemScreen({ spaceKey, itemKey }: { spaceKey: string; itemKey: s
           <Description doc={item.description ?? null} canEdit={canEdit} onSave={(description) => patch.mutateAsync({ description })} />
         </Section>
 
+        {type.fields.some((f) => f.group === 'screening') && <Screening view={view.data} canEdit={canEdit} onSave={(fields) => save({ fields })} />}
+
         {(type.level > 0 || view.data.children.length > 0) && <Children view={view.data} spaceKey={spaceKey} />}
         <Links view={view.data} onView={onView} />
         {view.data.externalLinks.length > 0 && <Development links={view.data.externalLinks} />}
@@ -104,6 +106,7 @@ export function ItemScreen({ spaceKey, itemKey }: { spaceKey: string; itemKey: s
             <StatusPill name={item.statusName} category={item.statusCategory} />
           )}
         </div>
+        {type.scoring && <Discovery view={view.data} spaceKey={spaceKey} onView={onView} />}
         <dl className="space-y-3 rounded-lg border border-slate-200 bg-white p-4 text-sm">
           <Row label="Assignee">
             {canEdit ? (
@@ -164,7 +167,9 @@ export function ItemScreen({ spaceKey, itemKey }: { spaceKey: string; itemKey: s
               onSave={(v) => save({ estimate: v === '' ? null : Number(v) })}
             />
           </Row>
-          {type.fields.map((f) => (
+          {type.fields
+            .filter((f) => f.group !== 'screening')
+            .map((f) => (
             <Row key={f.key} label={f.name + (f.required ? ' *' : '')}>
               <CustomField def={f} view={view.data} canEdit={canEdit} onSave={(v) => save({ fields: { [f.key]: v } })} />
             </Row>
@@ -339,6 +344,8 @@ function CustomField({ def, view, canEdit, onSave }: { def: FieldDef; view: Item
           ))}
         </span>
       )
+    case 'yes_no':
+      return <YesNo label={def.name} value={value as boolean | undefined} canEdit={canEdit} onSave={onSave} />
     case 'user': {
       const u = typeof value === 'string' ? (view.fieldUsers[value] ?? { id: value, displayName: value, email: '' }) : null
       return canEdit ? <UserPicker label={def.name} value={u} onChange={(x) => onSave(x?.id ?? null)} /> : <span>{u?.displayName ?? '—'}</span>
@@ -696,6 +703,7 @@ const fieldLabel: Record<string, string> = {
   parent: 'changed the parent',
   status: 'changed the status',
   link: 'added a link',
+  promoted: 'promoted the idea to',
 }
 
 function HistoryList({ itemKey }: { itemKey: string }) {
@@ -714,12 +722,12 @@ function HistoryList({ itemKey }: { itemKey: string }) {
               {h.changes.map((c, i) => (
                 <li key={i} className="text-slate-700">
                   {fieldLabel[c.field] ?? `changed ${c.field.replace(/^fields\./, '')}`}
-                  {c.field !== 'description' && c.field !== 'created' && c.field !== 'link' && (
+                  {c.field !== 'description' && c.field !== 'created' && c.field !== 'link' && c.field !== 'promoted' && (
                     <>
                       : <span className="text-slate-500 line-through">{formatValue(c.from)}</span> → <span className="font-medium">{formatValue(c.to)}</span>
                     </>
                   )}
-                  {c.field === 'link' && <span className="font-medium"> {formatValue(c.to)}</span>}
+                  {(c.field === 'link' || c.field === 'promoted') && <span className="font-medium"> {formatValue(c.to)}</span>}
                 </li>
               ))}
             </ul>
@@ -727,5 +735,118 @@ function HistoryList({ itemKey }: { itemKey: string }) {
         </li>
       ))}
     </ol>
+  )
+}
+
+function YesNo({ label, value, canEdit, onSave }: { label: string; value: boolean | undefined; canEdit: boolean; onSave: (v: boolean | null) => void }) {
+  if (!canEdit) return <span>{formatValue(value)}</span>
+  return (
+    <span className="inline-flex overflow-hidden rounded-md border border-slate-300 text-xs" role="group" aria-label={label}>
+      {([true, false] as const).map((v) => (
+        <button
+          key={String(v)}
+          type="button"
+          aria-pressed={value === v}
+          className={clsx(
+            'px-2.5 py-1',
+            !v && 'border-l border-slate-300',
+            value === v ? (v ? 'bg-amber-100 font-semibold text-amber-900' : 'bg-slate-200 font-semibold text-slate-800') : 'bg-white text-slate-600 hover:bg-slate-50',
+          )}
+          onClick={() => onSave(value === v ? null : v)}
+        >
+          {v ? 'Yes' : 'No'}
+        </button>
+      ))}
+    </span>
+  )
+}
+
+/** Compliance screening: yes/no questions in the screening group (spec 5.1). */
+function Screening({ view, canEdit, onSave }: { view: ItemView; canEdit: boolean; onSave: (fields: Record<string, unknown>) => void }) {
+  const questions = view.type.fields.filter((f) => f.group === 'screening')
+  const answered = questions.filter((f) => typeof view.item.fields[f.key] === 'boolean').length
+  return (
+    <Section title={`Screening (${answered}/${questions.length} answered)`}>
+      <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+        {questions.map((f) => (
+          <li key={f.key} className="flex items-center gap-3 px-3 py-2 text-sm">
+            <div className="min-w-0 flex-1">
+              {f.name}
+              {f.createsType && (
+                <span className="block text-xs text-slate-500">Yes creates a linked {f.createsType}: “{f.createsTitle.replace('{{title}}', view.item.title).replace('{{key}}', view.item.key)}”</span>
+              )}
+            </div>
+            <YesNo label={f.name} value={view.item.fields[f.key] as boolean | undefined} canEdit={canEdit} onSave={(v) => onSave({ [f.key]: v })} />
+          </li>
+        ))}
+      </ul>
+    </Section>
+  )
+}
+
+const modelLabel: Record<string, string> = { rice: 'RICE', ice: 'ICE', value_effort: 'Value ÷ effort', weighted: 'Weighted' }
+
+/** Score and promotion of an idea. */
+function Discovery({ view, spaceKey, onView }: { view: ItemView; spaceKey: string; onView: (v: ItemView) => void }) {
+  const { item, type, canEdit } = view
+  const qc = useQueryClient()
+  const navigate = useNavigate()
+  const types = useQuery({ ...itemTypesQuery(spaceKey), enabled: canEdit && !item.promotedToKey })
+  const targets = (types.data ?? []).filter((t) => t.id !== type.id && !t.scoring)
+  const [target, setTarget] = useState('')
+  const chosen = target || (targets.find((t) => t.key === 'epic') ?? targets[0])?.key || ''
+  // When the workflow has a Promoted status, promotion follows its transitions (usually only from Approved).
+  const hasPromoted = view.statuses.some((s) => s.name.toLowerCase() === 'promoted')
+  const canPromote = !hasPromoted || view.transitions.some((t) => t.name.toLowerCase() === 'promoted')
+  const promote = useMutation({
+    mutationFn: () => api<Item>(`/items/${item.key}/promote`, { method: 'POST', body: JSON.stringify({ type: chosen }) }),
+    onSuccess: (created) => {
+      qc.invalidateQueries({ queryKey: ['spaces', spaceKey, 'items'] })
+      qc.invalidateQueries({ queryKey: ['ideas'] })
+      api<ItemView>(`/items/${item.key}`).then(onView)
+      navigate({ to: '/spaces/$key/items/$itemKey', params: { key: created.spaceKey, itemKey: created.key } })
+    },
+  })
+  return (
+    <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm">
+      <div className="flex items-baseline justify-between">
+        <span className="text-slate-600">{modelLabel[type.scoring!.model]} score</span>
+        <span className="text-2xl font-semibold text-slate-900" aria-label="Score">
+          {item.score === null ? '—' : item.score.toLocaleString()}
+        </span>
+      </div>
+      {item.score === null && <p className="mt-1 text-xs text-slate-500">Fill in the scoring fields to get a score.</p>}
+      {item.promotedToKey ? (
+        <p className="mt-3">
+          Promoted to{' '}
+          <Link
+            to="/spaces/$key/items/$itemKey"
+            params={{ key: item.promotedToKey.split('-')[0], itemKey: item.promotedToKey }}
+            className="font-medium text-brand-700 hover:underline"
+          >
+            {item.promotedToKey}
+          </Link>
+        </p>
+      ) : canEdit && !canPromote ? (
+        <p className="mt-2 text-xs text-slate-500">Approve the idea to promote it to delivery work.</p>
+      ) : (
+        canEdit &&
+        targets.length > 0 && (
+          <div className="mt-3 flex gap-2">
+            <Select aria-label="Promote to type" value={chosen} onChange={(e) => setTarget(e.target.value)} className="flex-1 py-1">
+              {targets.map((t) => (
+                <option key={t.key} value={t.key}>
+                  {t.name}
+                </option>
+              ))}
+            </Select>
+            <Button onClick={() => promote.mutate()} disabled={promote.isPending}>
+              <ArrowUpRight className="size-4" aria-hidden /> Promote
+            </Button>
+          </div>
+        )
+      )}
+      <ErrorText error={promote.error} />
+    </div>
   )
 }
