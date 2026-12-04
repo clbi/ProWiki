@@ -16,3 +16,13 @@ func TestDocFromMarkdown(t *testing.T) {
 		t.Fatal("empty")
 	}
 }
+
+func TestDocFromMarkdownFences(t *testing.T) {
+	got := string(DocFromMarkdown("Intro\n```mermaid\nflowchart LR\n  A --> B\n```\n```\n```\n", "X"))
+	want := `{"content":[{"content":[{"text":"Intro","type":"text"}],"type":"paragraph"},` +
+		`{"attrs":{"language":"mermaid"},"content":[{"text":"flowchart LR\n  A --\u003e B","type":"text"}],"type":"codeBlock"},` +
+		`{"attrs":{"language":null},"type":"codeBlock"}],"type":"doc"}`
+	if got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+}
