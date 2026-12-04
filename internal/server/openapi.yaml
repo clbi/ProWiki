@@ -749,6 +749,49 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
 
+  /search:
+    get:
+      operationId: search
+      summary: |
+        Full-text search over pages, items and comments the caller can see (page restrictions apply).
+        Every word matches as a prefix; title matches rank first, and an exact item key comes first.
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, maxLength: 200 } }
+        - { name: kind, in: query, schema: { type: string }, description: "Comma separated: page, item, comment" }
+        - { name: space, in: query, schema: { type: string }, description: Limit to one space key }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        "200":
+          description: Results, most relevant first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        kind: { type: string, enum: [page, item, comment] }
+                        id: { type: string, format: uuid }
+                        title: { type: string, description: "For comments, the title of the page or item" }
+                        snippet:
+                          type: string
+                          description: Matching text; highlighted parts are wrapped in U+0002 and U+0003
+                        spaceKey: { type: string }
+                        spaceName: { type: string }
+                        updatedAt: { type: string, format: date-time }
+                        rank: { type: number }
+                        pageId: { type: string }
+                        itemKey: { type: string }
+                        typeName: { type: string }
+                        typeColor: { type: string }
+                        statusName: { type: string }
+                        statusCategory: { type: string }
+                        author: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
+
   /ideas:
     get:
       operationId: getIdeaPortfolio
