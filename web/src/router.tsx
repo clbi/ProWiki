@@ -22,6 +22,7 @@ import { Wheel, type WheelView } from './pages/Wheel'
 import { Timeline } from './pages/Timeline'
 import type { GroupBy, Zoom } from './lib/timeline'
 import { Spaces } from './pages/Spaces'
+import { OAuthAuthorize } from './pages/OAuthAuthorize'
 import { Tokens } from './pages/Tokens'
 import { AiSettings } from './pages/AiSettings'
 import { AccountSettings, ForgotPassword, SetPassword } from './pages/Password'
@@ -58,6 +59,18 @@ const setPasswordRoute = createRoute({
 })
 
 const forgotPasswordRoute = createRoute({ getParentRoute: () => rootRoute, path: '/forgot-password', component: ForgotPassword })
+
+// OAuth consent for MCP clients: signed in, but without the app layout. The
+// raw query string is kept, because router search parsing would retype values.
+const oauthAuthorizeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/oauth/authorize',
+  beforeLoad: async ({ context }) => {
+    const me = await context.queryClient.ensureQueryData(meQuery)
+    if (!me) throw redirect({ to: '/login', search: { redirect: window.location.pathname + window.location.search } })
+  },
+  component: OAuthAuthorize,
+})
 
 // Pathless layout route: everything inside requires a signed-in user.
 const appRoute = createRoute({
@@ -266,7 +279,7 @@ const accountRoute = createRoute({ getParentRoute: () => appRoute, path: '/setti
 const tokensRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/tokens', component: Tokens })
 const notificationSettingsRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/notifications', component: NotificationSettings })
 
-export const routeTree = rootRoute.addChildren([loginRoute, setPasswordRoute, forgotPasswordRoute, appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, risksRoute, controlsRoute, wheelRoute, timelineRoute, searchRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, registerRoute, spaceControlsRoute, soaRoute, recurringRoute, spaceTimelineRoute, settingsRoute]), tokensRoute, aiSettingsRoute, notificationSettingsRoute, usersRoute, accountRoute])])
+export const routeTree = rootRoute.addChildren([loginRoute, setPasswordRoute, forgotPasswordRoute, oauthAuthorizeRoute, appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, risksRoute, controlsRoute, wheelRoute, timelineRoute, searchRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, registerRoute, spaceControlsRoute, soaRoute, recurringRoute, spaceTimelineRoute, settingsRoute]), tokensRoute, aiSettingsRoute, notificationSettingsRoute, usersRoute, accountRoute])])
 
 export function createAppRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient } })

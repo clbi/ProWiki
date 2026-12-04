@@ -26,6 +26,9 @@ type APIToken struct {
 	ExpiresAt  *time.Time `json:"expiresAt,omitempty"`
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
 	RevokedAt  *time.Time `json:"revokedAt,omitempty"`
+	// OAuth marks an access token issued to an OAuth client. It only works
+	// on the MCP server.
+	OAuth bool `json:"-" db:"-"`
 }
 
 // NewToken holds the parameters for CreateToken.
@@ -68,7 +71,7 @@ func CreateToken(ctx context.Context, db identity.DB, userID string, n NewToken)
 func ListTokens(ctx context.Context, db identity.DB, userID string) ([]APIToken, error) {
 	rows, err := db.Query(ctx, `
 		SELECT id, name, prefix, read_only, created_at, expires_at, last_used_at, revoked_at
-		FROM api_tokens WHERE user_id = $1 ORDER BY created_at DESC`, userID)
+		FROM api_tokens WHERE user_id = $1 AND oauth_grant_id IS NULL ORDER BY created_at DESC`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +80,7 @@ func ListTokens(ctx context.Context, db identity.DB, userID string) ([]APIToken,
 
 // RevokeToken revokes one of the user's tokens.
 func RevokeToken(ctx context.Context, db identity.DB, userID, tokenID string) error {
-	tag, err := db.Exec(ctx, `UPDATE api_tokens SET revoked_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL`,
+	tag, err := db.Exec(ctx, `UPDATE api_tokens SET revoked_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL AND oauth_grant_id IS NULL`,
 		tokenID, userID)
 	if err != nil {
 		return err
@@ -98,8 +101,8 @@ func LookupToken(ctx context.Context, db identity.DB, secret string) (identity.U
 	err := db.QueryRow(ctx, `
 		UPDATE api_tokens SET last_used_at = CASE WHEN last_used_at IS NULL OR last_used_at < now() - interval '1 minute' THEN now() ELSE last_used_at END
 		WHERE token_hash = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())
-		RETURNING id, user_id, name, prefix, read_only, created_at, expires_at, last_used_at, revoked_at`,
-		hashToken(secret)).Scan(&t.ID, &userID, &t.Name, &t.Prefix, &t.ReadOnly, &t.CreatedAt, &t.ExpiresAt, &t.LastUsedAt, &t.RevokedAt)
+		RETURNING id, user_id, name, prefix, read_only, created_at, expires_at, last_used_at, revoked_at, oauth_grant_id IS NOT NULL`,
+		hashToken(secret)).Scan(&t.ID, &userID, &t.Name, &t.Prefix, &t.ReadOnly, &t.CreatedAt, &t.ExpiresAt, &t.LastUsedAt, &t.RevokedAt, &t.OAuth)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return identity.User{}, APIToken{}, ErrUnauthenticated
 	}

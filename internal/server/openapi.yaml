@@ -101,6 +101,61 @@ paths:
         "204": { description: Revoked }
         "404": { $ref: "#/components/responses/Error" }
 
+  /me/oauth-grants:
+    get:
+      operationId: listOAuthGrants
+      summary: Apps the caller connected to the MCP server with OAuth
+      responses:
+        "200":
+          description: Active grants, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [grants]
+                properties:
+                  grants: { type: array, items: { $ref: "#/components/schemas/OAuthGrant" } }
+
+  /me/oauth-grants/{id}:
+    delete:
+      operationId: revokeOAuthGrant
+      summary: Disconnect an app and revoke its tokens
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Revoked }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /oauth/authorize:
+    get:
+      operationId: getOAuthAuthorization
+      summary: Check an OAuth authorization request for the consent page
+      description: >
+        Takes the authorization request's query parameters (client_id, redirect_uri, response_type, code_challenge,
+        code_challenge_method, scope, state, resource). An unknown client or redirect URI is a 400 to show the user;
+        other problems come back as `error` with a `redirect` to send the user back to the client. The OAuth endpoints
+        themselves (/oauth/token, /oauth/register, /oauth/revoke and the /.well-known metadata) are outside /api/v1.
+      responses:
+        "200": { description: The client and what it asks for, content: { application/json: { schema: { type: object } } } }
+        "400": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: decideOAuthAuthorization
+      summary: Allow or deny an OAuth authorization request
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: The authorization request parameters plus approve
+              properties:
+                approve: { type: boolean }
+      responses:
+        "200":
+          description: Where to send the browser, with a code or an error
+          content: { application/json: { schema: { type: object, required: [redirect], properties: { redirect: { type: string } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+
   /users:
     get:
       operationId: searchUsers
@@ -2917,6 +2972,16 @@ components:
           schema: { $ref: "#/components/schemas/ItemView" }
 
   schemas:
+    OAuthGrant:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        clientId: { type: string, description: Client id, or the URL of its metadata document }
+        clientName: { type: string }
+        clientKind: { type: string, enum: [dynamic, metadata] }
+        scope: { type: string, description: "mcp:read, optionally with mcp:write" }
+        createdAt: { type: string, format: date-time }
+        lastUsedAt: { type: string, format: date-time }
     AISettings:
       type: object
       properties:

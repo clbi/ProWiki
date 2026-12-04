@@ -143,6 +143,7 @@ func run() error {
 			Attachments:            files,
 			LocalAccounts:          cfg.LocalAccounts,
 			Mailer:                 mailer,
+			WebhookAllowPrivate:    cfg.WebhookAllowPrivate,
 			AIKeys:                 ai.Keys{Anthropic: cfg.AnthropicAPIKey, OpenAI: cfg.OpenAIAPIKey, AzureOpenAI: cfg.AzureOpenAIAPIKey},
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
