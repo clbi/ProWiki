@@ -1,0 +1,149 @@
+// Package tools is the registry of actions that AI clients can take in
+// ProWiki (ADR 0007, backlog G-13). The MCP server and the in-app assistant
+// both build on it, so they offer the same tools.
+//
+// A tool never reads the database itself. It calls the REST API as the
+// calling user through a Caller, so every tool goes through exactly the same
+// permission checks, validation and audit logging as the web UI.
+package tools
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"strings"
+)
+
+// Caller performs a REST API request as the user in ctx and returns the
+// decoded JSON response. path is relative to /api/v1 and may carry a query
+// string. A response with a non-2xx status is returned as an *Error.
+type Caller interface {
+	Call(ctx context.Context, method, path string, body any) (json.RawMessage, error)
+}
+
+// Error is a failed API call.
+type Error struct {
+	Status  int
+	Code    string
+	Message string
+}
+
+func (e *Error) Error() string {
+	if e.Message != "" {
+		return e.Message
+	}
+	return fmt.Sprintf("request failed with status %d", e.Status)
+}
+
+// Env is what a tool runs with.
+type Env struct {
+	Caller Caller
+	// BaseURL is the public URL of ProWiki, used for links in results. It may be empty.
+	BaseURL string
+}
+
+func (e Env) call(ctx context.Context, method, path string, body any, out any) error {
+	raw, err := e.Caller.Call(ctx, method, path, body)
+	if err != nil {
+		return err
+	}
+	if out == nil {
+		return nil
+	}
+	return json.Unmarshal(raw, out)
+}
+
+func (e Env) link(path string) string {
+	if e.BaseURL == "" {
+		return ""
+	}
+	return e.BaseURL + path
+}
+
+// Tool is one action.
+type Tool struct {
+	Name        string
+	Title       string
+	Description string
+	// Write is true for tools that change data. An admin can turn them off,
+	// and read-only tokens never see them.
+	Write bool
+	// Schema is the JSON Schema (2020-12) of the arguments object.
+	Schema map[string]any
+	// Run executes the tool. args is the raw arguments object.
+	Run func(ctx context.Context, env Env, args json.RawMessage) (any, error)
+}
+
+// ArgumentError reports invalid tool arguments.
+type ArgumentError struct{ Msg string }
+
+func (e *ArgumentError) Error() string { return e.Msg }
+
+func argErr(format string, a ...any) error { return &ArgumentError{Msg: fmt.Sprintf(format, a...)} }
+
+// All returns every tool, read tools first.
+func All() []Tool {
+	return registry
+}
+
+// Get returns the tool with the given name.
+func Get(name string) (Tool, bool) {
+	for _, t := range registry {
+		if t.Name == name {
+			return t, true
+		}
+	}
+	return Tool{}, false
+}
+
+// Available returns the tools a caller may use: all of them, or only the
+// read tools when writes are off.
+func Available(writes bool) []Tool {
+	var out []Tool
+	for _, t := range registry {
+		if writes || !t.Write {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// decode parses args into v, treating empty args as an empty object.
+func decode(args json.RawMessage, v any) error {
+	if len(args) == 0 || string(args) == "null" {
+		args = json.RawMessage("{}")
+	}
+	if err := json.Unmarshal(args, v); err != nil {
+		return argErr("invalid arguments: %v", err)
+	}
+	return nil
+}
+
+func required(name, value string) error {
+	if strings.TrimSpace(value) == "" {
+		return argErr("%s is required", name)
+	}
+	return nil
+}
+
+func esc(s string) string { return url.PathEscape(strings.TrimSpace(s)) }
+
+// object builds a JSON Schema object with the given properties.
+func object(props map[string]any, req ...string) map[string]any {
+	s := map[string]any{"type": "object", "properties": props, "additionalProperties": false}
+	if len(req) > 0 {
+		s["required"] = req
+	}
+	return s
+}
+
+func str(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
+
+func integer(desc string, minimum, maximum int) map[string]any {
+	return map[string]any{"type": "integer", "description": desc, "minimum": minimum, "maximum": maximum}
+}
+
+func strList(desc string) map[string]any {
+	return map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": desc}
+}

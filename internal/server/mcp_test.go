@@ -1,0 +1,221 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+type bearerTransport struct{ token string }
+
+func (b bearerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+b.token)
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+func mcpSession(t *testing.T, url, token string) *mcp.ClientSession {
+	t.Helper()
+	c := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	s, err := c.Connect(t.Context(), &mcp.StreamableClientTransport{Endpoint: url + "/mcp", HTTPClient: &http.Client{Transport: bearerTransport{token}}}, nil)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	return s
+}
+
+func newToken(t *testing.T, c *apiClient, readOnly bool) string {
+	t.Helper()
+	var created struct{ Secret string }
+	body := `{"name":"mcp","readOnly":` + map[bool]string{true: "true", false: "false"}[readOnly] + `}`
+	if code := c.do("POST", "/api/v1/me/tokens", body, &created); code != http.StatusCreated {
+		t.Fatalf("create token: %d", code)
+	}
+	return created.Secret
+}
+
+func toolNames(t *testing.T, s *mcp.ClientSession) []string {
+	t.Helper()
+	res, err := s.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, tl := range res.Tools {
+		names = append(names, tl.Name)
+	}
+	return names
+}
+
+// call runs a tool and decodes its JSON result. It returns the text and
+// whether the tool reported an error.
+func call(t *testing.T, s *mcp.ClientSession, name string, args map[string]any, out any) (string, bool) {
+	t.Helper()
+	res, err := s.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: args})
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	text := res.Content[0].(*mcp.TextContent).Text
+	if !res.IsError && out != nil {
+		if err := json.Unmarshal([]byte(text), out); err != nil {
+			t.Fatalf("%s: %v: %s", name, err, text)
+		}
+	}
+	return text, res.IsError
+}
+
+func TestMCPServer(t *testing.T) {
+	h, pool := newAPIWithPool(t)
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+
+	admin := devLogin(t, h, "admin@example.com")
+	alice := devLogin(t, h, "alice@example.com")
+	bob := devLogin(t, h, "bob@example.com")
+	var me struct{ User struct{ ID string } }
+	alice.do("GET", "/api/v1/me", "", &me)
+	admin.do("POST", "/api/v1/spaces", `{"key":"PROD","name":"Product","type":"product"}`, nil)
+	admin.do("PUT", "/api/v1/spaces/PROD/members", `{"principalType":"user","principalId":"`+me.User.ID+`","role":"editor"}`, nil)
+	var pg struct{ ID string }
+	admin.do("POST", "/api/v1/spaces/PROD/pages", `{"title":"Checkout spec","body":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Pay with Swish."}]}]}}`, &pg)
+
+	// Without a token, and with a session cookie, /mcp answers 401.
+	for _, c := range []*apiClient{{t: t, h: h}, alice} {
+		if code := c.do("POST", "/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, nil); code != http.StatusUnauthorized {
+			t.Fatalf("no token: %d", code)
+		}
+	}
+
+	s := mcpSession(t, srv.URL, newToken(t, alice, false))
+	if names := toolNames(t, s); !slices.Contains(names, "create_item") || !slices.Contains(names, "get_page") || len(names) != 11 {
+		t.Fatalf("tools: %v", names)
+	}
+
+	var spaces struct{ Spaces []struct{ Key string } }
+	if call(t, s, "list_spaces", nil, &spaces); len(spaces.Spaces) != 1 || spaces.Spaces[0].Key != "PROD" {
+		t.Fatalf("spaces: %+v", spaces)
+	}
+	var created struct{ Key, StatusName, URL string }
+	if text, isErr := call(t, s, "create_item", map[string]any{"space": "PROD", "type": "story", "title": "Pay with Swish",
+		"description": "As a buyer I want to pay with Swish.\n\n- works on mobile", "assignee": "me", "labels": []string{"payments"}}, &created); isErr ||
+		created.Key != "PROD-1" || created.URL != "http://prowiki.test/spaces/PROD/items/PROD-1" {
+		t.Fatalf("create: %s", text)
+	}
+	if text, isErr := call(t, s, "create_item", map[string]any{"space": "PROD", "type": "nope", "title": "x"}, nil); !isErr || !strings.Contains(text, "unknown item type") {
+		t.Fatalf("bad type: %s", text)
+	}
+	var item struct {
+		Key, Description, StatusName string
+		Assignee                     struct{ Email string }
+		CanMoveTo                    []string
+		Labels                       []string
+	}
+	if text, _ := call(t, s, "get_item", map[string]any{"key": "PROD-1"}, &item); !strings.Contains(item.Description, "works on mobile") ||
+		item.Assignee.Email != "alice@example.com" || len(item.CanMoveTo) == 0 || item.Labels[0] != "payments" {
+		t.Fatalf("get item: %s", text)
+	}
+	if text, isErr := call(t, s, "transition_item", map[string]any{"key": "PROD-1", "status": item.CanMoveTo[0]}, &created); isErr || created.StatusName != item.CanMoveTo[0] {
+		t.Fatalf("transition: %s", text)
+	}
+	if text, isErr := call(t, s, "update_item", map[string]any{"key": "PROD-1", "priority": "high", "dueDate": "2027-01-31"}, nil); isErr {
+		t.Fatalf("update: %s", text)
+	}
+	if text, isErr := call(t, s, "add_comment", map[string]any{"key": "PROD-1", "body": "Needs a DPIA."}, nil); isErr {
+		t.Fatalf("comment: %s", text)
+	}
+	if text, isErr := call(t, s, "add_comment", map[string]any{"pageId": pg.ID, "body": "Looks good."}, nil); isErr {
+		t.Fatalf("page comment: %s", text)
+	}
+	var found struct {
+		Items []struct{ Key, Priority string }
+	}
+	if text, _ := call(t, s, "query_items", map[string]any{"query": "priority = high", "space": "PROD"}, &found); len(found.Items) != 1 || found.Items[0].Key != "PROD-1" {
+		t.Fatalf("query: %s", text)
+	}
+	if text, isErr := call(t, s, "query_items", map[string]any{"query": "priority = = high"}, nil); !isErr {
+		t.Fatalf("bad query: %s", text)
+	}
+	var hits struct {
+		Results []struct{ Kind, Title, URL string }
+	}
+	if text, _ := call(t, s, "search", map[string]any{"query": "swish"}, &hits); len(hits.Results) < 2 {
+		t.Fatalf("search: %s", text)
+	}
+	var page struct{ Title, Text, URL string }
+	if text, _ := call(t, s, "get_page", map[string]any{"id": pg.ID}, &page); page.Text != "Pay with Swish." || !strings.HasSuffix(page.URL, "/spaces/PROD/pages/"+pg.ID) {
+		t.Fatalf("page: %s", text)
+	}
+	if text, isErr := call(t, s, "list_risks", nil, nil); isErr {
+		t.Fatalf("risks: %s", text)
+	}
+	if text, isErr := call(t, s, "list_controls", map[string]any{"space": "PROD"}, nil); isErr {
+		t.Fatalf("controls: %s", text)
+	}
+
+	// Resources.
+	res, err := s.ReadResource(t.Context(), &mcp.ReadResourceParams{URI: "prowiki://items/PROD-1"})
+	if err != nil || !strings.Contains(res.Contents[0].Text, "Pay with Swish") {
+		t.Fatalf("resource: %v %+v", err, res)
+	}
+	if _, err := s.ReadResource(t.Context(), &mcp.ReadResourceParams{URI: "prowiki://items/PROD-99"}); err == nil {
+		t.Fatal("missing resource read")
+	}
+
+	// Changes are audited as MCP and made by the user.
+	var n int
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM audit_log WHERE source = 'mcp' AND actor_type = 'mcp' AND actor_id = $1`, me.User.ID).Scan(&n); err != nil || n < 4 {
+		t.Fatalf("audit: %d %v", n, err)
+	}
+
+	// Bob sees nothing in PROD.
+	bs := mcpSession(t, srv.URL, newToken(t, bob, false))
+	if text, isErr := call(t, bs, "get_item", map[string]any{"key": "PROD-1"}, nil); !isErr || !strings.Contains(text, "not found") {
+		t.Fatalf("bob: %s", text)
+	}
+	if text, isErr := call(t, bs, "create_item", map[string]any{"space": "PROD", "type": "story", "title": "x"}, nil); !isErr {
+		t.Fatalf("bob create: %s", text)
+	}
+
+	// Read-only tokens only get read tools.
+	ro := mcpSession(t, srv.URL, newToken(t, alice, true))
+	if names := toolNames(t, ro); slices.Contains(names, "create_item") || !slices.Contains(names, "get_item") {
+		t.Fatalf("read-only tools: %v", names)
+	}
+	if res, err := ro.CallTool(t.Context(), &mcp.CallToolParams{Name: "create_item", Arguments: map[string]any{}}); err == nil && !res.IsError {
+		t.Fatal("read-only token created an item")
+	}
+
+	// Admin switches.
+	if code := alice.do("PUT", "/api/v1/admin/ai-settings", `{"mcpEnabled":true,"mcpWrite":false}`, nil); code != http.StatusForbidden {
+		t.Fatalf("member changes settings: %d", code)
+	}
+	if code := admin.do("PUT", "/api/v1/admin/ai-settings", `{"mcpEnabled":true,"mcpWrite":false}`, nil); code != 200 {
+		t.Fatalf("settings: %d", code)
+	}
+	if names := toolNames(t, mcpSession(t, srv.URL, newToken(t, alice, false))); slices.Contains(names, "update_item") || len(names) != 7 {
+		t.Fatalf("write off: %v", names)
+	}
+	var info struct {
+		Enabled, Write bool
+		URL            string
+		Tools          []struct{ Name string }
+	}
+	if alice.do("GET", "/api/v1/mcp", "", &info); !info.Enabled || info.Write || info.URL != "http://prowiki.test/mcp" || len(info.Tools) != 7 {
+		t.Fatalf("info: %+v", info)
+	}
+	admin.do("PUT", "/api/v1/admin/ai-settings", `{"mcpEnabled":false}`, nil)
+	tok := newToken(t, alice, false)
+	if code := (&apiClient{t: t, h: h, bearer: tok}).do("POST", "/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, nil); code != http.StatusForbidden {
+		t.Fatalf("mcp off: %d", code)
+	}
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM audit_log WHERE action = 'settings.update'`).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("settings audit: %d %v", n, err)
+	}
+}

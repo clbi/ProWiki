@@ -1,0 +1,692 @@
+package tools
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/clbi/prowiki/internal/pages"
+)
+
+const queryHelp = `Query language: field = value, field != value, field in (a, b), text ~ "words", ` +
+	`combined with and/or and parentheses, then optional "order by field [asc|desc]". ` +
+	`Fields include type, status, statusCategory (todo, in_progress, done), assignee (use currentUser()), ` +
+	`reporter, priority, label, due, start, created, updated, parent and custom field keys. ` +
+	`Dates accept YYYY-MM-DD or relative values such as -7d. Example: type = story and statusCategory != done order by priority desc.`
+
+var registry = []Tool{
+	{
+		Name:        "list_spaces",
+		Title:       "List spaces",
+		Description: "Lists the spaces you can see, with their keys. Space keys are used by other tools.",
+		Schema:      object(map[string]any{}),
+		Run:         listSpaces,
+	},
+	{
+		Name:  "search",
+		Title: "Search",
+		Description: "Full-text search over pages, items and comments you can see. Returns titles, snippets, " +
+			"page ids and item keys that get_page and get_item accept.",
+		Schema: object(map[string]any{
+			"query": str("Words to search for."),
+			"space": str("Optional space key to search in."),
+			"kind":  map[string]any{"type": "string", "enum": []string{"page", "item", "comment"}, "description": "Optional: only this kind of result."},
+			"limit": integer("Maximum results (default 20).", 1, 50),
+		}, "query"),
+		Run: search,
+	},
+	{
+		Name:        "get_page",
+		Title:       "Get page",
+		Description: "Reads a wiki page: title, space, breadcrumbs, properties, approval state and the page text.",
+		Schema:      object(map[string]any{"id": str("Page id.")}, "id"),
+		Run:         getPage,
+	},
+	{
+		Name:  "get_item",
+		Title: "Get item",
+		Description: "Reads an item (story, task, risk, idea and so on) by key, such as PROD-12: fields, description, " +
+			"status, the statuses it can move to, children, links, linked controls and its risk assessment.",
+		Schema: object(map[string]any{"key": str("Item key, such as PROD-12.")}, "key"),
+		Run:    getItem,
+	},
+	{
+		Name:        "query_items",
+		Title:       "Query items",
+		Description: "Finds items with the ProWiki query language. " + queryHelp,
+		Schema: object(map[string]any{
+			"query": str("Query, for example: type = risk and statusCategory != done. Empty lists the latest items."),
+			"space": str("Optional space key to query in."),
+			"limit": integer("Maximum items (default 50).", 1, 200),
+		}),
+		Run: queryItems,
+	},
+	{
+		Name:        "list_risks",
+		Title:       "List risks",
+		Description: "Lists the risk register, highest effective score first, with likelihood, impact, scores, level, treatment and owner.",
+		Schema: object(map[string]any{
+			"space":         str("Optional space key."),
+			"includeClosed": map[string]any{"type": "boolean", "description": "Include risks whose status is done."},
+		}),
+		Run: listRisks,
+	},
+	{
+		Name:        "list_controls",
+		Title:       "List controls",
+		Description: "Lists the controls of a space, with status, effectiveness, test schedule, evidence and the framework requirements they meet.",
+		Schema:      object(map[string]any{"space": str("Space key.")}, "space"),
+		Run:         listControls,
+	},
+	{
+		Name:  "create_item",
+		Title: "Create item",
+		Write: true,
+		Description: "Creates an item in a space. type is an item type key of that space, such as story, task, bug, risk or idea " +
+			"(get_item or list_spaces shows what exists). The description is Markdown.",
+		Schema: object(map[string]any{
+			"space":       str("Space key."),
+			"type":        str("Item type key, such as story or risk."),
+			"title":       str("Title."),
+			"description": str("Optional description in Markdown."),
+			"status":      str("Optional starting status name."),
+			"assignee":    str("Optional assignee: an email address, a name, or \"me\"."),
+			"priority":    map[string]any{"type": "string", "enum": []string{"lowest", "low", "medium", "high", "highest"}},
+			"labels":      strList("Optional labels."),
+			"startDate":   str("Optional start date, YYYY-MM-DD."),
+			"dueDate":     str("Optional due date, YYYY-MM-DD."),
+			"parent":      str("Optional parent item key."),
+			"fields":      map[string]any{"type": "object", "description": "Optional custom field values by field key."},
+		}, "space", "type", "title"),
+		Run: createItem,
+	},
+	{
+		Name:  "update_item",
+		Title: "Update item",
+		Write: true,
+		Description: "Changes fields of an item. Only the fields you pass change; pass an empty string to clear a text or date field. " +
+			"Use transition_item to change the status.",
+		Schema: object(map[string]any{
+			"key":         str("Item key."),
+			"title":       str("New title."),
+			"description": str("New description in Markdown (replaces the old one)."),
+			"assignee":    str("Assignee: an email address, a name, \"me\", or an empty string to unassign."),
+			"priority":    map[string]any{"type": "string", "enum": []string{"lowest", "low", "medium", "high", "highest"}},
+			"labels":      strList("Labels (replaces the old ones)."),
+			"startDate":   str("Start date, YYYY-MM-DD, or empty to clear."),
+			"dueDate":     str("Due date, YYYY-MM-DD, or empty to clear."),
+			"parent":      str("Parent item key, or empty to clear."),
+			"fields":      map[string]any{"type": "object", "description": "Custom field values by field key; null clears a value."},
+		}, "key"),
+		Run: updateItem,
+	},
+	{
+		Name:        "transition_item",
+		Title:       "Move item to a status",
+		Write:       true,
+		Description: "Moves an item to another status of its workflow. get_item lists the statuses it can move to.",
+		Schema:      object(map[string]any{"key": str("Item key."), "status": str("Target status name.")}, "key", "status"),
+		Run:         transitionItem,
+	},
+	{
+		Name:        "add_comment",
+		Title:       "Add comment",
+		Write:       true,
+		Description: "Adds a comment to an item (pass key) or a page (pass pageId). The comment is Markdown.",
+		Schema: object(map[string]any{
+			"key":    str("Item key, to comment on an item."),
+			"pageId": str("Page id, to comment on a page."),
+			"body":   str("Comment text in Markdown."),
+		}, "body"),
+		Run: addComment,
+	},
+}
+
+func listSpaces(ctx context.Context, env Env, args json.RawMessage) (any, error) {
+	var out struct {
+		Spaces []map[string]any `json:"spaces"`
+	}
+	if err := env.call(ctx, http.MethodGet, "/spaces", nil, &out); err != nil {
+		return nil, err
+	}
+	list := make([]map[string]any, 0, len(out.Spaces))
+	for _, s := range out.Spaces {
+		list = append(list, pick(s, "key", "name", "description", "type"))
+	}
+	return map[string]any{"spaces": list}, nil
+}
+
+func search(ctx context.Context, env Env, args json.RawMessage) (any, error) {
+	var a struct {
+		Query string `json:"query"`
+		Space string `json:"space"`
+		Kind  string `json:"kind"`
+		Limit int    `json:"limit"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	if err := required("query", a.Query); err != nil {
+		return nil, err
+	}
+	v := url.Values{"q": {a.Query}}
+	if a.Space != "" {
+		v.Set("space", a.Space)
+	}
+	if a.Kind != "" {
+		v.Set("kind", a.Kind)
+	}
+	v.Set("limit", strconv.Itoa(clamp(a.Limit, 20, 50)))
+	var out struct {
+		Results []map[string]any `json:"results"`
+	}
+	if err := env.call(ctx, http.MethodGet, "/search?"+v.Encode(), nil, &out); err != nil {
+		return nil, err
+	}
+	for _, r := range out.Results {
+		delete(r, "rank")
+		delete(r, "typeColor")
+		if id, _ := r["pageId"].(string); id != "" {
+			space, _ := r["spaceKey"].(string)
+			r["url"] = env.link(pagePath(space, id))
+		} else if key, _ := r["itemKey"].(string); key != "" {
+			r["url"] = env.link(itemPath(key))
+		}
+	}
+	return map[string]any{"results": prune(out.Results)}, nil
+}
+
+func getPage(ctx context.Context, env Env, args json.RawMessage) (any, error) {
+	var a struct {
+		ID string `json:"id"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	if err := required("id", a.ID); err != nil {
+		return nil, err
+	}
+	var pg map[string]any
+	if err := env.call(ctx, http.MethodGet, "/pages/"+esc(a.ID), nil, &pg); err != nil {
+		return nil, err
+	}
+	out := pick(pg, "id", "title", "spaceKey", "version", "updatedAt", "properties", "restricted")
+	out["text"] = docText(pg["body"])
+	if crumbs, ok := pg["ancestors"].([]any); ok && len(crumbs) > 0 {
+		out["ancestors"] = crumbs
+	}
+	if ap, ok := pg["approval"].(map[string]any); ok {
+		if req, _ := ap["required"].(bool); req {
+			appr := map[string]any{"required": true}
+			if d, ok := ap["draft"].(map[string]any); ok {
+				appr["draft"] = pick(d, "title", "authorName", "state", "submittedAt", "decidedByName", "decisionComment")
+			}
+			out["approval"] = appr
+		}
+	}
+	spaceKey, _ := pg["spaceKey"].(string)
+	out["url"] = env.link(pagePath(spaceKey, a.ID))
+	return prune(out), nil
+}
+
+func getItem(ctx context.Context, env Env, args json.RawMessage) (any, error) {
+	var a struct {
+		Key string `json:"key"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	if err := required("key", a.Key); err != nil {
+		return nil, err
+	}
+	var v map[string]any
+	if err := env.call(ctx, http.MethodGet, "/items/"+esc(a.Key), nil, &v); err != nil {
+		return nil, err
+	}
+	it, _ := v["item"].(map[string]any)
+	out := slimItem(it)
+	out["description"] = docText(it["description"])
+	out["url"] = env.link(itemPath(a.Key))
+	if typ, ok := v["type"].(map[string]any); ok {
+		if fields, ok := typ["fields"].([]any); ok && len(fields) > 0 {
+			defs := []map[string]any{}
+			for _, f := range fields {
+				if m, ok := f.(map[string]any); ok {
+					defs = append(defs, pick(m, "key", "name", "type", "options"))
+				}
+			}
+			out["fieldDefinitions"] = defs
+		}
+	}
+	var next []string
+	if trs, ok := v["transitions"].([]any); ok {
+		for _, t := range trs {
+			if m, ok := t.(map[string]any); ok {
+				if n, _ := m["name"].(string); n != "" {
+					next = append(next, n)
+				}
+			}
+		}
+	}
+	out["canMoveTo"] = next
+	out["canEdit"] = v["canEdit"]
+	for _, k := range []string{"links", "controls", "externalLinks", "risk"} {
+		out[k] = v[k]
+	}
+	if ch, ok := v["children"].([]any); ok && len(ch) > 0 {
+		kids := []map[string]any{}
+		for _, c := range ch {
+			if m, ok := c.(map[string]any); ok {
+				kids = append(kids, pick(m, "key", "title", "typeName", "statusName"))
+			}
+		}
+		out["children"] = kids
+	}
+	return prune(out), nil
+}
+
+func queryItems(ctx context.Context, env Env, args json.RawMessage) (any, error) {
+	var a struct {
+		Query string `json:"query"`
+		Space string `json:"space"`
+		Limit int    `json:"limit"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	v := url.Values{"q": {a.Query}, "limit": {strconv.Itoa(clamp(a.Limit, 50, 200))}}
+	if a.Space != "" {
+		v.Set("space", a.Space)
+	}
+	var out struct {
+		Items     []map[string]any `json:"items"`
+		Truncated bool             `json:"truncated"`
+	}
+	if err := env.call(ctx, http.MethodGet, "/items?"+v.Encode(), nil, &out); err != nil {
+		return nil, err
+	}
+	list := make([]map[string]any, 0, len(out.Items))
+	for _, it := range out.Items {
+		list = append(list, prune(slimItem(it)))
+	}
+	return map[string]any{"items": list, "truncated": out.Truncated}, nil
+}
+
+func listRisks(ctx context.Context, env Env, args json.RawMessage) (any, error) {
+	var a struct {
+		Space         string `json:"space"`
+		IncludeClosed bool   `json:"includeClosed"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	v := url.Values{}
+	if a.Space != "" {
+		v.Set("space", a.Space)
+	}
+	if a.IncludeClosed {
+		v.Set("open", "false")
+	}
+	var out struct {
+		Risks []map[string]any `json:"risks"`
+	}
+	if err := env.call(ctx, http.MethodGet, "/risks?"+v.Encode(), nil, &out); err != nil {
+		return nil, err
+	}
+	for _, r := range out.Risks {
+		delete(r, "itemId")
+		if key, _ := r["key"].(string); key != "" {
+			r["url"] = env.link(itemPath(key))
+		}
+	}
+	return map[string]any{"risks": prune(out.Risks)}, nil
+}
+
+func listControls(ctx context.Context, env Env, args json.RawMessage) (any, error) {
+	var a struct {
+		Space string `json:"space"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	if err := required("space", a.Space); err != nil {
+		return nil, err
+	}
+	var out struct {
+		Controls []map[string]any `json:"controls"`
+	}
+	if err := env.call(ctx, http.MethodGet, "/spaces/"+esc(a.Space)+"/controls", nil, &out); err != nil {
+		return nil, err
+	}
+	for _, c := range out.Controls {
+		delete(c, "spaceId")
+	}
+	return map[string]any{"controls": prune(out.Controls)}, nil
+}
+
+type itemArgs struct {
+	Space       string                     `json:"space"`
+	Key         string                     `json:"key"`
+	Type        string                     `json:"type"`
+	Title       *string                    `json:"title"`
+	Description *string                    `json:"description"`
+	Status      string                     `json:"status"`
+	Assignee    *string                    `json:"assignee"`
+	Priority    *string                    `json:"priority"`
+	Labels      []string                   `json:"labels"`
+	StartDate   *string                    `json:"startDate"`
+	DueDate     *string                    `json:"dueDate"`
+	Parent      *string                    `json:"parent"`
+	Fields      map[string]json.RawMessage `json:"fields"`
+}
+
+func createItem(ctx context.Context, env Env, args json.RawMessage) (any, error) {
+	var a itemArgs
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	for name, v := range map[string]string{"space": a.Space, "type": a.Type, "title": deref(a.Title)} {
+		if err := required(name, v); err != nil {
+			return nil, err
+		}
+	}
+	body := map[string]any{"type": a.Type, "title": *a.Title, "status": a.Status, "labels": a.Labels, "fields": a.Fields}
+	if a.Description != nil && strings.TrimSpace(*a.Description) != "" {
+		body["description"] = pages.DocFromMarkdown(*a.Description, "")
+	}
+	if a.Assignee != nil && *a.Assignee != "" {
+		id, err := resolveUser(ctx, env, *a.Assignee)
+		if err != nil {
+			return nil, err
+		}
+		body["assigneeId"] = id
+	}
+	if a.Priority != nil {
+		body["priority"] = *a.Priority
+	}
+	for k, v := range map[string]*string{"startDate": a.StartDate, "dueDate": a.DueDate, "parent": a.Parent} {
+		if v != nil && *v != "" {
+			body[k] = *v
+		}
+	}
+	var it map[string]any
+	if err := env.call(ctx, http.MethodPost, "/spaces/"+esc(a.Space)+"/items", body, &it); err != nil {
+		return nil, err
+	}
+	return itemResult(env, it), nil
+}
+
+func updateItem(ctx context.Context, env Env, args json.RawMessage) (any, error) {
+	var a itemArgs
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	if err := required("key", a.Key); err != nil {
+		return nil, err
+	}
+	patch := map[string]any{}
+	if a.Title != nil {
+		patch["title"] = *a.Title
+	}
+	if a.Description != nil {
+		if strings.TrimSpace(*a.Description) == "" {
+			patch["description"] = nil
+		} else {
+			patch["description"] = pages.DocFromMarkdown(*a.Description, "")
+		}
+	}
+	if a.Assignee != nil {
+		if *a.Assignee == "" {
+			patch["assigneeId"] = nil
+		} else {
+			id, err := resolveUser(ctx, env, *a.Assignee)
+			if err != nil {
+				return nil, err
+			}
+			patch["assigneeId"] = id
+		}
+	}
+	if a.Priority != nil {
+		patch["priority"] = *a.Priority
+	}
+	if a.Labels != nil {
+		patch["labels"] = a.Labels
+	}
+	for k, v := range map[string]*string{"startDate": a.StartDate, "dueDate": a.DueDate, "parent": a.Parent} {
+		if v != nil {
+			if *v == "" {
+				patch[k] = nil
+			} else {
+				patch[k] = *v
+			}
+		}
+	}
+	if len(a.Fields) > 0 {
+		patch["fields"] = a.Fields
+	}
+	if len(patch) == 0 {
+		return nil, argErr("nothing to change: pass at least one field")
+	}
+	var v map[string]any
+	if err := env.call(ctx, http.MethodPatch, "/items/"+esc(a.Key), patch, &v); err != nil {
+		return nil, err
+	}
+	return itemResult(env, v), nil
+}
+
+func transitionItem(ctx context.Context, env Env, args json.RawMessage) (any, error) {
+	var a struct {
+		Key    string `json:"key"`
+		Status string `json:"status"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	if err := required("key", a.Key); err != nil {
+		return nil, err
+	}
+	if err := required("status", a.Status); err != nil {
+		return nil, err
+	}
+	var v map[string]any
+	if err := env.call(ctx, http.MethodPost, "/items/"+esc(a.Key)+"/transition", map[string]any{"status": a.Status}, &v); err != nil {
+		return nil, err
+	}
+	return itemResult(env, v), nil
+}
+
+func addComment(ctx context.Context, env Env, args json.RawMessage) (any, error) {
+	var a struct {
+		Key    string `json:"key"`
+		PageID string `json:"pageId"`
+		Body   string `json:"body"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	if err := required("body", a.Body); err != nil {
+		return nil, err
+	}
+	if (a.Key == "") == (a.PageID == "") {
+		return nil, argErr("pass either key (an item) or pageId (a page)")
+	}
+	body := map[string]any{"body": pages.DocFromMarkdown(a.Body, "")}
+	var c map[string]any
+	if a.Key != "" {
+		if err := env.call(ctx, http.MethodPost, "/items/"+esc(a.Key)+"/comments", body, &c); err != nil {
+			return nil, err
+		}
+		return map[string]any{"commented": true, "id": c["id"], "url": env.link(itemPath(a.Key))}, nil
+	}
+	var pg struct {
+		SpaceKey string `json:"spaceKey"`
+	}
+	if err := env.call(ctx, http.MethodPost, "/pages/"+esc(a.PageID)+"/comments", body, &c); err != nil {
+		return nil, err
+	}
+	if env.BaseURL != "" {
+		_ = env.call(ctx, http.MethodGet, "/pages/"+esc(a.PageID), nil, &pg)
+	}
+	return map[string]any{"commented": true, "id": c["id"], "url": env.link(pagePath(pg.SpaceKey, a.PageID))}, nil
+}
+
+// itemResult turns the item a write returned into a short confirmation.
+// Writes return either the item or an item view ({"item": ...}).
+func itemResult(env Env, v map[string]any) map[string]any {
+	if inner, ok := v["item"].(map[string]any); ok {
+		v = inner
+	}
+	out := pick(v, "key", "title", "typeName", "statusName", "version")
+	if key, _ := v["key"].(string); key != "" {
+		out["url"] = env.link(itemPath(key))
+	}
+	return prune(out)
+}
+
+// resolveUser finds a user id from "me", an email address or a name.
+func resolveUser(ctx context.Context, env Env, who string) (string, error) {
+	who = strings.TrimSpace(who)
+	if strings.EqualFold(who, "me") {
+		var me struct {
+			User struct {
+				ID string `json:"id"`
+			} `json:"user"`
+		}
+		if err := env.call(ctx, http.MethodGet, "/me", nil, &me); err != nil {
+			return "", err
+		}
+		return me.User.ID, nil
+	}
+	var out struct {
+		Users []struct {
+			ID          string `json:"id"`
+			Email       string `json:"email"`
+			DisplayName string `json:"displayName"`
+		} `json:"users"`
+	}
+	if err := env.call(ctx, http.MethodGet, "/users?"+url.Values{"q": {who}}.Encode(), nil, &out); err != nil {
+		return "", err
+	}
+	for _, u := range out.Users {
+		if strings.EqualFold(u.Email, who) || strings.EqualFold(u.DisplayName, who) {
+			return u.ID, nil
+		}
+	}
+	if len(out.Users) == 1 {
+		return out.Users[0].ID, nil
+	}
+	if len(out.Users) == 0 {
+		return "", argErr("no user matches %q", who)
+	}
+	return "", argErr("%q matches %d users; use an email address", who, len(out.Users))
+}
+
+// slimItem keeps the fields of an item that are useful to a model.
+func slimItem(it map[string]any) map[string]any {
+	out := pick(it, "key", "spaceKey", "typeKey", "typeName", "statusName", "statusCategory", "title", "priority", "labels",
+		"startDate", "dueDate", "estimate", "fields", "score", "parentKey", "parentTitle", "promotedToKey", "version", "createdAt", "updatedAt", "resolvedAt")
+	for _, k := range []string{"assignee", "reporter"} {
+		if u, ok := it[k].(map[string]any); ok {
+			out[k] = pick(u, "displayName", "email")
+		}
+	}
+	return out
+}
+
+// docText returns the plain text of a rich text document.
+func docText(v any) string {
+	if v == nil {
+		return ""
+	}
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return ""
+	}
+	_, text, err := pages.ParseBody(raw)
+	if err != nil {
+		return ""
+	}
+	return text
+}
+
+func itemPath(key string) string {
+	space, _, _ := strings.Cut(key, "-")
+	return fmt.Sprintf("/spaces/%s/items/%s", url.PathEscape(space), url.PathEscape(key))
+}
+
+func pagePath(spaceKey, id string) string {
+	return fmt.Sprintf("/spaces/%s/pages/%s", url.PathEscape(spaceKey), url.PathEscape(id))
+}
+
+func pick(m map[string]any, keys ...string) map[string]any {
+	out := map[string]any{}
+	for _, k := range keys {
+		if v, ok := m[k]; ok {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// prune drops null values, empty strings, empty lists and empty objects, so
+// results stay short.
+func prune[T any](v T) T {
+	pruneValue(any(v))
+	return v
+}
+
+func pruneValue(v any) {
+	switch t := v.(type) {
+	case map[string]any:
+		for k, x := range t {
+			pruneValue(x)
+			if empty(x) {
+				delete(t, k)
+			}
+		}
+	case []map[string]any:
+		for _, m := range t {
+			pruneValue(m)
+		}
+	case []any:
+		for _, x := range t {
+			pruneValue(x)
+		}
+	}
+}
+
+func empty(v any) bool {
+	switch t := v.(type) {
+	case nil:
+		return true
+	case string:
+		return t == ""
+	case []any:
+		return len(t) == 0
+	case []string:
+		return len(t) == 0
+	case []map[string]any:
+		return len(t) == 0
+	case map[string]any:
+		return len(t) == 0
+	}
+	return false
+}
+
+func clamp(n, def, maximum int) int {
+	if n <= 0 {
+		return def
+	}
+	return min(n, maximum)
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}

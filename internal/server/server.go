@@ -54,6 +54,7 @@ type api struct {
 	baseURL                string
 	emailEnabled           bool
 	attachments            attachments.Service
+	version                string
 }
 
 // New returns the root HTTP handler.
@@ -86,7 +87,7 @@ func New(d Deps) http.Handler {
 	})
 	if d.Pool != nil {
 		a := &api{log: d.Log, pool: d.Pool, membersCanCreateSpaces: d.MembersCanCreateSpaces, baseURL: strings.TrimSuffix(d.BaseURL, "/"),
-			emailEnabled: d.EmailEnabled, attachments: d.Attachments}
+			emailEnabled: d.EmailEnabled, attachments: d.Attachments, version: d.Version}
 		a.identityRoutes(mux)
 		a.spaceRoutes(mux)
 		a.pageRoutes(mux)
@@ -104,6 +105,8 @@ func New(d Deps) http.Handler {
 		a.recurrenceRoutes(mux)
 		a.timelineRoutes(mux)
 		a.approvalRoutes(mux)
+		a.aiRoutes(mux)
+		mux.Handle("/mcp", a.mcpHandler(mux))
 	}
 
 	mux.Handle("/", d.Frontend)

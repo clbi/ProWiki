@@ -23,3 +23,12 @@ query ProWiki from assistants such as GitHub Copilot.
 - No model is bundled; nothing is sent to an AI provider unless an admin
   configures one.
 - Spaces can opt out of AI to protect sensitive content.
+
+## Notes (2026-12-04, G-13/G-14)
+- Registry tools call the REST API in-process (`apiCaller` in
+  `internal/server/mcp.go`) as the calling user instead of calling service
+  functions directly. That way every tool gets the REST API's permission
+  checks, validation and audit logging without a second implementation.
+- The MCP server runs stateless with JSON responses, so it needs no session
+  storage and works behind any load balancer.
+- AI settings live in the `app_settings` table (key `ai`), changed by admins.
