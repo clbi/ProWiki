@@ -39,3 +39,12 @@ test('shows a readable error', async () => {
   expect(screen.getByRole('alert')).toHaveTextContent('Your account is disabled')
   expect(await screen.findByLabelText('Development sign-in')).toBeInTheDocument()
 })
+
+test('shows the password form and reset link for local accounts', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ providers: [], devLogin: false, localLogin: true, passwordReset: true })))
+  renderLogin()
+  expect(await screen.findByLabelText('Password')).toBeInTheDocument()
+  expect(screen.getByLabelText('Email')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Forgot your password?' })).toHaveAttribute('href', '/forgot-password')
+  expect(screen.queryByText(/No identity provider/)).not.toBeInTheDocument()
+})

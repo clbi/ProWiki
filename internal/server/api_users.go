@@ -1,0 +1,176 @@
+package server
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/clbi/prowiki/internal/auth"
+	"github.com/clbi/prowiki/internal/db"
+	"github.com/clbi/prowiki/internal/httpx"
+	"github.com/clbi/prowiki/internal/identity"
+)
+
+func (a *api) userRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/admin/users", a.handleAdminListUsers)
+	mux.HandleFunc("POST /api/v1/admin/users", a.handleAdminCreateUser)
+	mux.HandleFunc("PATCH /api/v1/admin/users/{id}", a.handleAdminUpdateUser)
+	mux.HandleFunc("POST /api/v1/admin/users/{id}/password-link", a.handleAdminPasswordLink)
+}
+
+func (a *api) handleAdminListUsers(w http.ResponseWriter, r *http.Request) {
+	if _, ok := requireAdmin(w, r); !ok {
+		return
+	}
+	users, err := identity.ListUsers(r.Context(), a.pool, r.URL.Query().Get("q"), 500)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	for i := range users {
+		users[i].Providers = nonNil(users[i].Providers)
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"users": nonNil(users), "localAccounts": a.localAccounts, "emailEnabled": a.emailEnabled})
+}
+
+// passwordLink is returned when an admin invites a user or resets a password.
+// The link is always returned so the admin can pass it on when email is off.
+type passwordLink struct {
+	Link      string `json:"link"`
+	Purpose   string `json:"purpose"`
+	EmailSent bool   `json:"emailSent"`
+}
+
+func (a *api) handleAdminCreateUser(w http.ResponseWriter, r *http.Request) {
+	p, ok := requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	if !a.requireLocalAccounts(w) {
+		return
+	}
+	var body struct {
+		Email       string `json:"email"`
+		DisplayName string `json:"displayName"`
+		GlobalRole  string `json:"globalRole"`
+		SendEmail   *bool  `json:"sendEmail"`
+	}
+	if !httpx.DecodeJSON(w, r, &body) {
+		return
+	}
+	var u identity.User
+	var token string
+	err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
+		var err error
+		u, err = identity.CreateUser(r.Context(), tx, identity.NewUser{Email: body.Email, DisplayName: body.DisplayName, GlobalRole: body.GlobalRole})
+		if err != nil {
+			return err
+		}
+		token, err = auth.CreatePasswordToken(r.Context(), tx, u.ID, auth.PurposeInvite, &p.User.ID)
+		return err
+	})
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	link := a.sendPasswordLink(r.Context(), u, token, auth.PurposeInvite, body.SendEmail == nil || *body.SendEmail)
+	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"user": u, "invite": link})
+}
+
+func (a *api) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
+	p, ok := requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		DisplayName *string `json:"displayName"`
+		GlobalRole  *string `json:"globalRole"`
+		Status      *string `json:"status"`
+	}
+	if !httpx.DecodeJSON(w, r, &body) {
+		return
+	}
+	id := r.PathValue("id")
+	if id == p.User.ID && ((body.GlobalRole != nil && *body.GlobalRole != identity.RoleAdmin) || (body.Status != nil && *body.Status != "active")) {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid", "you cannot remove your own admin role or disable yourself")
+		return
+	}
+	var u identity.User
+	err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
+		var err error
+		u, err = identity.UpdateUser(r.Context(), tx, id, identity.UserPatch{DisplayName: body.DisplayName, GlobalRole: body.GlobalRole, Status: body.Status})
+		return err
+	})
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"user": u})
+}
+
+// handleAdminPasswordLink makes a new invite (user has no password yet) or
+// reset link for a user.
+func (a *api) handleAdminPasswordLink(w http.ResponseWriter, r *http.Request) {
+	p, ok := requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	if !a.requireLocalAccounts(w) {
+		return
+	}
+	var body struct {
+		SendEmail *bool `json:"sendEmail"`
+	}
+	if r.ContentLength != 0 && !httpx.DecodeJSON(w, r, &body) {
+		return
+	}
+	var u identity.User
+	var token, purpose string
+	err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
+		var err error
+		if u, err = identity.GetUser(r.Context(), tx, r.PathValue("id")); err != nil {
+			return err
+		}
+		if u.Status != "active" {
+			return fmt.Errorf("%w: enable the user first", identity.ErrInvalid)
+		}
+		has, err := auth.HasPassword(r.Context(), tx, u.ID)
+		if err != nil {
+			return err
+		}
+		purpose = auth.PurposeReset
+		if !has {
+			purpose = auth.PurposeInvite
+		}
+		token, err = auth.CreatePasswordToken(r.Context(), tx, u.ID, purpose, &p.User.ID)
+		return err
+	})
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, a.sendPasswordLink(r.Context(), u, token, purpose, body.SendEmail == nil || *body.SendEmail))
+}
+
+func (a *api) requireLocalAccounts(w http.ResponseWriter) bool {
+	if !a.localAccounts {
+		httpx.WriteError(w, http.StatusNotFound, "local_accounts_disabled", "local accounts are turned off; set PROWIKI_LOCAL_ACCOUNTS=true")
+		return false
+	}
+	return true
+}
+
+func (a *api) sendPasswordLink(ctx context.Context, u identity.User, token, purpose string, send bool) passwordLink {
+	out := passwordLink{Link: auth.PasswordLink(a.baseURL, token), Purpose: purpose}
+	if send && a.emailEnabled && a.mailer != nil {
+		subject, body := auth.PasswordEmail(purpose, out.Link)
+		if err := a.mailer.Send(ctx, u.Email, subject, body); err != nil {
+			a.log.WarnContext(ctx, "could not email password link", "user", u.ID, "error", err)
+		} else {
+			out.EmailSent = true
+		}
+	}
+	return out
+}

@@ -50,7 +50,11 @@ export type User = {
   lastLoginAt?: string
 }
 
-export type Me = { user: User; groupIds: string[] }
+export type Me = { user: User; groupIds: string[]; hasPassword?: boolean; localAccounts?: boolean }
+
+export type AdminUser = User & { hasPassword: boolean; providers: string[] }
+
+export type PasswordLink = { link: string; purpose: 'invite' | 'reset'; emailSent: boolean }
 
 export type ApiToken = {
   id: string
@@ -94,6 +98,8 @@ export type Group = { id: string; name: string; description: string; createdAt: 
 export type Providers = {
   providers: { id: string; name: string; type: string }[]
   devLogin: boolean
+  localLogin?: boolean
+  passwordReset?: boolean
 }
 
 export type Doc = { type: 'doc'; content?: Record<string, unknown>[] }

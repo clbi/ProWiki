@@ -12,6 +12,8 @@ import {
   type LucideIcon,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
+  Users,
 } from 'lucide-react'
 import { request } from '../lib/api'
 import { Assistant } from './Assistant'
@@ -20,6 +22,11 @@ import { QuickSearch } from './SearchBits'
 import { useMe } from '../lib/session'
 
 type NavItem = { label: string; icon: LucideIcon; to?: string }
+
+const adminNav: NavItem[] = [
+  { label: 'Users', icon: Users, to: '/settings/users' },
+  { label: 'AI settings', icon: Sparkles, to: '/settings/ai' },
+]
 
 const nav: NavItem[] = [
   { label: 'Home', icon: Home, to: '/' },
@@ -74,15 +81,31 @@ export function Layout() {
             ),
           )}
         </nav>
+        {me.user.globalRole === 'admin' && (
+          <nav className="space-y-0.5 border-t border-slate-200 px-2 py-2" aria-label="Administration">
+            <p className="px-2.5 py-1 text-xs font-medium uppercase tracking-wide text-slate-400">Administration</p>
+            {adminNav.map(({ label, icon: Icon, to }) => (
+              <Link
+                key={label}
+                to={to}
+                className="flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm text-slate-700 hover:bg-slate-100"
+                activeProps={{ className: 'bg-brand-50 text-brand-700 font-medium' }}
+              >
+                <Icon className="size-4" aria-hidden />
+                {label}
+              </Link>
+            ))}
+          </nav>
+        )}
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-14 items-center gap-4 border-b border-slate-200 bg-white px-6">
           <QuickSearch />
           <div className="ml-auto flex items-center gap-1 text-sm">
             <NotificationBell />
-            <span className="mr-2 text-slate-700" data-testid="current-user">
+            <Link to="/settings/account" title="Account" className="mr-2 rounded-md px-2 py-1 text-slate-700 hover:bg-slate-100" data-testid="current-user">
               {me.user.displayName}
-            </span>
+            </Link>
             <Link to="/settings/tokens" title="API tokens" className="rounded-md p-2 text-slate-500 hover:bg-slate-100">
               <KeyRound className="size-4" aria-hidden />
               <span className="sr-only">API tokens</span>

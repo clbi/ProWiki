@@ -45,6 +45,8 @@ paths:
                 properties:
                   user: { $ref: "#/components/schemas/User" }
                   groupIds: { type: array, items: { type: string, format: uuid } }
+                  hasPassword: { type: boolean, description: The user can sign in with a local password }
+                  localAccounts: { type: boolean, description: Local password accounts are enabled on this install }
         "401": { $ref: "#/components/responses/Error" }
 
   /me/tokens:
@@ -2302,6 +2304,94 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/AISettings" }
 
+  /admin/users:
+    get:
+      operationId: adminListUsers
+      summary: All users, active and disabled (admins)
+      parameters:
+        - { name: q, in: query, schema: { type: string }, description: Filter on name or email }
+      responses:
+        "200":
+          description: Users
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  users: { type: array, items: { $ref: "#/components/schemas/AdminUser" } }
+                  localAccounts: { type: boolean }
+                  emailEnabled: { type: boolean }
+    post:
+      operationId: adminCreateUser
+      summary: Create a local account and an invite link (admins, local accounts only)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string }
+                displayName: { type: string }
+                globalRole: { type: string, enum: [admin, member, guest] }
+                sendEmail: { type: boolean, description: Email the invite when SMTP is configured. Default true. }
+      responses:
+        "201":
+          description: Created user and invite link
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: "#/components/schemas/User" }
+                  invite: { $ref: "#/components/schemas/PasswordLink" }
+
+  /admin/users/{id}:
+    patch:
+      operationId: adminUpdateUser
+      summary: Change a user's name, role or status (admins). Disabling ends the user's sessions.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                displayName: { type: string }
+                globalRole: { type: string, enum: [admin, member, guest] }
+                status: { type: string, enum: [active, disabled] }
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: "#/components/schemas/User" }
+
+  /admin/users/{id}/password-link:
+    post:
+      operationId: adminPasswordLink
+      summary: New invite or password reset link for a user (admins, local accounts only)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sendEmail: { type: boolean }
+      responses:
+        "200":
+          description: The link
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PasswordLink" }
+
   /assistant:
     get:
       operationId: assistantInfo
@@ -2782,6 +2872,21 @@ components:
         status: { type: string, enum: [active, disabled] }
         createdAt: { type: string, format: date-time }
         lastLoginAt: { type: string, format: date-time }
+
+    AdminUser:
+      allOf:
+        - { $ref: "#/components/schemas/User" }
+        - type: object
+          properties:
+            hasPassword: { type: boolean }
+            providers: { type: array, items: { type: string }, description: Identity providers the user has signed in with }
+
+    PasswordLink:
+      type: object
+      properties:
+        link: { type: string, description: One-time link to the set-password page }
+        purpose: { type: string, enum: [invite, reset] }
+        emailSent: { type: boolean }
 
     ApiToken:
       type: object

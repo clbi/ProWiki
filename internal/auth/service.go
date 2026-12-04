@@ -39,6 +39,11 @@ type Service struct {
 	ttl       time.Duration
 	secure    bool
 	devLogin  bool
+	baseURL   string
+
+	local        bool
+	mailer       Mailer
+	emailEnabled bool
 }
 
 // NewService creates the auth service from configuration.
@@ -51,6 +56,8 @@ func NewService(cfg config.Config, pool *pgxpool.Pool, log *slog.Logger) *Servic
 		ttl:       cfg.SessionTTL,
 		secure:    cfg.SecureCookies(),
 		devLogin:  cfg.DevMode,
+		baseURL:   cfg.BaseURL,
+		local:     cfg.LocalAccounts,
 	}
 	for _, p := range cfg.OIDCProviders {
 		s.providers[p.ID] = &provider{cfg: p, redirectURL: cfg.BaseURL + "/auth/callback/" + p.ID}
@@ -67,6 +74,9 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /auth/logout", s.handleLogout)
 	if s.devLogin {
 		mux.HandleFunc("POST /auth/dev-login", s.handleDevLogin)
+	}
+	if s.local {
+		s.localRoutes(mux)
 	}
 }
 
@@ -150,9 +160,11 @@ type providerInfo struct {
 
 func (s *Service) handleProviders(w http.ResponseWriter, r *http.Request) {
 	out := struct {
-		Providers []providerInfo `json:"providers"`
-		DevLogin  bool           `json:"devLogin"`
-	}{Providers: []providerInfo{}, DevLogin: s.devLogin}
+		Providers     []providerInfo `json:"providers"`
+		DevLogin      bool           `json:"devLogin"`
+		LocalLogin    bool           `json:"localLogin"`
+		PasswordReset bool           `json:"passwordReset"`
+	}{Providers: []providerInfo{}, DevLogin: s.devLogin, LocalLogin: s.local, PasswordReset: s.local && s.emailEnabled}
 	for _, id := range s.order {
 		c := s.providers[id].cfg
 		out.Providers = append(out.Providers, providerInfo{ID: c.ID, Name: c.Name, Type: c.Type})
@@ -264,6 +276,11 @@ func (s *Service) finishLogin(w http.ResponseWriter, r *http.Request, login iden
 		redirectLoginError(w, r, "internal")
 		return
 	}
+	s.setCookie(w, token)
+	http.Redirect(w, r, redirectTo, http.StatusFound)
+}
+
+func (s *Service) setCookie(w http.ResponseWriter, token string) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     SessionCookie,
 		Value:    token,
@@ -273,7 +290,6 @@ func (s *Service) finishLogin(w http.ResponseWriter, r *http.Request, login iden
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   int((7 * 24 * time.Hour).Seconds()), // server-side expiry is authoritative
 	})
-	http.Redirect(w, r, redirectTo, http.StatusFound)
 }
 
 func (s *Service) handleLogout(w http.ResponseWriter, r *http.Request) {

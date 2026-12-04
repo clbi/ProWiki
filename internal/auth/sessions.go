@@ -60,7 +60,13 @@ func DeleteExpired(ctx context.Context, db identity.DB) error {
 	if _, err := db.Exec(ctx, `DELETE FROM sessions WHERE expires_at <= now()`); err != nil {
 		return err
 	}
-	_, err := db.Exec(ctx, `DELETE FROM oidc_states WHERE expires_at <= now()`)
+	if _, err := db.Exec(ctx, `DELETE FROM oidc_states WHERE expires_at <= now()`); err != nil {
+		return err
+	}
+	if _, err := db.Exec(ctx, `DELETE FROM password_tokens WHERE expires_at <= now() - interval '30 days'`); err != nil {
+		return err
+	}
+	_, err := db.Exec(ctx, `DELETE FROM login_failures WHERE at <= now() - interval '1 day'`)
 	return err
 }
 

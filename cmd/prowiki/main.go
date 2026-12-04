@@ -109,8 +109,21 @@ func run() error {
 		files.Store = store
 	}
 	authSvc := auth.NewService(cfg, pool, log)
-	if len(cfg.OIDCProviders) == 0 && !cfg.DevMode {
-		log.Warn("no identity providers configured; set PROWIKI_OIDC_PROVIDERS so users can sign in")
+	authSvc.SetMailer(mailer, cfg.SMTPHost != "")
+	if len(cfg.OIDCProviders) == 0 && !cfg.LocalAccounts && !cfg.DevMode {
+		log.Warn("no way to sign in: set PROWIKI_OIDC_PROVIDERS or PROWIKI_LOCAL_ACCOUNTS=true")
+	}
+	if cfg.LocalAccounts && cfg.BootstrapAdminEmail == "" && !cfg.DevMode {
+		var admins int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM users WHERE global_role = 'admin'`).Scan(&admins); err == nil && admins == 0 {
+			log.Warn("local accounts are on but there is no admin; set PROWIKI_BOOTSTRAP_ADMIN_EMAIL to create one")
+		}
+	}
+	if link, err := authSvc.BootstrapAdmin(ctx); err != nil {
+		return fmt.Errorf("bootstrap admin: %w", err)
+	} else if link != "" {
+		log.Warn("the bootstrap admin has no password yet; open this one-time link within 24 hours to set it",
+			"email", cfg.BootstrapAdminEmail, "link", link)
 	}
 
 	srv := &http.Server{
@@ -127,6 +140,8 @@ func run() error {
 			BaseURL:                cfg.BaseURL,
 			EmailEnabled:           cfg.SMTPHost != "",
 			Attachments:            files,
+			LocalAccounts:          cfg.LocalAccounts,
+			Mailer:                 mailer,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
