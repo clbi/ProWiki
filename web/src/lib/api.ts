@@ -243,6 +243,7 @@ export type ItemType = {
   fields: FieldDef[]
   scoring: Scoring | null
   risk: boolean
+  milestone: boolean
 }
 
 export type Priority = 'lowest' | 'low' | 'medium' | 'high' | 'highest'
@@ -654,3 +655,7 @@ export type WheelEvent = {
   done: boolean
   planned: boolean
 }
+
+export type TimelineLink = { id: string; from: string; to: string }
+
+export type Timeline = { items: Item[]; truncated: boolean; links: TimelineLink[]; milestoneTypes: string[]; editableSpaces: string[] }

@@ -82,6 +82,7 @@ function ItemTypes({ spaceKey }: { spaceKey: string }) {
     fields: [],
     scoring: null,
     risk: false,
+    milestone: false,
   }
   const hasIdeas = types.data.some((t) => t.key === 'idea')
   return (
@@ -294,6 +295,10 @@ function TypeForm({
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={t.risk} onChange={(e) => set({ risk: e.target.checked })} />
         Risk type: items get a risk assessment and appear in the risk register
+      </label>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={t.milestone} onChange={(e) => set({ milestone: e.target.checked })} />
+        Milestone: items show as a diamond at their due date on the timeline
       </label>
       <ErrorText error={save.error ?? remove.error} />
       <div className="flex gap-2">

@@ -120,6 +120,8 @@ func SeedDefaults(ctx context.Context, db identity.DB, spaceID, spaceType string
 				{Key: "severity", Name: "Severity", Type: "select", Options: []string{"Minor", "Major", "Critical"}},
 			}},
 			riskType(),
+			{Key: "milestone", Name: "Milestone", Color: "pink", Milestone: true,
+				Description: "A date to hit, such as a release or a launch. Shows as a diamond on the timeline."},
 		}
 	case "management-system":
 		wf = processWorkflow()

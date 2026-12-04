@@ -3,6 +3,7 @@ import { Link, Outlet } from '@tanstack/react-router'
 import {
   BookOpen,
   CalendarSync,
+  ChartGantt,
   Home,
   KanbanSquare,
   KeyRound,
@@ -24,6 +25,7 @@ const nav: NavItem[] = [
   { label: 'Spaces', icon: BookOpen, to: '/spaces' },
   { label: 'Ideas', icon: Lightbulb, to: '/ideas' },
   { label: 'Boards', icon: KanbanSquare },
+  { label: 'Timeline', icon: ChartGantt, to: '/timeline' },
   { label: 'Risks', icon: ShieldAlert, to: '/risks' },
   { label: 'Controls', icon: ShieldCheck, to: '/controls' },
   { label: 'Annual wheel', icon: CalendarSync, to: '/wheel' },
