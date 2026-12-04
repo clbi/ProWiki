@@ -70,6 +70,9 @@ first. Milestones match section 13 of the [spec](spec.md).
 
 ## Later
 
+- Rest of P-09, P-12 and P-13 after the first items PR: transition post-actions (come with automation P-17), saved and shareable views, inline and bulk edit in the list, drag between swimlanes to reassign.
+- Item and item-type restrictions (spec 6, "Item visibility") and field-level restrictions.
+
 - Mermaid diagrams and image embeds in the page editor (rest of P-02; images depend on P-06 attachments).
 
 - Generate frontend TypeScript types from `openapi.yaml` (F-10 follow-up; the spec and a route test exist, types are hand-written for now).

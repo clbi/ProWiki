@@ -1,0 +1,450 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import clsx from 'clsx'
+import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import { TypeIcon } from '../components/ItemBits'
+import { Button, ErrorText, Input, Select } from '../components/ui'
+import { api, type FieldDef, type FieldType, type ItemType, type Status, type StatusCategory, type Transition, type Workflow } from '../lib/api'
+import { categoryLabel, itemTypesQuery, typeColors, workflowsQuery } from '../lib/items'
+
+const categories: StatusCategory[] = ['todo', 'in_progress', 'done']
+const fieldTypes: FieldType[] = ['text', 'number', 'select', 'multi_select', 'user', 'date', 'url', 'rating']
+
+/** Space admin settings for item types and workflows. */
+export function SpaceSettings({ spaceKey }: { spaceKey: string }) {
+  const [tab, setTab] = useState<'types' | 'workflows'>('types')
+  return (
+    <div className="mx-auto max-w-5xl">
+      <h1 className="text-2xl font-semibold tracking-tight">Space settings</h1>
+      <div role="tablist" className="mt-4 mb-6 flex gap-4 border-b border-slate-200 text-sm">
+        {(
+          [
+            ['types', 'Item types'],
+            ['workflows', 'Workflows'],
+          ] as const
+        ).map(([t, label]) => (
+          <button
+            key={t}
+            role="tab"
+            aria-selected={tab === t}
+            className={clsx('-mb-px border-b-2 pb-2', tab === t ? 'border-brand-600 font-semibold text-brand-700' : 'border-transparent text-slate-500')}
+            onClick={() => setTab(t)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {tab === 'types' ? <ItemTypes spaceKey={spaceKey} /> : <Workflows spaceKey={spaceKey} />}
+    </div>
+  )
+}
+
+// ---- item types ----
+
+function ItemTypes({ spaceKey }: { spaceKey: string }) {
+  const types = useQuery(itemTypesQuery(spaceKey))
+  const workflows = useQuery(workflowsQuery(spaceKey))
+  const [open, setOpen] = useState<string | null>(null)
+  if (!types.data || !workflows.data) return null
+  const blank: ItemType = { id: '', key: '', name: '', description: '', color: 'slate', workflowId: workflows.data[0]?.id ?? '', level: 0, position: 0, fields: [] }
+  return (
+    <div className="space-y-2">
+      {types.data.map((t) => (
+        <div key={t.id} className="rounded-lg border border-slate-200 bg-white">
+          <button type="button" className="flex w-full items-center gap-3 px-4 py-3 text-left" aria-expanded={open === t.id} onClick={() => setOpen(open === t.id ? null : t.id)}>
+            <TypeIcon color={t.color} name={t.name} />
+            <span className="font-medium">{t.name}</span>
+            <span className="font-mono text-xs text-slate-500">{t.key}</span>
+            <span className="ml-auto text-xs text-slate-500">
+              level {t.level} · {workflows.data.find((w) => w.id === t.workflowId)?.name} · {t.fields.length} fields
+            </span>
+          </button>
+          {open === t.id && <TypeForm key={t.id} spaceKey={spaceKey} initial={t} workflows={workflows.data} onDone={() => setOpen(null)} />}
+        </div>
+      ))}
+      <div className="rounded-lg border border-dashed border-slate-300 bg-white">
+        {open === 'new' ? (
+          <TypeForm spaceKey={spaceKey} initial={blank} workflows={workflows.data} onDone={() => setOpen(null)} />
+        ) : (
+          <button type="button" className="flex w-full items-center gap-2 px-4 py-3 text-sm text-slate-600" onClick={() => setOpen('new')}>
+            <Plus className="size-4" aria-hidden /> New item type
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function TypeForm({ spaceKey, initial, workflows, onDone }: { spaceKey: string; initial: ItemType; workflows: Workflow[]; onDone: () => void }) {
+  const qc = useQueryClient()
+  const [t, setT] = useState<ItemType>(initial)
+  const isNew = initial.id === ''
+  const set = (patch: Partial<ItemType>) => setT({ ...t, ...patch })
+  const setField = (i: number, patch: Partial<FieldDef>) => set({ fields: t.fields.map((f, j) => (j === i ? { ...f, ...patch } : f)) })
+  const invalidate = () => qc.invalidateQueries({ queryKey: ['spaces', spaceKey] })
+  const save = useMutation({
+    mutationFn: () =>
+      api(isNew ? `/spaces/${spaceKey}/item-types` : `/spaces/${spaceKey}/item-types/${initial.key}`, {
+        method: isNew ? 'POST' : 'PUT',
+        body: JSON.stringify(t),
+      }),
+    onSuccess: () => {
+      invalidate()
+      onDone()
+    },
+  })
+  const remove = useMutation({
+    mutationFn: () => api(`/spaces/${spaceKey}/item-types/${initial.key}`, { method: 'DELETE' }),
+    onSuccess: invalidate,
+  })
+  return (
+    <div className="space-y-4 border-t border-slate-100 p-4">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <label className="text-sm">
+          Name
+          <Input className="mt-1 w-full" value={t.name} onChange={(e) => set({ name: e.target.value, key: isNew ? e.target.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') : t.key })} />
+        </label>
+        <label className="text-sm">
+          Key
+          <Input className="mt-1 w-full font-mono" value={t.key} disabled={!isNew} onChange={(e) => set({ key: e.target.value })} />
+        </label>
+        <label className="text-sm">
+          Workflow
+          <Select className="mt-1 w-full" value={t.workflowId} onChange={(e) => set({ workflowId: e.target.value })}>
+            {workflows.map((w) => (
+              <option key={w.id} value={w.id}>
+                {w.name}
+              </option>
+            ))}
+          </Select>
+        </label>
+        <label className="text-sm">
+          Hierarchy level
+          <Input className="mt-1 w-full" type="number" min={0} max={9} value={t.level} onChange={(e) => set({ level: Number(e.target.value) })} />
+        </label>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        Color
+        {typeColors.map((c) => (
+          <button
+            key={c}
+            type="button"
+            aria-label={c}
+            aria-pressed={t.color === c}
+            className={clsx('rounded p-0.5', t.color === c && 'ring-2 ring-brand-500')}
+            onClick={() => set({ color: c })}
+          >
+            <TypeIcon color={c} name={t.name || c} />
+          </button>
+        ))}
+        <span className="ml-4 text-xs text-slate-500">Parents must have a higher level, e.g. epic 2 › story 1 › task 0.</span>
+      </div>
+
+      <div>
+        <h3 className="text-sm font-semibold">Custom fields</h3>
+        <table className="mt-2 w-full text-sm">
+          <thead className="text-left text-xs text-slate-500">
+            <tr>
+              <th className="py-1 pr-2 font-medium">Name</th>
+              <th className="py-1 pr-2 font-medium">Key</th>
+              <th className="py-1 pr-2 font-medium">Type</th>
+              <th className="py-1 pr-2 font-medium">Options</th>
+              <th className="py-1 pr-2 font-medium">Required</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {t.fields.map((f, i) => (
+              <tr key={i}>
+                <td className="py-1 pr-2">
+                  <Input aria-label="Field name" className="w-full" value={f.name} onChange={(e) => setField(i, { name: e.target.value, key: f.id ? f.key : e.target.value.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') })} />
+                </td>
+                <td className="py-1 pr-2">
+                  <Input aria-label="Field key" className="w-full font-mono" value={f.key} onChange={(e) => setField(i, { key: e.target.value })} />
+                </td>
+                <td className="py-1 pr-2">
+                  <Select aria-label="Field type" value={f.type} onChange={(e) => setField(i, { type: e.target.value as FieldType })}>
+                    {fieldTypes.map((ft) => (
+                      <option key={ft} value={ft}>
+                        {ft.replace('_', ' ')}
+                      </option>
+                    ))}
+                  </Select>
+                </td>
+                <td className="py-1 pr-2">
+                  {(f.type === 'select' || f.type === 'multi_select') && (
+                    <Input
+                      aria-label="Options"
+                      className="w-full"
+                      placeholder="comma separated"
+                      value={f.options.join(', ')}
+                      onChange={(e) => setField(i, { options: e.target.value.split(',').map((o) => o.trimStart()) })}
+                    />
+                  )}
+                </td>
+                <td className="py-1 pr-2 text-center">
+                  <input type="checkbox" aria-label="Required" checked={f.required} onChange={(e) => setField(i, { required: e.target.checked })} />
+                </td>
+                <td className="py-1 text-right">
+                  <Button variant="danger" aria-label={`Remove field ${f.name}`} onClick={() => set({ fields: t.fields.filter((_, j) => j !== i) })}>
+                    <Trash2 className="size-4" aria-hidden />
+                  </Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <Button variant="secondary" className="mt-2" onClick={() => set({ fields: [...t.fields, { id: '', key: '', name: '', type: 'text', options: [], required: false }] })}>
+          <Plus className="size-4" aria-hidden /> Add field
+        </Button>
+      </div>
+      <ErrorText error={save.error ?? remove.error} />
+      <div className="flex gap-2">
+        <Button onClick={() => save.mutate()}>{isNew ? 'Create type' : 'Save'}</Button>
+        <Button variant="secondary" onClick={onDone}>
+          Cancel
+        </Button>
+        {!isNew && (
+          <Button variant="danger" className="ml-auto" onClick={() => remove.mutate()}>
+            <Trash2 className="size-4" aria-hidden /> Delete type
+          </Button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// ---- workflows ----
+
+function Workflows({ spaceKey }: { spaceKey: string }) {
+  const workflows = useQuery(workflowsQuery(spaceKey))
+  const [open, setOpen] = useState<string | null>(null)
+  if (!workflows.data) return null
+  const blank: Workflow = {
+    id: '',
+    spaceId: '',
+    name: '',
+    statuses: [
+      { id: '', name: 'To do', category: 'todo', position: 0, wipLimit: null },
+      { id: '', name: 'Done', category: 'done', position: 1, wipLimit: null },
+    ],
+    transitions: [
+      { from: '', to: 'To do', name: '', requiredRole: null, requiredFields: [] },
+      { from: '', to: 'Done', name: '', requiredRole: null, requiredFields: [] },
+    ],
+  }
+  return (
+    <div className="space-y-2">
+      {workflows.data.map((w) => (
+        <div key={w.id} className="rounded-lg border border-slate-200 bg-white">
+          <button type="button" className="flex w-full items-center gap-3 px-4 py-3 text-left" aria-expanded={open === w.id} onClick={() => setOpen(open === w.id ? null : w.id)}>
+            <span className="font-medium">{w.name}</span>
+            <span className="ml-auto text-xs text-slate-500">{w.statuses.map((s) => s.name).join(' → ')}</span>
+          </button>
+          {open === w.id && <WorkflowForm key={w.id} spaceKey={spaceKey} initial={w} onDone={() => setOpen(null)} />}
+        </div>
+      ))}
+      <div className="rounded-lg border border-dashed border-slate-300 bg-white">
+        {open === 'new' ? (
+          <WorkflowForm spaceKey={spaceKey} initial={blank} onDone={() => setOpen(null)} />
+        ) : (
+          <button type="button" className="flex w-full items-center gap-2 px-4 py-3 text-sm text-slate-600" onClick={() => setOpen('new')}>
+            <Plus className="size-4" aria-hidden /> New workflow
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
+function WorkflowForm({ spaceKey, initial, onDone }: { spaceKey: string; initial: Workflow; onDone: () => void }) {
+  const qc = useQueryClient()
+  const [w, setW] = useState<Workflow>(initial)
+  const isNew = initial.id === ''
+  const invalidate = () => qc.invalidateQueries({ queryKey: ['spaces', spaceKey] })
+  const save = useMutation({
+    mutationFn: () =>
+      api(isNew ? `/spaces/${spaceKey}/workflows` : `/spaces/${spaceKey}/workflows/${initial.id}`, {
+        method: isNew ? 'POST' : 'PUT',
+        body: JSON.stringify({ ...w, transitions: w.transitions.map((t) => ({ ...t, requiredFields: t.requiredFields.map((f) => f.trim()).filter(Boolean) })) }),
+      }),
+    onSuccess: () => {
+      invalidate()
+      onDone()
+    },
+  })
+  const remove = useMutation({
+    mutationFn: () => api(`/spaces/${spaceKey}/workflows/${initial.id}`, { method: 'DELETE' }),
+    onSuccess: invalidate,
+  })
+
+  const setStatus = (i: number, patch: Partial<Status>) => {
+    const old = w.statuses[i]
+    const statuses = w.statuses.map((s, j) => (j === i ? { ...s, ...patch } : s))
+    // Keep transitions pointing at a renamed status.
+    const transitions =
+      patch.name !== undefined
+        ? w.transitions.map((t) => ({ ...t, from: same(t.from, old.name) ? patch.name! : t.from, to: same(t.to, old.name) ? patch.name! : t.to }))
+        : w.transitions
+    setW({ ...w, statuses, transitions })
+  }
+  const moveStatus = (i: number, d: number) => {
+    const s = [...w.statuses]
+    ;[s[i], s[i + d]] = [s[i + d], s[i]]
+    setW({ ...w, statuses: s })
+  }
+  const removeStatus = (i: number) => {
+    const name = w.statuses[i].name
+    setW({ ...w, statuses: w.statuses.filter((_, j) => j !== i), transitions: w.transitions.filter((t) => !same(t.from, name) && !same(t.to, name)) })
+  }
+  const find = (from: string, to: string) => w.transitions.find((t) => same(t.from, from) && same(t.to, to))
+  const toggle = (from: string, to: string) => {
+    const has = find(from, to)
+    setW({
+      ...w,
+      transitions: has ? w.transitions.filter((t) => t !== has) : [...w.transitions, { from, to, name: '', requiredRole: null, requiredFields: [] }],
+    })
+  }
+  const setTransition = (t: Transition, patch: Partial<Transition>) => setW({ ...w, transitions: w.transitions.map((x) => (x === t ? { ...x, ...patch } : x)) })
+
+  return (
+    <div className="space-y-5 border-t border-slate-100 p-4">
+      <label className="block max-w-sm text-sm">
+        Name
+        <Input className="mt-1 w-full" value={w.name} onChange={(e) => setW({ ...w, name: e.target.value })} />
+      </label>
+
+      <div>
+        <h3 className="text-sm font-semibold">Statuses</h3>
+        <p className="text-xs text-slate-500">New items start in the first status. The category decides board grouping and when an item counts as done.</p>
+        <ul className="mt-2 space-y-1.5">
+          {w.statuses.map((s, i) => (
+            <li key={s.id || i} className="flex items-center gap-2">
+              <Input aria-label="Status name" value={s.name} onChange={(e) => setStatus(i, { name: e.target.value })} className="w-48" />
+              <Select aria-label="Category" value={s.category} onChange={(e) => setStatus(i, { category: e.target.value as StatusCategory })} className="w-36">
+                {categories.map((c) => (
+                  <option key={c} value={c}>
+                    {categoryLabel[c]}
+                  </option>
+                ))}
+              </Select>
+              <Input
+                aria-label="WIP limit"
+                type="number"
+                min={1}
+                placeholder="WIP limit"
+                value={s.wipLimit ?? ''}
+                onChange={(e) => setStatus(i, { wipLimit: e.target.value ? Number(e.target.value) : null })}
+                className="w-28"
+              />
+              <Button variant="secondary" aria-label="Move up" disabled={i === 0} onClick={() => moveStatus(i, -1)}>
+                <ArrowUp className="size-4" />
+              </Button>
+              <Button variant="secondary" aria-label="Move down" disabled={i === w.statuses.length - 1} onClick={() => moveStatus(i, 1)}>
+                <ArrowDown className="size-4" />
+              </Button>
+              <Button variant="danger" aria-label={`Remove ${s.name}`} onClick={() => removeStatus(i)}>
+                <Trash2 className="size-4" />
+              </Button>
+            </li>
+          ))}
+        </ul>
+        <Button
+          variant="secondary"
+          className="mt-2"
+          onClick={() => setW({ ...w, statuses: [...w.statuses, { id: '', name: `Status ${w.statuses.length + 1}`, category: 'in_progress', position: w.statuses.length, wipLimit: null }] })}
+        >
+          <Plus className="size-4" aria-hidden /> Add status
+        </Button>
+      </div>
+
+      <div>
+        <h3 className="text-sm font-semibold">Transitions</h3>
+        <p className="text-xs text-slate-500">Tick where items may move. “Any status” allows the move from everywhere.</p>
+        <div className="mt-2 overflow-x-auto">
+          <table className="text-sm">
+            <thead>
+              <tr>
+                <th className="p-1 text-left text-xs font-medium text-slate-500">From ↓ To →</th>
+                {w.statuses.map((s) => (
+                  <th key={s.name} className="p-1 text-xs font-medium">
+                    {s.name}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {[{ name: '' }, ...w.statuses].map((from) => (
+                <tr key={from.name || '*'} className="border-t border-slate-100">
+                  <td className="p-1 pr-3 text-xs font-medium">{from.name || 'Any status'}</td>
+                  {w.statuses.map((to) => (
+                    <td key={to.name} className="p-1 text-center">
+                      {!same(from.name, to.name) && (
+                        <input type="checkbox" aria-label={`${from.name || 'Any status'} to ${to.name}`} checked={!!find(from.name, to.name)} onChange={() => toggle(from.name, to.name)} />
+                      )}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <details className="mt-3">
+          <summary className="cursor-pointer text-sm text-slate-600">Conditions ({w.transitions.filter((t) => t.requiredRole || t.requiredFields.length || t.name).length} set)</summary>
+          <table className="mt-2 w-full text-sm">
+            <thead className="text-left text-xs text-slate-500">
+              <tr>
+                <th className="py-1 font-medium">Transition</th>
+                <th className="py-1 font-medium">Button label</th>
+                <th className="py-1 font-medium">Who</th>
+                <th className="py-1 font-medium">Required fields</th>
+              </tr>
+            </thead>
+            <tbody>
+              {w.transitions.map((t) => (
+                <tr key={`${t.from}>${t.to}`}>
+                  <td className="py-1 pr-2 text-xs">
+                    {t.from || 'Any'} → {t.to}
+                  </td>
+                  <td className="py-1 pr-2">
+                    <Input aria-label="Button label" className="w-full" value={t.name} onChange={(e) => setTransition(t, { name: e.target.value })} />
+                  </td>
+                  <td className="py-1 pr-2">
+                    <Select aria-label="Who may use it" value={t.requiredRole ?? ''} onChange={(e) => setTransition(t, { requiredRole: (e.target.value || null) as Transition['requiredRole'] })}>
+                      <option value="">Editors</option>
+                      <option value="admin">Space admins</option>
+                    </Select>
+                  </td>
+                  <td className="py-1">
+                    <Input
+                      aria-label="Required fields"
+                      className="w-full"
+                      placeholder="e.g. assignee, estimate, root_cause"
+                      value={t.requiredFields.join(', ')}
+                      onChange={(e) => setTransition(t, { requiredFields: e.target.value.split(',').map((f) => f.trimStart()) })}
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+      </div>
+
+      <ErrorText error={save.error ?? remove.error} />
+      <div className="flex gap-2">
+        <Button onClick={() => save.mutate()}>{isNew ? 'Create workflow' : 'Save'}</Button>
+        <Button variant="secondary" onClick={onDone}>
+          Cancel
+        </Button>
+        {!isNew && (
+          <Button variant="danger" className="ml-auto" onClick={() => remove.mutate()}>
+            <Trash2 className="size-4" aria-hidden /> Delete workflow
+          </Button>
+        )}
+      </div>
+    </div>
+  )
+}

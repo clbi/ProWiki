@@ -42,16 +42,16 @@ export function DocView({ doc }: { doc: Doc }) {
 }
 
 /** Rich text editor. onChange receives the document on every change. */
-export function DocEditor({ doc, onChange }: { doc: Doc; onChange: (d: Doc) => void }) {
+export function DocEditor({ doc, onChange, compact }: { doc: Doc; onChange: (d: Doc) => void; compact?: boolean }) {
   const editor = useEditor({
     extensions,
     content: doc,
-    autofocus: 'end',
+    autofocus: compact ? false : 'end',
     immediatelyRender: true,
     onUpdate: ({ editor }) => onChange(editor.getJSON() as Doc),
   })
   return (
-    <div className="rounded-lg border border-slate-200 bg-white">
+    <div className={clsx('rounded-lg border border-slate-200 bg-white', compact && 'editor-compact')}>
       <Toolbar editor={editor} />
       <EditorContent editor={editor} className={clsx(prose, 'px-5 py-4')} data-testid="page-editor" />
     </div>

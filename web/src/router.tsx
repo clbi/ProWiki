@@ -1,13 +1,17 @@
-import type { QueryClient } from '@tanstack/react-query'
+import { type QueryClient, useQuery } from '@tanstack/react-query'
 import { createRootRouteWithContext, createRoute, createRouter, Outlet, redirect } from '@tanstack/react-router'
 import { Layout } from './components/Layout'
 import { Home } from './pages/Home'
-import { LazyPageScreen } from './pages/LazyPageScreen'
+import { Board } from './pages/Board'
+import { Items } from './pages/Items'
+import { LazyItemScreen, LazyPageScreen } from './pages/LazyPageScreen'
 import { Login } from './pages/Login'
 import { SpaceLayout, SpaceOverview } from './pages/Space'
+import { SpaceSettings } from './pages/SpaceSettings'
 import { Spaces } from './pages/Spaces'
 import { Tokens } from './pages/Tokens'
 import { meQuery } from './lib/session'
+import { spaceQuery } from './lib/spaces'
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   component: Outlet,
@@ -68,9 +72,46 @@ const pageRoute = createRoute({
     return <LazyPageScreen key={pageId} spaceKey={key} pageId={pageId} edit={!!edit} />
   },
 })
+const itemsRoute = createRoute({
+  getParentRoute: () => spaceRoute,
+  path: 'items',
+  validateSearch: (s: Record<string, unknown>): { q?: string } => ({ q: typeof s.q === 'string' ? s.q : undefined }),
+  component: function ItemsRoute() {
+    const { key } = spaceRoute.useParams()
+    const { q } = itemsRoute.useSearch()
+    const space = useQuery(spaceQuery(key))
+    return <Items key={q ?? ''} spaceKey={key} q={q ?? ''} canCreate={space.data?.myRole === 'admin' || space.data?.myRole === 'editor'} />
+  },
+})
+const itemRoute = createRoute({
+  getParentRoute: () => spaceRoute,
+  path: 'items/$itemKey',
+  component: function ItemRoute() {
+    const { key, itemKey } = itemRoute.useParams()
+    return <LazyItemScreen key={itemKey} spaceKey={key} itemKey={itemKey.toUpperCase()} />
+  },
+})
+const boardRoute = createRoute({
+  getParentRoute: () => spaceRoute,
+  path: 'board',
+  component: function BoardRoute() {
+    const { key } = spaceRoute.useParams()
+    const space = useQuery(spaceQuery(key))
+    if (!space.data) return null
+    return <Board spaceKey={key} canEdit={space.data.myRole === 'admin' || space.data.myRole === 'editor'} />
+  },
+})
+const settingsRoute = createRoute({
+  getParentRoute: () => spaceRoute,
+  path: 'settings',
+  component: function SettingsRoute() {
+    const { key } = spaceRoute.useParams()
+    return <SpaceSettings spaceKey={key} />
+  },
+})
 const tokensRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/tokens', component: Tokens })
 
-export const routeTree = rootRoute.addChildren([loginRoute, appRoute.addChildren([homeRoute, spacesRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute]), tokensRoute])])
+export const routeTree = rootRoute.addChildren([loginRoute, appRoute.addChildren([homeRoute, spacesRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, settingsRoute]), tokensRoute])])
 
 export function createAppRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient } })

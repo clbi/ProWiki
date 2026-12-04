@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, Outlet, useParams } from '@tanstack/react-router'
-import { Trash2, Users } from 'lucide-react'
+import { Link, Outlet, useLocation, useParams } from '@tanstack/react-router'
+import clsx from 'clsx'
+import { KanbanSquare, LayoutDashboard, ListTodo, Settings, Trash2, Users } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { PageTree } from '../components/PageTree'
 import { Button, ErrorText, Input, Select } from '../components/ui'
@@ -13,6 +14,7 @@ const roles: SpaceRole[] = ['viewer', 'editor', 'admin']
 export function SpaceLayout({ spaceKey }: { spaceKey: string }) {
   const space = useQuery(spaceQuery(spaceKey))
   const { pageId } = useParams({ strict: false })
+  const path = useLocation({ select: (l) => l.pathname })
 
   if (space.isError) return <p className="text-slate-600">This space does not exist or you do not have access.</p>
   if (!space.data) return null
@@ -24,6 +26,28 @@ export function SpaceLayout({ spaceKey }: { spaceKey: string }) {
           <span className="rounded bg-brand-50 px-1.5 py-0.5 font-mono text-xs font-semibold text-brand-700">{s.key}</span>
           <span className="truncate font-medium">{s.name}</span>
         </Link>
+        <nav aria-label="Space" className="mb-4 space-y-0.5 text-sm">
+          {(
+            [
+              ['', 'Overview', LayoutDashboard],
+              ['/items', 'Items', ListTodo],
+              ['/board', 'Board', KanbanSquare],
+              ...(s.myRole === 'admin' ? ([['/settings', 'Settings', Settings]] as const) : []),
+            ] as const
+          ).map(([sub, label, Icon]) => {
+            const href = `/spaces/${s.key}${sub}`
+            const active = sub === '' ? path === href || path === href + '/' : path.startsWith(href)
+            return (
+              <Link
+                key={label}
+                to={href}
+                className={clsx('flex items-center gap-2 rounded-md px-2 py-1.5', active ? 'bg-brand-50 font-medium text-brand-700' : 'text-slate-700 hover:bg-slate-50')}
+              >
+                <Icon className="size-4" aria-hidden /> {label}
+              </Link>
+            )
+          })}
+        </nav>
         <PageTree spaceKey={s.key} canCreate={s.myRole === 'admin' || s.myRole === 'editor'} activeId={pageId} />
       </aside>
       <div className="min-w-0 flex-1 p-8">
@@ -48,7 +72,7 @@ export function SpaceOverview({ spaceKey }: { spaceKey: string }) {
       </p>
       {s.description && <p className="mt-4 text-slate-700">{s.description}</p>}
       <p className="mt-6 rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">
-        Pages are in the tree on the left. Boards and registers for this space arrive in the next milestones.
+        Pages are in the tree on the left. Track work under Items and Board; space admins shape item types and workflows under Settings.
       </p>
       <Members spaceKey={s.key} canManage={s.myRole === 'admin'} />
     </div>

@@ -9,6 +9,7 @@ import (
 	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/httpx"
+	"github.com/clbi/prowiki/internal/items"
 	"github.com/clbi/prowiki/internal/spaces"
 )
 
@@ -88,8 +89,10 @@ func (a *api) handleCreateSpace(w http.ResponseWriter, r *http.Request) {
 	var s spaces.Space
 	err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
 		var err error
-		s, err = spaces.Create(r.Context(), tx, p.User.ID, body)
-		return err
+		if s, err = spaces.Create(r.Context(), tx, p.User.ID, body); err != nil {
+			return err
+		}
+		return items.SeedDefaults(r.Context(), tx, s.ID, s.Type)
 	})
 	if err != nil {
 		a.fail(w, r, err)

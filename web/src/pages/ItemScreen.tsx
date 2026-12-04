@@ -1,0 +1,674 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link, useNavigate } from '@tanstack/react-router'
+import clsx from 'clsx'
+import { Link2, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { type FormEvent, type ReactNode, useState } from 'react'
+import { DocEditor, DocView } from '../components/Editor'
+import { Avatar, CreateItem, PriorityIcon, StatusPill, TypeIcon, UserPicker } from '../components/ItemBits'
+import { Button, ErrorText, Input, Select } from '../components/ui'
+import { api, type Comment, type Doc, type FieldDef, type HistoryEntry, type ItemView, type Priority } from '../lib/api'
+import { formatValue, itemQuery, priorities } from '../lib/items'
+import { useMe } from '../lib/session'
+
+const emptyDoc: Doc = { type: 'doc', content: [{ type: 'paragraph' }] }
+
+const linkTypes: { value: string; label: string }[] = [
+  { value: 'blocks', label: 'blocks' },
+  { value: 'relates_to', label: 'relates to' },
+  { value: 'duplicates', label: 'duplicates' },
+  { value: 'implements', label: 'implements' },
+  { value: 'mitigates', label: 'mitigates' },
+  { value: 'evidence_for', label: 'is evidence for' },
+]
+
+export function ItemScreen({ spaceKey, itemKey }: { spaceKey: string; itemKey: string }) {
+  const view = useQuery(itemQuery(itemKey))
+  const qc = useQueryClient()
+  const navigate = useNavigate()
+
+  const onView = (v: ItemView) => {
+    qc.setQueryData(itemQuery(itemKey).queryKey, v)
+    qc.invalidateQueries({ queryKey: ['spaces', spaceKey, 'items'] })
+  }
+  const patch = useMutation({
+    mutationFn: (body: Record<string, unknown>) => api<ItemView>(`/items/${itemKey}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    onSuccess: onView,
+  })
+  const transition = useMutation({
+    mutationFn: (status: string) => api<ItemView>(`/items/${itemKey}/transition`, { method: 'POST', body: JSON.stringify({ status }) }),
+    onSuccess: onView,
+  })
+  const remove = useMutation({
+    mutationFn: () => api(`/items/${itemKey}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['spaces', spaceKey, 'items'] })
+      navigate({ to: '/spaces/$key/items', params: { key: spaceKey }, search: {} })
+    },
+  })
+
+  if (view.isError) return <p className="text-slate-600">This item does not exist or you do not have access.</p>
+  if (!view.data) return null
+  const { item, type, canEdit } = view.data
+  const save = (body: Record<string, unknown>) => patch.mutate(body)
+
+  return (
+    <div className="mx-auto flex max-w-6xl flex-col gap-8 lg:flex-row">
+      <div className="min-w-0 flex-1">
+        <nav aria-label="Breadcrumb" className="mb-2 flex flex-wrap items-center gap-1.5 text-sm text-slate-500">
+          <Link to="/spaces/$key/items" params={{ key: spaceKey }} search={{}} className="hover:underline">
+            {spaceKey} items
+          </Link>
+          {item.parentKey && (
+            <>
+              <span aria-hidden>/</span>
+              <Link to="/spaces/$key/items/$itemKey" params={{ key: spaceKey, itemKey: item.parentKey }} className="hover:underline">
+                {item.parentKey}
+              </Link>
+            </>
+          )}
+          <span aria-hidden>/</span>
+          <span className="flex items-center gap-1">
+            <TypeIcon color={item.typeColor} name={item.typeName} /> {item.key}
+          </span>
+        </nav>
+        <Title title={item.title} canEdit={canEdit} onSave={(title) => save({ title })} />
+        <ErrorText error={patch.error ?? transition.error ?? remove.error} />
+
+        <Section title="Description">
+          <Description doc={item.description ?? null} canEdit={canEdit} onSave={(description) => patch.mutateAsync({ description })} />
+        </Section>
+
+        {(type.level > 0 || view.data.children.length > 0) && <Children view={view.data} spaceKey={spaceKey} />}
+        <Links view={view.data} onView={onView} />
+        <Activity itemKey={itemKey} canEdit={canEdit} />
+      </div>
+
+      <aside className="w-full shrink-0 space-y-4 lg:w-80">
+        <div>
+          {canEdit && view.data.transitions.length > 0 ? (
+            <Select
+              aria-label="Status"
+              value=""
+              onChange={(e) => e.target.value && transition.mutate(e.target.value)}
+              className="w-full font-semibold"
+            >
+              <option value="">{item.statusName}</option>
+              {view.data.transitions.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.label === t.name ? `→ ${t.name}` : `${t.label} → ${t.name}`}
+                </option>
+              ))}
+            </Select>
+          ) : (
+            <StatusPill name={item.statusName} category={item.statusCategory} />
+          )}
+        </div>
+        <dl className="space-y-3 rounded-lg border border-slate-200 bg-white p-4 text-sm">
+          <Row label="Assignee">
+            {canEdit ? (
+              <UserPicker label="assignee" value={item.assignee} onChange={(u) => save({ assigneeId: u?.id ?? null })} />
+            ) : item.assignee ? (
+              <span className="flex items-center gap-2">
+                <Avatar user={item.assignee} /> {item.assignee.displayName}
+              </span>
+            ) : (
+              'Unassigned'
+            )}
+          </Row>
+          <Row label="Reporter">
+            <span className="flex items-center gap-2">
+              <Avatar user={item.reporter} /> {item.reporter?.displayName ?? '—'}
+            </span>
+          </Row>
+          <Row label="Priority">
+            <span className="flex items-center gap-2">
+              <PriorityIcon priority={item.priority} />
+              {canEdit ? (
+                <Select aria-label="Priority" value={item.priority} onChange={(e) => save({ priority: e.target.value as Priority })} className="flex-1 py-1">
+                  {priorities.map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
+                </Select>
+              ) : (
+                item.priority
+              )}
+            </span>
+          </Row>
+          <Row label="Labels">
+            <TextField
+              label="Labels"
+              value={item.labels.join(' ')}
+              canEdit={canEdit}
+              placeholder="space separated"
+              onSave={(v) => save({ labels: v.split(/[\s,]+/).filter(Boolean) })}
+            />
+          </Row>
+          <Row label="Parent">
+            <TextField label="Parent" value={item.parentKey ?? ''} canEdit={canEdit} placeholder="e.g. PROD-1" onSave={(v) => save({ parent: v.trim().toUpperCase() || null })} />
+          </Row>
+          <Row label="Start date">
+            <TextField label="Start date" type="date" value={item.startDate ?? ''} canEdit={canEdit} onSave={(v) => save({ startDate: v || null })} />
+          </Row>
+          <Row label="Due date">
+            <TextField label="Due date" type="date" value={item.dueDate ?? ''} canEdit={canEdit} onSave={(v) => save({ dueDate: v || null })} />
+          </Row>
+          <Row label="Estimate">
+            <TextField
+              label="Estimate"
+              type="number"
+              value={item.estimate === null ? '' : String(item.estimate)}
+              canEdit={canEdit}
+              onSave={(v) => save({ estimate: v === '' ? null : Number(v) })}
+            />
+          </Row>
+          {type.fields.map((f) => (
+            <Row key={f.key} label={f.name + (f.required ? ' *' : '')}>
+              <CustomField def={f} view={view.data} canEdit={canEdit} onSave={(v) => save({ fields: { [f.key]: v } })} />
+            </Row>
+          ))}
+        </dl>
+        <p className="text-xs text-slate-500">
+          Created {new Date(item.createdAt).toLocaleString()}
+          <br />
+          Updated {new Date(item.updatedAt).toLocaleString()}
+          {item.resolvedAt && (
+            <>
+              <br />
+              Resolved {new Date(item.resolvedAt).toLocaleString()}
+            </>
+          )}
+        </p>
+        {canEdit && (
+          <Button
+            variant="danger"
+            onClick={() => {
+              if (window.confirm(`Delete ${item.key}? Its children lose their parent.`)) remove.mutate()
+            }}
+          >
+            <Trash2 className="size-4" aria-hidden /> Delete item
+          </Button>
+        )}
+      </aside>
+    </div>
+  )
+}
+
+function Section({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
+  return (
+    <section className="mt-6">
+      <div className="mb-2 flex items-center justify-between">
+        <h2 className="text-sm font-semibold text-slate-700">{title}</h2>
+        {action}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="grid grid-cols-[6.5rem_1fr] items-center gap-2">
+      <dt className="text-slate-500">{label}</dt>
+      <dd className="min-w-0">{children}</dd>
+    </div>
+  )
+}
+
+function Title({ title, canEdit, onSave }: { title: string; canEdit: boolean; onSave: (t: string) => void }) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(title)
+  if (!editing) {
+    return (
+      <h1
+        className={clsx('text-2xl font-semibold tracking-tight', canEdit && 'cursor-text rounded hover:bg-slate-100')}
+        onClick={() => {
+          if (!canEdit) return
+          setDraft(title)
+          setEditing(true)
+        }}
+      >
+        {title}
+      </h1>
+    )
+  }
+  const commit = () => {
+    setEditing(false)
+    if (draft.trim() && draft !== title) onSave(draft.trim())
+  }
+  return (
+    <input
+      autoFocus
+      aria-label="Title"
+      className="w-full rounded-md border border-brand-300 px-2 py-1 text-2xl font-semibold tracking-tight outline-none"
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') commit()
+        if (e.key === 'Escape') setEditing(false)
+      }}
+    />
+  )
+}
+
+function TextField({
+  label,
+  value,
+  canEdit,
+  onSave,
+  type = 'text',
+  placeholder,
+}: {
+  label: string
+  value: string
+  canEdit: boolean
+  onSave: (v: string) => void
+  type?: string
+  placeholder?: string
+}) {
+  const [draft, setDraft] = useState<string | null>(null)
+  if (!canEdit) return <span>{value || '—'}</span>
+  const commit = () => {
+    if (draft !== null && draft !== value) onSave(draft)
+    setDraft(null)
+  }
+  return (
+    <Input
+      aria-label={label}
+      type={type}
+      className="w-full py-1"
+      placeholder={placeholder}
+      value={draft ?? value}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+    />
+  )
+}
+
+function CustomField({ def, view, canEdit, onSave }: { def: FieldDef; view: ItemView; canEdit: boolean; onSave: (v: unknown) => void }) {
+  const value = view.item.fields[def.key]
+  switch (def.type) {
+    case 'select':
+      return canEdit ? (
+        <Select aria-label={def.name} value={(value as string) ?? ''} onChange={(e) => onSave(e.target.value || null)} className="w-full py-1">
+          <option value="">—</option>
+          {def.options.map((o) => (
+            <option key={o}>{o}</option>
+          ))}
+        </Select>
+      ) : (
+        <span>{formatValue(value)}</span>
+      )
+    case 'multi_select': {
+      const list = (value as string[]) ?? []
+      return canEdit ? (
+        <div className="flex flex-wrap gap-x-3 gap-y-1">
+          {def.options.map((o) => (
+            <label key={o} className="flex items-center gap-1">
+              <input
+                type="checkbox"
+                checked={list.includes(o)}
+                onChange={(e) => onSave(e.target.checked ? [...list, o] : list.filter((x) => x !== o))}
+              />
+              {o}
+            </label>
+          ))}
+        </div>
+      ) : (
+        <span>{formatValue(value)}</span>
+      )
+    }
+    case 'rating':
+      return (
+        <span className="flex gap-0.5" role="group" aria-label={def.name}>
+          {[1, 2, 3, 4, 5].map((n) => (
+            <button
+              key={n}
+              type="button"
+              disabled={!canEdit}
+              aria-label={`${n} of 5`}
+              className={clsx('text-lg leading-none', (value as number) >= n ? 'text-amber-500' : 'text-slate-300')}
+              onClick={() => onSave(value === n ? null : n)}
+            >
+              ★
+            </button>
+          ))}
+        </span>
+      )
+    case 'user': {
+      const u = typeof value === 'string' ? (view.fieldUsers[value] ?? { id: value, displayName: value, email: '' }) : null
+      return canEdit ? <UserPicker label={def.name} value={u} onChange={(x) => onSave(x?.id ?? null)} /> : <span>{u?.displayName ?? '—'}</span>
+    }
+    case 'url':
+      if (!canEdit && typeof value === 'string')
+        return (
+          <a href={value} target="_blank" rel="noreferrer noopener" className="text-brand-700 hover:underline">
+            {value}
+          </a>
+        )
+      break
+  }
+  const inputType = def.type === 'number' ? 'number' : def.type === 'date' ? 'date' : def.type === 'url' ? 'url' : 'text'
+  return (
+    <TextField
+      label={def.name}
+      type={inputType}
+      value={value === undefined || value === null ? '' : String(value)}
+      canEdit={canEdit}
+      onSave={(v) => onSave(v === '' ? null : def.type === 'number' ? Number(v) : v)}
+    />
+  )
+}
+
+function Description({ doc, canEdit, onSave }: { doc: Doc | null; canEdit: boolean; onSave: (d: Doc | null) => Promise<unknown> }) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState<Doc>(doc ?? emptyDoc)
+  if (editing) {
+    return (
+      <div>
+        <DocEditor doc={doc ?? emptyDoc} onChange={setDraft} />
+        <div className="mt-2 flex gap-2">
+          <Button onClick={() => onSave(draft).then(() => setEditing(false))}>Save</Button>
+          <Button variant="secondary" onClick={() => setEditing(false)}>
+            Cancel
+          </Button>
+        </div>
+      </div>
+    )
+  }
+  return (
+    <div
+      className={clsx('rounded-md', canEdit && 'cursor-text hover:bg-slate-50')}
+      onClick={() => {
+        if (!canEdit) return
+        setDraft(doc ?? emptyDoc)
+        setEditing(true)
+      }}
+    >
+      {doc ? <DocView doc={doc} /> : <p className="py-2 text-sm text-slate-400">{canEdit ? 'Add a description…' : 'No description.'}</p>}
+    </div>
+  )
+}
+
+function Children({ view, spaceKey }: { view: ItemView; spaceKey: string }) {
+  const [adding, setAdding] = useState(false)
+  const done = view.children.filter((c) => c.statusCategory === 'done').length
+  return (
+    <Section
+      title={`Child items ${view.children.length ? `(${done}/${view.children.length} done)` : ''}`}
+      action={
+        view.canEdit && (
+          <Button variant="secondary" onClick={() => setAdding(true)} aria-label="Add child item">
+            <Plus className="size-4" aria-hidden />
+          </Button>
+        )
+      }
+    >
+      {view.children.length > 0 && (
+        <div className="mb-2 h-1.5 overflow-hidden rounded bg-slate-200">
+          <div className="h-full bg-green-500" style={{ width: `${(done / view.children.length) * 100}%` }} />
+        </div>
+      )}
+      {adding && (
+        <div className="mb-2">
+          <CreateItem spaceKey={spaceKey} parent={view.item.key} onDone={() => setAdding(false)} onCreated={() => setAdding(false)} />
+        </div>
+      )}
+      <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+        {view.children.map((c) => (
+          <li key={c.id} className="flex items-center gap-2 px-3 py-2 text-sm">
+            <TypeIcon color={c.typeColor} name={c.typeName} />
+            <Link to="/spaces/$key/items/$itemKey" params={{ key: spaceKey, itemKey: c.key }} className="font-mono text-xs text-slate-500 hover:underline">
+              {c.key}
+            </Link>
+            <span className="min-w-0 flex-1 truncate">{c.title}</span>
+            <Avatar user={c.assignee} />
+            <StatusPill name={c.statusName} category={c.statusCategory} />
+          </li>
+        ))}
+        {view.children.length === 0 && !adding && <li className="px-3 py-2 text-sm text-slate-400">No child items.</li>}
+      </ul>
+    </Section>
+  )
+}
+
+function Links({ view, onView }: { view: ItemView; onView: (v: ItemView) => void }) {
+  const [adding, setAdding] = useState(false)
+  const [type, setType] = useState('relates_to')
+  const [target, setTarget] = useState('')
+  const add = useMutation({
+    mutationFn: () => api<ItemView>(`/items/${view.item.key}/links`, { method: 'POST', body: JSON.stringify({ type, target: target.trim().toUpperCase() }) }),
+    onSuccess: (v) => {
+      onView(v)
+      setTarget('')
+      setAdding(false)
+    },
+  })
+  const remove = useMutation({
+    mutationFn: (id: string) => api<ItemView>(`/items/${view.item.key}/links/${id}`, { method: 'DELETE' }),
+    onSuccess: onView,
+  })
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    if (target.trim()) add.mutate()
+  }
+  if (!view.canEdit && view.links.length === 0) return null
+  return (
+    <Section
+      title="Links"
+      action={
+        view.canEdit && (
+          <Button variant="secondary" onClick={() => setAdding(true)} aria-label="Add link">
+            <Link2 className="size-4" aria-hidden />
+          </Button>
+        )
+      }
+    >
+      {adding && (
+        <form onSubmit={submit} className="mb-2 flex flex-wrap gap-2">
+          <Select aria-label="Link type" value={type} onChange={(e) => setType(e.target.value)} className="w-40">
+            {linkTypes.map((t) => (
+              <option key={t.value} value={t.value}>
+                {t.label}
+              </option>
+            ))}
+          </Select>
+          <Input autoFocus aria-label="Linked item key" placeholder="e.g. PROD-12" value={target} onChange={(e) => setTarget(e.target.value)} className="w-40" />
+          <Button type="submit">Link</Button>
+          <Button type="button" variant="secondary" onClick={() => setAdding(false)}>
+            Cancel
+          </Button>
+          <div className="basis-full">
+            <ErrorText error={add.error} />
+          </div>
+        </form>
+      )}
+      <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+        {view.links.map((l) => (
+          <li key={l.id} className="flex items-center gap-2 px-3 py-2 text-sm">
+            <span className="w-28 shrink-0 text-slate-500">{l.label}</span>
+            <TypeIcon color={l.typeColor} name="" />
+            <Link
+              to="/spaces/$key/items/$itemKey"
+              params={{ key: l.itemKey.split('-')[0], itemKey: l.itemKey }}
+              className={clsx('font-mono text-xs hover:underline', l.statusCategory === 'done' ? 'text-slate-400 line-through' : 'text-slate-500')}
+            >
+              {l.itemKey}
+            </Link>
+            <span className="min-w-0 flex-1 truncate">{l.itemTitle}</span>
+            <StatusPill name={l.statusName} category={l.statusCategory} />
+            {view.canEdit && (
+              <button type="button" aria-label={`Remove link to ${l.itemKey}`} className="text-slate-400 hover:text-red-600" onClick={() => remove.mutate(l.id)}>
+                <X className="size-4" />
+              </button>
+            )}
+          </li>
+        ))}
+        {view.links.length === 0 && <li className="px-3 py-2 text-sm text-slate-400">No links.</li>}
+      </ul>
+    </Section>
+  )
+}
+
+function Activity({ itemKey, canEdit }: { itemKey: string; canEdit: boolean }) {
+  const [tab, setTab] = useState<'comments' | 'history'>('comments')
+  return (
+    <section className="mt-8">
+      <div role="tablist" className="mb-3 flex gap-4 border-b border-slate-200 text-sm">
+        {(['comments', 'history'] as const).map((t) => (
+          <button
+            key={t}
+            role="tab"
+            aria-selected={tab === t}
+            className={clsx('-mb-px border-b-2 pb-2 capitalize', tab === t ? 'border-brand-600 font-semibold text-brand-700' : 'border-transparent text-slate-500')}
+            onClick={() => setTab(t)}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+      {tab === 'comments' ? <Comments itemKey={itemKey} canEdit={canEdit} /> : <HistoryList itemKey={itemKey} />}
+    </section>
+  )
+}
+
+function Comments({ itemKey, canEdit }: { itemKey: string; canEdit: boolean }) {
+  const me = useMe()
+  const qc = useQueryClient()
+  const key = ['items', itemKey, 'comments']
+  const comments = useQuery({ queryKey: key, queryFn: () => api<{ comments: Comment[] }>(`/items/${itemKey}/comments`) })
+  const [draft, setDraft] = useState<Doc>(emptyDoc)
+  const [editorKey, setEditorKey] = useState(0)
+  const [editing, setEditing] = useState<string | null>(null)
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: key })
+    qc.invalidateQueries({ queryKey: ['items', itemKey, 'history'] })
+  }
+  const add = useMutation({
+    mutationFn: () => api(`/items/${itemKey}/comments`, { method: 'POST', body: JSON.stringify({ body: draft }) }),
+    onSuccess: () => {
+      invalidate()
+      setDraft(emptyDoc)
+      setEditorKey((k) => k + 1)
+    },
+  })
+  const update = useMutation({
+    mutationFn: (v: { id: string; body: Doc }) => api(`/items/${itemKey}/comments/${v.id}`, { method: 'PUT', body: JSON.stringify({ body: v.body }) }),
+    onSuccess: () => {
+      invalidate()
+      setEditing(null)
+    },
+  })
+  const remove = useMutation({
+    mutationFn: (id: string) => api(`/items/${itemKey}/comments/${id}`, { method: 'DELETE' }),
+    onSuccess: invalidate,
+  })
+  return (
+    <div className="space-y-4">
+      {comments.data?.comments.map((c) => (
+        <div key={c.id} className="flex gap-3">
+          <Avatar user={c.author} size="md" />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 text-sm">
+              <span className="font-medium">{c.author?.displayName ?? 'Deleted user'}</span>
+              <span className="text-xs text-slate-500">{new Date(c.createdAt).toLocaleString()}</span>
+              {c.updatedAt !== c.createdAt && <span className="text-xs text-slate-400">(edited)</span>}
+              {canEdit && c.author?.id === me.user.id && editing !== c.id && (
+                <span className="ml-auto flex gap-1">
+                  <button type="button" aria-label="Edit comment" className="text-slate-400 hover:text-slate-700" onClick={() => setEditing(c.id)}>
+                    <Pencil className="size-3.5" />
+                  </button>
+                  <button type="button" aria-label="Delete comment" className="text-slate-400 hover:text-red-600" onClick={() => remove.mutate(c.id)}>
+                    <Trash2 className="size-3.5" />
+                  </button>
+                </span>
+              )}
+            </div>
+            {editing === c.id ? (
+              <EditComment initial={c.body} onCancel={() => setEditing(null)} onSave={(body) => update.mutate({ id: c.id, body })} />
+            ) : (
+              <div className="rounded-lg bg-white p-3 text-sm shadow-sm ring-1 ring-slate-200">
+                <DocView doc={c.body} />
+              </div>
+            )}
+          </div>
+        </div>
+      ))}
+      {comments.data?.comments.length === 0 && <p className="text-sm text-slate-400">No comments yet.</p>}
+      {canEdit && (
+        <div>
+          <DocEditor key={editorKey} doc={emptyDoc} onChange={setDraft} compact />
+          <ErrorText error={add.error ?? update.error ?? remove.error} />
+          <Button className="mt-2" onClick={() => add.mutate()} disabled={add.isPending}>
+            Comment
+          </Button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function EditComment({ initial, onSave, onCancel }: { initial: Doc; onSave: (d: Doc) => void; onCancel: () => void }) {
+  const [draft, setDraft] = useState(initial)
+  return (
+    <div>
+      <DocEditor doc={initial} onChange={setDraft} compact />
+      <div className="mt-2 flex gap-2">
+        <Button onClick={() => onSave(draft)}>Save</Button>
+        <Button variant="secondary" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+const fieldLabel: Record<string, string> = {
+  created: 'created the item',
+  title: 'changed the title',
+  description: 'updated the description',
+  assignee: 'changed the assignee',
+  priority: 'changed the priority',
+  labels: 'changed the labels',
+  startDate: 'changed the start date',
+  dueDate: 'changed the due date',
+  estimate: 'changed the estimate',
+  parent: 'changed the parent',
+  status: 'changed the status',
+  link: 'added a link',
+}
+
+function HistoryList({ itemKey }: { itemKey: string }) {
+  const history = useQuery({ queryKey: ['items', itemKey, 'history'], queryFn: () => api<{ history: HistoryEntry[] }>(`/items/${itemKey}/history`) })
+  return (
+    <ol className="space-y-3 text-sm">
+      {history.data?.history.map((h) => (
+        <li key={h.id} className="flex gap-3">
+          <Avatar user={h.actor} />
+          <div>
+            <div>
+              <span className="font-medium">{h.actor?.displayName ?? 'ProWiki'}</span>{' '}
+              <span className="text-xs text-slate-500">{new Date(h.createdAt).toLocaleString()}</span>
+            </div>
+            <ul>
+              {h.changes.map((c, i) => (
+                <li key={i} className="text-slate-700">
+                  {fieldLabel[c.field] ?? `changed ${c.field.replace(/^fields\./, '')}`}
+                  {c.field !== 'description' && c.field !== 'created' && c.field !== 'link' && (
+                    <>
+                      : <span className="text-slate-500 line-through">{formatValue(c.from)}</span> → <span className="font-medium">{formatValue(c.to)}</span>
+                    </>
+                  )}
+                  {c.field === 'link' && <span className="font-medium"> {formatValue(c.to)}</span>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </li>
+      ))}
+    </ol>
+  )
+}

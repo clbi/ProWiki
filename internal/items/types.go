@@ -1,0 +1,309 @@
+package items
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/clbi/prowiki/internal/audit"
+	"github.com/clbi/prowiki/internal/identity"
+)
+
+// Field types for custom fields.
+var FieldTypes = []string{"text", "number", "select", "multi_select", "user", "date", "url", "rating"}
+
+// FieldDef defines a custom field on an item type.
+type FieldDef struct {
+	ID       string   `json:"id"`
+	Key      string   `json:"key"`
+	Name     string   `json:"name"`
+	Type     string   `json:"type"`
+	Options  []string `json:"options"`
+	Required bool     `json:"required"`
+}
+
+// ItemType is a kind of item in a space, such as story, bug or risk.
+type ItemType struct {
+	ID          string     `json:"id"`
+	Key         string     `json:"key"`
+	Name        string     `json:"name"`
+	Description string     `json:"description"`
+	Color       string     `json:"color"`
+	WorkflowID  string     `json:"workflowId"`
+	Level       int        `json:"level"`
+	Position    int        `json:"position"`
+	Fields      []FieldDef `json:"fields"`
+}
+
+// Colors the UI knows how to draw.
+var Colors = []string{"slate", "red", "orange", "amber", "green", "teal", "sky", "blue", "violet", "pink"}
+
+var (
+	typeKeyPattern  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,29}$`)
+	fieldKeyPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
+)
+
+// Field keys that clash with built-in item fields or query words.
+var reservedFieldKeys = map[string]bool{
+	"key": true, "space": true, "type": true, "status": true, "category": true, "title": true, "text": true,
+	"description": true, "assignee": true, "reporter": true, "priority": true, "label": true, "labels": true,
+	"start": true, "due": true, "estimate": true, "created": true, "updated": true, "resolved": true,
+	"parent": true, "rank": true, "and": true, "or": true, "not": true, "in": true, "is": true, "empty": true,
+	"order": true, "by": true,
+}
+
+func (t *ItemType) validate() error {
+	t.Key = strings.ToLower(strings.TrimSpace(t.Key))
+	t.Name = strings.TrimSpace(t.Name)
+	if !typeKeyPattern.MatchString(t.Key) {
+		return fmt.Errorf("%w: type key must be lowercase letters, digits or dashes and start with a letter", identity.ErrInvalid)
+	}
+	if t.Name == "" || len(t.Name) > 60 {
+		return fmt.Errorf("%w: type name must be 1 to 60 characters", identity.ErrInvalid)
+	}
+	if t.Color == "" {
+		t.Color = "slate"
+	}
+	if !contains(Colors, t.Color) {
+		return fmt.Errorf("%w: color must be one of %s", identity.ErrInvalid, strings.Join(Colors, ", "))
+	}
+	if t.Level < 0 || t.Level > 9 {
+		return fmt.Errorf("%w: level must be 0 to 9", identity.ErrInvalid)
+	}
+	if t.WorkflowID == "" {
+		return fmt.Errorf("%w: choose a workflow", identity.ErrInvalid)
+	}
+	seen := map[string]bool{}
+	for i := range t.Fields {
+		f := &t.Fields[i]
+		f.Key = strings.ToLower(strings.TrimSpace(f.Key))
+		f.Name = strings.TrimSpace(f.Name)
+		if !fieldKeyPattern.MatchString(f.Key) || reservedFieldKeys[f.Key] {
+			return fmt.Errorf("%w: field key %q must be lowercase letters, digits or underscores and not a built-in field name", identity.ErrInvalid, f.Key)
+		}
+		if seen[f.Key] {
+			return fmt.Errorf("%w: field key %q appears twice", identity.ErrInvalid, f.Key)
+		}
+		seen[f.Key] = true
+		if f.Name == "" || len(f.Name) > 60 {
+			return fmt.Errorf("%w: field names must be 1 to 60 characters", identity.ErrInvalid)
+		}
+		if !contains(FieldTypes, f.Type) {
+			return fmt.Errorf("%w: field type must be one of %s", identity.ErrInvalid, strings.Join(FieldTypes, ", "))
+		}
+		var opts []string
+		for _, o := range f.Options {
+			if o = strings.TrimSpace(o); o != "" && !contains(opts, o) {
+				opts = append(opts, o)
+			}
+		}
+		f.Options = opts
+		if f.Options == nil {
+			f.Options = []string{}
+		}
+		if (f.Type == "select" || f.Type == "multi_select") && len(f.Options) == 0 {
+			return fmt.Errorf("%w: select field %q needs options", identity.ErrInvalid, f.Name)
+		}
+	}
+	return nil
+}
+
+// ListTypes returns a space's item types with their fields, in display order.
+func ListTypes(ctx context.Context, db identity.DB, spaceID string) ([]ItemType, error) {
+	rows, err := db.Query(ctx, `SELECT id, key, name, description, color, workflow_id, level, position
+		FROM item_types WHERE space_id = $1 ORDER BY position, lower(name)`, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (ItemType, error) {
+		var t ItemType
+		err := r.Scan(&t.ID, &t.Key, &t.Name, &t.Description, &t.Color, &t.WorkflowID, &t.Level, &t.Position)
+		t.Fields = []FieldDef{}
+		return t, err
+	})
+	if err != nil || len(list) == 0 {
+		return list, err
+	}
+	byID := map[string]*ItemType{}
+	ids := make([]string, len(list))
+	for i := range list {
+		byID[list[i].ID] = &list[i]
+		ids[i] = list[i].ID
+	}
+	rows, err = db.Query(ctx, `SELECT item_type_id, id, key, name, type, options, required FROM field_definitions
+		WHERE item_type_id = ANY($1::uuid[]) ORDER BY position, lower(name)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var typeID string
+		var f FieldDef
+		if err := rows.Scan(&typeID, &f.ID, &f.Key, &f.Name, &f.Type, &f.Options, &f.Required); err != nil {
+			return nil, err
+		}
+		byID[typeID].Fields = append(byID[typeID].Fields, f)
+	}
+	return list, rows.Err()
+}
+
+// GetType returns an item type by space and key.
+func GetType(ctx context.Context, db identity.DB, spaceID, key string) (ItemType, error) {
+	list, err := ListTypes(ctx, db, spaceID)
+	if err != nil {
+		return ItemType{}, err
+	}
+	for _, t := range list {
+		if t.Key == strings.ToLower(key) || t.ID == key {
+			return t, nil
+		}
+	}
+	return ItemType{}, identity.ErrNotFound
+}
+
+func checkWorkflow(ctx context.Context, db identity.DB, spaceID, workflowID string) error {
+	var ok bool
+	err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM workflows WHERE id::text = $1 AND space_id = $2)`, workflowID, spaceID).Scan(&ok)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("%w: workflow not found in this space", identity.ErrInvalid)
+	}
+	return nil
+}
+
+// CreateType adds an item type to a space, last in order.
+func CreateType(ctx context.Context, db identity.DB, spaceID string, t ItemType) (ItemType, error) {
+	if err := t.validate(); err != nil {
+		return ItemType{}, err
+	}
+	if err := checkWorkflow(ctx, db, spaceID, t.WorkflowID); err != nil {
+		return ItemType{}, err
+	}
+	err := db.QueryRow(ctx, `INSERT INTO item_types (space_id, key, name, description, color, workflow_id, level, position)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, (SELECT coalesce(max(position) + 1, 0) FROM item_types WHERE space_id = $1))
+		RETURNING id, position`, spaceID, t.Key, t.Name, t.Description, t.Color, t.WorkflowID, t.Level).Scan(&t.ID, &t.Position)
+	if err := uniqueErr(err, "an item type with this key already exists"); err != nil {
+		return ItemType{}, err
+	}
+	for i := range t.Fields {
+		t.Fields[i].ID = ""
+	}
+	if err := saveFields(ctx, db, &t, nil); err != nil {
+		return ItemType{}, err
+	}
+	return t, audit.Record(ctx, db, audit.Entry{Action: "item_type.create", ObjectType: "item_type", ObjectID: t.ID, SpaceID: &spaceID, After: t})
+}
+
+// UpdateType replaces an item type's settings and fields. The key cannot
+// change. Changing the workflow is allowed only when every item's status has
+// a status with the same name in the new workflow; items are moved to it.
+func UpdateType(ctx context.Context, db identity.DB, spaceID, key string, t ItemType) (ItemType, error) {
+	before, err := GetType(ctx, db, spaceID, key)
+	if err != nil {
+		return ItemType{}, err
+	}
+	t.Key = before.Key
+	if err := t.validate(); err != nil {
+		return ItemType{}, err
+	}
+	if err := checkWorkflow(ctx, db, spaceID, t.WorkflowID); err != nil {
+		return ItemType{}, err
+	}
+	t.ID, t.Position = before.ID, before.Position
+	if t.WorkflowID != before.WorkflowID {
+		var missing *string
+		err := db.QueryRow(ctx, `SELECT min(s.name) FROM items i JOIN statuses s ON s.id = i.status_id
+			WHERE i.type_id = $1 AND NOT EXISTS (SELECT 1 FROM statuses n WHERE n.workflow_id = $2 AND lower(n.name) = lower(s.name))`,
+			t.ID, t.WorkflowID).Scan(&missing)
+		if err != nil {
+			return ItemType{}, err
+		}
+		if missing != nil {
+			return ItemType{}, fmt.Errorf("%w: the new workflow has no status named %q, which items of this type use", identity.ErrInvalid, *missing)
+		}
+		if _, err := db.Exec(ctx, `UPDATE items i SET status_id = n.id FROM statuses s, statuses n
+			WHERE i.type_id = $1 AND s.id = i.status_id AND n.workflow_id = $2 AND lower(n.name) = lower(s.name)`, t.ID, t.WorkflowID); err != nil {
+			return ItemType{}, err
+		}
+	}
+	if _, err := db.Exec(ctx, `UPDATE item_types SET name = $2, description = $3, color = $4, workflow_id = $5, level = $6 WHERE id = $1`,
+		t.ID, t.Name, t.Description, t.Color, t.WorkflowID, t.Level); err != nil {
+		return ItemType{}, err
+	}
+	if err := saveFields(ctx, db, &t, before.Fields); err != nil {
+		return ItemType{}, err
+	}
+	return t, audit.Record(ctx, db, audit.Entry{Action: "item_type.update", ObjectType: "item_type", ObjectID: t.ID, SpaceID: &spaceID,
+		Before: before, After: t})
+}
+
+// saveFields replaces a type's field definitions, keeping ids of fields that
+// still exist. Values of removed fields stay in items.fields but are hidden.
+func saveFields(ctx context.Context, db identity.DB, t *ItemType, before []FieldDef) error {
+	old := map[string]bool{}
+	for _, f := range before {
+		old[f.ID] = true
+	}
+	keep := map[string]bool{}
+	for i := range t.Fields {
+		if !old[t.Fields[i].ID] {
+			t.Fields[i].ID = ""
+		} else {
+			keep[t.Fields[i].ID] = true
+		}
+	}
+	if _, err := db.Exec(ctx, `DELETE FROM field_definitions WHERE item_type_id = $1 AND NOT (id = ANY($2::uuid[]))`, t.ID, keys(keep)); err != nil {
+		return err
+	}
+	if _, err := db.Exec(ctx, `UPDATE field_definitions SET key = 'x' || replace(id::text, '-', '_') WHERE item_type_id = $1`, t.ID); err != nil {
+		return err
+	}
+	for i := range t.Fields {
+		f := &t.Fields[i]
+		var err error
+		if f.ID == "" {
+			err = db.QueryRow(ctx, `INSERT INTO field_definitions (item_type_id, key, name, type, options, required, position)
+				VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`, t.ID, f.Key, f.Name, f.Type, f.Options, f.Required, i).Scan(&f.ID)
+		} else {
+			_, err = db.Exec(ctx, `UPDATE field_definitions SET key = $2, name = $3, type = $4, options = $5, required = $6, position = $7
+				WHERE id = $1`, f.ID, f.Key, f.Name, f.Type, f.Options, f.Required, i)
+		}
+		if err != nil {
+			return fmt.Errorf("save field %q: %w", f.Name, err)
+		}
+	}
+	return nil
+}
+
+// DeleteType removes an item type that has no items.
+func DeleteType(ctx context.Context, db identity.DB, spaceID, key string) error {
+	t, err := GetType(ctx, db, spaceID, key)
+	if err != nil {
+		return err
+	}
+	var used bool
+	if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM items WHERE type_id = $1)`, t.ID).Scan(&used); err != nil {
+		return err
+	}
+	if used {
+		return fmt.Errorf("%w: this type still has items", identity.ErrInvalid)
+	}
+	if _, err := db.Exec(ctx, `DELETE FROM item_types WHERE id = $1`, t.ID); err != nil {
+		return err
+	}
+	return audit.Record(ctx, db, audit.Entry{Action: "item_type.delete", ObjectType: "item_type", ObjectID: t.ID, SpaceID: &spaceID, Before: t})
+}
+
+func contains(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}

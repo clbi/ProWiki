@@ -1,0 +1,154 @@
+package items_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/clbi/prowiki/internal/audit"
+	"github.com/clbi/prowiki/internal/authz"
+	"github.com/clbi/prowiki/internal/identity"
+	"github.com/clbi/prowiki/internal/items"
+	"github.com/clbi/prowiki/internal/spaces"
+	"github.com/clbi/prowiki/internal/testdb"
+)
+
+var ctx = audit.WithActor(context.Background(), audit.SystemActor)
+
+func setup(t *testing.T, typ string) (*pgxpool.Pool, spaces.Space, identity.User) {
+	pool := testdb.New(t)
+	u, err := identity.UpsertLogin(ctx, pool, identity.Login{Provider: "t", Subject: "a", Email: "a@x.se"}, identity.LoginOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := spaces.Create(ctx, pool, u.ID, spaces.New{Key: "ISMS", Name: "ISMS", Type: typ})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := items.SeedDefaults(ctx, pool, s.ID, s.Type); err != nil {
+		t.Fatal(err)
+	}
+	return pool, s, u
+}
+
+func TestSeedAndRequiredFields(t *testing.T) {
+	pool, s, u := setup(t, "management-system")
+	_, err := items.Create(ctx, pool, s.ID, u.ID, items.New{Type: "nonconformity", Title: "Missing log review"})
+	if !errors.Is(err, identity.ErrInvalid) {
+		t.Fatalf("required severity: %v", err)
+	}
+	it, err := items.Create(ctx, pool, s.ID, u.ID, items.New{Type: "nonconformity", Title: "Missing log review",
+		Fields: map[string]json.RawMessage{"severity": json.RawMessage(`"Minor"`)}})
+	if err != nil || it.Key != "ISMS-1" || it.StatusName != "Open" {
+		t.Fatalf("create: %v %+v", err, it)
+	}
+	// Review → Closed is the only way to close, and only from Review.
+	if _, err := items.Move(ctx, pool, it.ID, "Closed", authz.RoleAdmin); !errors.Is(err, identity.ErrInvalid) {
+		t.Fatalf("close from open: %v", err)
+	}
+	if _, err := items.Move(ctx, pool, it.ID, "Review", authz.RoleEditor); err != nil {
+		t.Fatal(err)
+	}
+	it, err = items.Move(ctx, pool, it.ID, "Closed", authz.RoleEditor)
+	if err != nil || it.StatusCategory != items.CategoryDone || it.ResolvedAt == nil {
+		t.Fatalf("close: %v %+v", err, it)
+	}
+	// Clearing a required field is rejected.
+	_, err = items.Update(ctx, pool, it.ID, items.Patch{"fields": json.RawMessage(`{"severity":null}`)})
+	if !errors.Is(err, identity.ErrInvalid) {
+		t.Fatalf("clear required: %v", err)
+	}
+}
+
+func TestWorkflowRenameAndTypeSwitch(t *testing.T) {
+	pool, s, u := setup(t, "team")
+	wfs, err := items.ListWorkflows(ctx, pool, s.ID)
+	if err != nil || len(wfs) != 1 {
+		t.Fatal(err, wfs)
+	}
+	wf := wfs[0]
+	it, err := items.Create(ctx, pool, s.ID, u.ID, items.New{Type: "task", Title: "One", Status: "In progress"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Swap the names of two statuses; items keep their status by id.
+	wf.Statuses[0].Name, wf.Statuses[1].Name = wf.Statuses[1].Name, wf.Statuses[0].Name
+	wf.Transitions = []items.Transition{{To: "To do"}, {To: "In progress"}, {To: "Done"}}
+	if _, err := items.UpdateWorkflow(ctx, pool, wf.ID, wf); err != nil {
+		t.Fatal(err)
+	}
+	it, _ = items.Get(ctx, pool, it.ID)
+	if it.StatusName != "To do" {
+		t.Fatalf("status after rename: %s", it.StatusName)
+	}
+
+	// Switching the type to a workflow without a matching status fails.
+	other, err := items.CreateWorkflow(ctx, pool, s.ID, items.Workflow{Name: "Other",
+		Statuses: []items.Status{{Name: "New", Category: "todo"}, {Name: "Done", Category: "done"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	typ, _ := items.GetType(ctx, pool, s.ID, "task")
+	typ.WorkflowID = other.ID
+	if _, err := items.UpdateType(ctx, pool, s.ID, "task", typ); !errors.Is(err, identity.ErrInvalid) {
+		t.Fatalf("switch without match: %v", err)
+	}
+	other.Statuses = append(other.Statuses, items.Status{Name: "TO DO", Category: "todo"})
+	if _, err := items.UpdateWorkflow(ctx, pool, other.ID, other); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := items.UpdateType(ctx, pool, s.ID, "task", typ); err != nil {
+		t.Fatal(err)
+	}
+	it, _ = items.Get(ctx, pool, it.ID)
+	if it.StatusName != "TO DO" {
+		t.Fatalf("status after switch: %s", it.StatusName)
+	}
+	if err := items.DeleteWorkflow(ctx, pool, other.ID); !errors.Is(err, identity.ErrInvalid) {
+		t.Fatalf("delete used workflow: %v", err)
+	}
+}
+
+func TestRank(t *testing.T) {
+	pool, s, u := setup(t, "team")
+	var ids []string
+	for _, title := range []string{"a", "b", "c"} {
+		it, err := items.Create(ctx, pool, s.ID, u.ID, items.New{Type: "task", Title: title})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, it.ID)
+	}
+	order := func() string {
+		rows, _ := pool.Query(ctx, `SELECT title FROM items ORDER BY rank`)
+		defer rows.Close()
+		out := ""
+		for rows.Next() {
+			var s string
+			_ = rows.Scan(&s)
+			out += s
+		}
+		return out
+	}
+	// Move c between a and b many times to exhaust float precision and force renumbering.
+	for i := 0; i < 60; i++ {
+		if err := items.Rank(ctx, pool, ids[2], ids[0], ids[1]); err != nil {
+			t.Fatal(err)
+		}
+		if err := items.Rank(ctx, pool, ids[1], ids[0], ids[2]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := order(); got != "abc" {
+		t.Fatalf("order: %s", got)
+	}
+	if err := items.Rank(ctx, pool, ids[0], ids[2], ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := order(); got != "bca" {
+		t.Fatalf("order after move to end: %s", got)
+	}
+}

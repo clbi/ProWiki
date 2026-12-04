@@ -1,0 +1,619 @@
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/clbi/prowiki/internal/auth"
+	"github.com/clbi/prowiki/internal/authz"
+	"github.com/clbi/prowiki/internal/db"
+	"github.com/clbi/prowiki/internal/httpx"
+	"github.com/clbi/prowiki/internal/identity"
+	"github.com/clbi/prowiki/internal/items"
+	"github.com/clbi/prowiki/internal/query"
+)
+
+func (a *api) itemRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/spaces/{key}/workflows", a.handleListWorkflows)
+	mux.HandleFunc("POST /api/v1/spaces/{key}/workflows", a.handleCreateWorkflow)
+	mux.HandleFunc("PUT /api/v1/spaces/{key}/workflows/{id}", a.handleUpdateWorkflow)
+	mux.HandleFunc("DELETE /api/v1/spaces/{key}/workflows/{id}", a.handleDeleteWorkflow)
+	mux.HandleFunc("GET /api/v1/spaces/{key}/item-types", a.handleListTypes)
+	mux.HandleFunc("POST /api/v1/spaces/{key}/item-types", a.handleCreateType)
+	mux.HandleFunc("PUT /api/v1/spaces/{key}/item-types/{type}", a.handleUpdateType)
+	mux.HandleFunc("DELETE /api/v1/spaces/{key}/item-types/{type}", a.handleDeleteType)
+	mux.HandleFunc("GET /api/v1/spaces/{key}/items", a.handleQueryItems)
+	mux.HandleFunc("POST /api/v1/spaces/{key}/items", a.handleCreateItem)
+	mux.HandleFunc("GET /api/v1/items", a.handleQueryItems)
+	mux.HandleFunc("GET /api/v1/items/{item}", a.handleGetItem)
+	mux.HandleFunc("PATCH /api/v1/items/{item}", a.handleUpdateItem)
+	mux.HandleFunc("DELETE /api/v1/items/{item}", a.handleDeleteItem)
+	mux.HandleFunc("POST /api/v1/items/{item}/transition", a.handleTransitionItem)
+	mux.HandleFunc("GET /api/v1/items/{item}/history", a.handleItemHistory)
+	mux.HandleFunc("GET /api/v1/items/{item}/comments", a.handleListComments)
+	mux.HandleFunc("POST /api/v1/items/{item}/comments", a.handleAddComment)
+	mux.HandleFunc("PUT /api/v1/items/{item}/comments/{id}", a.handleUpdateComment)
+	mux.HandleFunc("DELETE /api/v1/items/{item}/comments/{id}", a.handleDeleteComment)
+	mux.HandleFunc("POST /api/v1/items/{item}/links", a.handleAddLink)
+	mux.HandleFunc("DELETE /api/v1/items/{item}/links/{id}", a.handleRemoveLink)
+}
+
+// ---- workflows and item types (space admins change them) ----
+
+func (a *api) handleListWorkflows(w http.ResponseWriter, r *http.Request) {
+	_, s, _, ok := a.loadSpace(w, r, authz.ViewSpace)
+	if !ok {
+		return
+	}
+	list, err := items.ListWorkflows(r.Context(), a.pool, s.ID)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"workflows": nonNil(list)})
+}
+
+func (a *api) handleCreateWorkflow(w http.ResponseWriter, r *http.Request) {
+	_, s, _, ok := a.loadSpace(w, r, authz.AdminSpace)
+	if !ok {
+		return
+	}
+	var body items.Workflow
+	if !httpx.DecodeJSON(w, r, &body) {
+		return
+	}
+	var out items.Workflow
+	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) (err error) {
+		out, err = items.CreateWorkflow(r.Context(), tx, s.ID, body)
+		return err
+	}); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, out)
+}
+
+// workflowInSpace returns ErrNotFound unless the workflow belongs to the space.
+func (a *api) workflowInSpace(r *http.Request, spaceID string) error {
+	wf, err := items.GetWorkflow(r.Context(), a.pool, r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	if wf.SpaceID != spaceID {
+		return identity.ErrNotFound
+	}
+	return nil
+}
+
+func (a *api) handleUpdateWorkflow(w http.ResponseWriter, r *http.Request) {
+	_, s, _, ok := a.loadSpace(w, r, authz.AdminSpace)
+	if !ok {
+		return
+	}
+	var body items.Workflow
+	if !httpx.DecodeJSON(w, r, &body) {
+		return
+	}
+	if err := a.workflowInSpace(r, s.ID); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	var out items.Workflow
+	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) (err error) {
+		out, err = items.UpdateWorkflow(r.Context(), tx, r.PathValue("id"), body)
+		return err
+	}); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+func (a *api) handleDeleteWorkflow(w http.ResponseWriter, r *http.Request) {
+	_, s, _, ok := a.loadSpace(w, r, authz.AdminSpace)
+	if !ok {
+		return
+	}
+	if err := a.workflowInSpace(r, s.ID); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
+		return items.DeleteWorkflow(r.Context(), tx, r.PathValue("id"))
+	}); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *api) handleListTypes(w http.ResponseWriter, r *http.Request) {
+	_, s, _, ok := a.loadSpace(w, r, authz.ViewSpace)
+	if !ok {
+		return
+	}
+	list, err := items.ListTypes(r.Context(), a.pool, s.ID)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"itemTypes": nonNil(list)})
+}
+
+func (a *api) handleCreateType(w http.ResponseWriter, r *http.Request) {
+	_, s, _, ok := a.loadSpace(w, r, authz.AdminSpace)
+	if !ok {
+		return
+	}
+	var body items.ItemType
+	if !httpx.DecodeJSON(w, r, &body) {
+		return
+	}
+	var out items.ItemType
+	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) (err error) {
+		out, err = items.CreateType(r.Context(), tx, s.ID, body)
+		return err
+	}); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, out)
+}
+
+func (a *api) handleUpdateType(w http.ResponseWriter, r *http.Request) {
+	_, s, _, ok := a.loadSpace(w, r, authz.AdminSpace)
+	if !ok {
+		return
+	}
+	var body items.ItemType
+	if !httpx.DecodeJSON(w, r, &body) {
+		return
+	}
+	var out items.ItemType
+	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) (err error) {
+		out, err = items.UpdateType(r.Context(), tx, s.ID, r.PathValue("type"), body)
+		return err
+	}); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+func (a *api) handleDeleteType(w http.ResponseWriter, r *http.Request) {
+	_, s, _, ok := a.loadSpace(w, r, authz.AdminSpace)
+	if !ok {
+		return
+	}
+	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
+		return items.DeleteType(r.Context(), tx, s.ID, r.PathValue("type"))
+	}); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ---- items ----
+
+const (
+	defaultItemLimit = 200
+	maxItemLimit     = 1000
+)
+
+// handleQueryItems runs a query over the items the caller can see, in one
+// space (/spaces/{key}/items) or all spaces (/items).
+func (a *api) handleQueryItems(w http.ResponseWriter, r *http.Request) {
+	var p auth.Principal
+	var spaceID string
+	if r.PathValue("key") != "" {
+		pr, sp, _, ok := a.loadSpace(w, r, authz.ViewSpace)
+		if !ok {
+			return
+		}
+		p, spaceID = pr, sp.ID
+	} else {
+		var ok bool
+		if p, ok = requireUser(w, r); !ok {
+			return
+		}
+	}
+	limit := defaultItemLimit
+	if v := r.URL.Query().Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			httpx.WriteError(w, http.StatusBadRequest, "invalid", "limit must be a positive number")
+			return
+		}
+		limit = min(n, maxItemLimit)
+	}
+
+	filter, args := authz.SpaceFilter(p, "s", 0)
+	where := "i.deleted_at IS NULL AND " + filter
+	if spaceID != "" {
+		args = append(args, spaceID)
+		where += fmt.Sprintf(" AND i.space_id = $%d", len(args))
+	}
+	q, err := query.Compile(r.URL.Query().Get("q"), query.Env{UserID: p.User.ID, Now: time.Now(), ArgOffset: len(args)})
+	if err != nil {
+		var qe *query.Error
+		if errors.As(err, &qe) {
+			httpx.WriteError(w, http.StatusBadRequest, "invalid_query", qe.Error())
+			return
+		}
+		a.fail(w, r, err)
+		return
+	}
+	args = append(args, q.Args...)
+	order := q.OrderBy
+	if order == "" {
+		order = "i.updated_at DESC"
+	}
+	rows, err := a.pool.Query(r.Context(), items.SelectSQL(false)+" WHERE "+where+" AND ("+q.Where+") ORDER BY "+order+
+		", i.id LIMIT "+strconv.Itoa(limit+1), args...)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (items.Item, error) { return items.ScanItem(r) })
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	truncated := len(list) > limit
+	if truncated {
+		list = list[:limit]
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": nonNil(list), "truncated": truncated})
+}
+
+func (a *api) handleCreateItem(w http.ResponseWriter, r *http.Request) {
+	p, s, _, ok := a.loadSpace(w, r, authz.EditContent)
+	if !ok {
+		return
+	}
+	var body items.New
+	if !httpx.DecodeJSON(w, r, &body) {
+		return
+	}
+	var it items.Item
+	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) (err error) {
+		it, err = items.Create(r.Context(), tx, s.ID, p.User.ID, body)
+		return err
+	}); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, it)
+}
+
+// loadItem finds the item in the {item} path value (a key such as ISMS-12)
+// and checks the caller's role in its space. Items the caller cannot view
+// are reported as not found.
+func (a *api) loadItem(w http.ResponseWriter, r *http.Request, action authz.Action) (auth.Principal, items.Item, authz.Role, bool) {
+	p, ok := requireUser(w, r)
+	if !ok {
+		return p, items.Item{}, authz.RoleNone, false
+	}
+	it, err := items.GetByKey(r.Context(), a.pool, r.PathValue("item"))
+	if err != nil {
+		a.fail(w, r, err)
+		return p, it, authz.RoleNone, false
+	}
+	role, err := authz.SpaceRole(r.Context(), a.pool, p, it.SpaceID)
+	if err != nil {
+		a.fail(w, r, err)
+		return p, it, role, false
+	}
+	if !role.Allows(authz.ViewSpace) {
+		a.fail(w, r, authz.ErrForbidden)
+		return p, it, role, false
+	}
+	if !role.Allows(action) {
+		httpx.WriteError(w, http.StatusForbidden, "forbidden", "you cannot edit items in "+it.SpaceKey)
+		return p, it, role, false
+	}
+	return p, it, role, true
+}
+
+type nextStatus struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Category string `json:"category"`
+	Label    string `json:"label"`
+}
+
+type itemView struct {
+	Item        items.Item     `json:"item"`
+	Type        items.ItemType `json:"type"`
+	Statuses    []items.Status `json:"statuses"`
+	Transitions []nextStatus   `json:"transitions"`
+	Children    []items.Item   `json:"children"`
+	Links       []items.Link   `json:"links"`
+	CanEdit     bool           `json:"canEdit"`
+	MyRole      authz.Role     `json:"myRole"`
+	// Users referred to by user-type custom fields, by id.
+	FieldUsers map[string]*items.UserRef `json:"fieldUsers"`
+}
+
+func (a *api) handleGetItem(w http.ResponseWriter, r *http.Request) {
+	p, it, role, ok := a.loadItem(w, r, authz.ViewSpace)
+	if !ok {
+		return
+	}
+	a.writeItem(w, r, p, it.ID, role)
+}
+
+func (a *api) writeItem(w http.ResponseWriter, r *http.Request, p auth.Principal, id string, role authz.Role) {
+	ctx := r.Context()
+	it, err := items.Get(ctx, a.pool, id)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	typ, err := items.GetType(ctx, a.pool, it.SpaceID, it.TypeID)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	wf, err := items.GetWorkflow(ctx, a.pool, typ.WorkflowID)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	next := []nextStatus{}
+	for _, s := range wf.Statuses {
+		if s.ID == it.StatusID {
+			continue
+		}
+		if t, ok := wf.Allowed(it.StatusName, s.Name); ok {
+			label := t.Name
+			if label == "" {
+				label = s.Name
+			}
+			next = append(next, nextStatus{ID: s.ID, Name: s.Name, Category: s.Category, Label: label})
+		}
+	}
+	children, err := items.Children(ctx, a.pool, it.ID)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	filter, args := authz.SpaceFilter(p, "s", 1)
+	links, err := items.Links(ctx, a.pool, it.ID, filter, args)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	fieldUsers, err := items.FieldUsers(ctx, a.pool, typ, it)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, itemView{
+		Item: it, Type: typ, Statuses: wf.Statuses, Transitions: next,
+		Children: nonNil(children), Links: nonNil(links),
+		CanEdit: role.Allows(authz.EditContent), MyRole: role, FieldUsers: fieldUsers,
+	})
+}
+
+func (a *api) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
+	p, it, role, ok := a.loadItem(w, r, authz.EditContent)
+	if !ok {
+		return
+	}
+	var patch items.Patch
+	if !httpx.DecodeJSON(w, r, &patch) {
+		return
+	}
+	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
+		_, err := items.Update(r.Context(), tx, it.ID, patch)
+		return err
+	}); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.writeItem(w, r, p, it.ID, role)
+}
+
+func (a *api) handleDeleteItem(w http.ResponseWriter, r *http.Request) {
+	_, it, _, ok := a.loadItem(w, r, authz.EditContent)
+	if !ok {
+		return
+	}
+	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error { return items.Delete(r.Context(), tx, it.ID) }); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleTransitionItem moves an item to a status and, optionally, between
+// two neighbours in the target column (board drag and drop).
+func (a *api) handleTransitionItem(w http.ResponseWriter, r *http.Request) {
+	p, it, role, ok := a.loadItem(w, r, authz.EditContent)
+	if !ok {
+		return
+	}
+	var body struct {
+		Status string `json:"status"`
+		After  string `json:"after"`
+		Before string `json:"before"`
+	}
+	if !httpx.DecodeJSON(w, r, &body) {
+		return
+	}
+	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
+		if body.Status != "" {
+			if _, err := items.Move(r.Context(), tx, it.ID, body.Status, role); err != nil {
+				return err
+			}
+		}
+		return items.Rank(r.Context(), tx, it.ID, body.After, body.Before)
+	}); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.writeItem(w, r, p, it.ID, role)
+}
+
+func (a *api) handleItemHistory(w http.ResponseWriter, r *http.Request) {
+	_, it, _, ok := a.loadItem(w, r, authz.ViewSpace)
+	if !ok {
+		return
+	}
+	list, err := items.History(r.Context(), a.pool, it.ID)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"history": nonNil(list)})
+}
+
+func (a *api) handleListComments(w http.ResponseWriter, r *http.Request) {
+	_, it, _, ok := a.loadItem(w, r, authz.ViewSpace)
+	if !ok {
+		return
+	}
+	list, err := items.Comments(r.Context(), a.pool, it.ID)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"comments": nonNil(list)})
+}
+
+type commentBody struct {
+	Body json.RawMessage `json:"body"`
+}
+
+func (a *api) handleAddComment(w http.ResponseWriter, r *http.Request) {
+	p, it, _, ok := a.loadItem(w, r, authz.EditContent)
+	if !ok {
+		return
+	}
+	var body commentBody
+	if !httpx.DecodeJSON(w, r, &body) {
+		return
+	}
+	var c items.Comment
+	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) (err error) {
+		c, err = items.AddComment(r.Context(), tx, it, p.User.ID, body.Body)
+		return err
+	}); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, c)
+}
+
+// mayChangeComment allows the author, or a space admin for deletes.
+func (a *api) mayChangeComment(w http.ResponseWriter, r *http.Request, p auth.Principal, it items.Item, role authz.Role, adminOK bool) bool {
+	author, err := items.CommentAuthor(r.Context(), a.pool, it.ID, r.PathValue("id"))
+	if err != nil {
+		a.fail(w, r, err)
+		return false
+	}
+	if author == p.User.ID || (adminOK && role.Allows(authz.AdminSpace)) {
+		return true
+	}
+	httpx.WriteError(w, http.StatusForbidden, "forbidden", "only the author can change this comment")
+	return false
+}
+
+func (a *api) handleUpdateComment(w http.ResponseWriter, r *http.Request) {
+	p, it, role, ok := a.loadItem(w, r, authz.EditContent)
+	if !ok {
+		return
+	}
+	var body commentBody
+	if !httpx.DecodeJSON(w, r, &body) {
+		return
+	}
+	if !a.mayChangeComment(w, r, p, it, role, false) {
+		return
+	}
+	var c items.Comment
+	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) (err error) {
+		c, err = items.UpdateComment(r.Context(), tx, it, r.PathValue("id"), body.Body)
+		return err
+	}); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, c)
+}
+
+func (a *api) handleDeleteComment(w http.ResponseWriter, r *http.Request) {
+	p, it, role, ok := a.loadItem(w, r, authz.EditContent)
+	if !ok {
+		return
+	}
+	if !a.mayChangeComment(w, r, p, it, role, true) {
+		return
+	}
+	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
+		return items.DeleteComment(r.Context(), tx, it, r.PathValue("id"))
+	}); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *api) handleAddLink(w http.ResponseWriter, r *http.Request) {
+	p, it, role, ok := a.loadItem(w, r, authz.EditContent)
+	if !ok {
+		return
+	}
+	var body struct {
+		Type   string `json:"type"`
+		Target string `json:"target"`
+	}
+	if !httpx.DecodeJSON(w, r, &body) {
+		return
+	}
+	target, err := items.GetByKey(r.Context(), a.pool, body.Target)
+	if err == nil {
+		var trole authz.Role
+		if trole, err = authz.SpaceRole(r.Context(), a.pool, p, target.SpaceID); err == nil && !trole.Allows(authz.ViewSpace) {
+			err = identity.ErrNotFound
+		}
+	}
+	if errors.Is(err, identity.ErrNotFound) {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid", "item "+body.Target+" not found")
+		return
+	}
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
+		_, err := items.AddLink(r.Context(), tx, it, target, body.Type, p.User.ID)
+		return err
+	}); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.writeItem(w, r, p, it.ID, role)
+}
+
+func (a *api) handleRemoveLink(w http.ResponseWriter, r *http.Request) {
+	p, it, role, ok := a.loadItem(w, r, authz.EditContent)
+	if !ok {
+		return
+	}
+	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
+		return items.RemoveLink(r.Context(), tx, it, r.PathValue("id"))
+	}); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.writeItem(w, r, p, it.ID, role)
+}
