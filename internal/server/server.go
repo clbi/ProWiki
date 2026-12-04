@@ -40,6 +40,8 @@ type Deps struct {
 	MembersCanCreateSpaces bool
 	// BaseURL is the public URL, used to show webhook addresses.
 	BaseURL string
+	// EmailEnabled tells users whether notification email can be sent.
+	EmailEnabled bool
 }
 
 type api struct {
@@ -47,6 +49,7 @@ type api struct {
 	pool                   *pgxpool.Pool
 	membersCanCreateSpaces bool
 	baseURL                string
+	emailEnabled           bool
 }
 
 // New returns the root HTTP handler.
@@ -78,7 +81,8 @@ func New(d Deps) http.Handler {
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "no such endpoint")
 	})
 	if d.Pool != nil {
-		a := &api{log: d.Log, pool: d.Pool, membersCanCreateSpaces: d.MembersCanCreateSpaces, baseURL: strings.TrimSuffix(d.BaseURL, "/")}
+		a := &api{log: d.Log, pool: d.Pool, membersCanCreateSpaces: d.MembersCanCreateSpaces, baseURL: strings.TrimSuffix(d.BaseURL, "/"),
+			emailEnabled: d.EmailEnabled}
 		a.identityRoutes(mux)
 		a.spaceRoutes(mux)
 		a.pageRoutes(mux)
@@ -86,6 +90,7 @@ func New(d Deps) http.Handler {
 		a.automationRoutes(mux)
 		a.discoveryRoutes(mux)
 		a.searchRoutes(mux)
+		a.notificationRoutes(mux)
 	}
 
 	mux.Handle("/", d.Frontend)

@@ -19,6 +19,10 @@ type node struct {
 	Type    string `json:"type"`
 	Text    string `json:"text"`
 	Content []node `json:"content"`
+	Attrs   struct {
+		ID    string `json:"id"`
+		Label string `json:"label"`
+	} `json:"attrs"`
 }
 
 // blockTypes end a line in the plain-text rendering.
@@ -49,6 +53,10 @@ func writeText(b *strings.Builder, n node) {
 		b.WriteString(n.Text)
 		return
 	}
+	if n.Type == "mention" {
+		b.WriteString("@" + n.Attrs.Label)
+		return
+	}
 	if n.Type == "hardBreak" {
 		b.WriteByte('\n')
 		return
@@ -62,4 +70,27 @@ func writeText(b *strings.Builder, n node) {
 	if blockTypes[n.Type] && b.Len() > 0 && !strings.HasSuffix(b.String(), "\n") {
 		b.WriteByte('\n')
 	}
+}
+
+// Mentions returns the user ids of @mentions (mention nodes) in a document,
+// each once.
+func Mentions(raw json.RawMessage) []string {
+	var doc node
+	if json.Unmarshal(raw, &doc) != nil {
+		return nil
+	}
+	var out []string
+	seen := map[string]bool{}
+	var walk func(n node)
+	walk = func(n node) {
+		if n.Type == "mention" && n.Attrs.ID != "" && !seen[n.Attrs.ID] {
+			seen[n.Attrs.ID] = true
+			out = append(out, n.Attrs.ID)
+		}
+		for _, c := range n.Content {
+			walk(c)
+		}
+	}
+	walk(doc)
+	return out
 }

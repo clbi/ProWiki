@@ -342,6 +342,9 @@ type itemView struct {
 	FieldUsers map[string]*items.UserRef `json:"fieldUsers"`
 	// Links to GitLab branches, merge requests, commits and pipelines.
 	ExternalLinks []items.ExternalLink `json:"externalLinks"`
+	// Whether the caller watches the item, and how many users do.
+	Watching bool `json:"watching"`
+	Watchers int  `json:"watchers"`
 }
 
 func (a *api) handleGetItem(w http.ResponseWriter, r *http.Request) {
@@ -403,7 +406,13 @@ func (a *api) writeItem(w http.ResponseWriter, r *http.Request, p auth.Principal
 		a.fail(w, r, err)
 		return
 	}
+	watching, watchers, err := items.Watching(ctx, a.pool, it, p.User.ID)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
 	httpx.WriteJSON(w, http.StatusOK, itemView{
+		Watching: watching, Watchers: watchers,
 		Item: it, Type: typ, Statuses: wf.Statuses, Transitions: next,
 		Children: nonNil(children), Links: nonNil(links),
 		CanEdit: role.Allows(authz.EditContent), MyRole: role, FieldUsers: fieldUsers, ExternalLinks: nonNil(external),

@@ -63,3 +63,20 @@ body {
   content: "";
   @apply pointer-events-none absolute inset-0 bg-brand-100/50;
 }
+
+/* @mentions */
+.tiptap .mention {
+  @apply rounded bg-brand-50 px-1 font-medium text-brand-700;
+}
+.mention-list {
+  @apply absolute z-50 min-w-56 overflow-hidden rounded-md border border-slate-200 bg-white py-1 shadow-lg;
+}
+.mention-option {
+  @apply flex w-full flex-col items-start px-3 py-1.5 text-left text-sm text-slate-800 hover:bg-slate-50;
+}
+.mention-option.is-active {
+  @apply bg-brand-50;
+}
+.mention-email {
+  @apply text-xs text-slate-500;
+}

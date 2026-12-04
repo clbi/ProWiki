@@ -792,6 +792,86 @@ paths:
                         author: { type: string }
         "400": { $ref: "#/components/responses/Error" }
 
+  /notifications:
+    get:
+      operationId: listNotifications
+      summary: The caller's notifications, newest first, with the unread count
+      parameters:
+        - { name: unread, in: query, schema: { type: boolean }, description: Only unread }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 30 } }
+      responses:
+        "200":
+          description: Inbox
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  unread: { type: integer }
+                  notifications:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, format: uuid }
+                        kind: { type: string, enum: [assigned, comment, status, mention, created] }
+                        title: { type: string, example: SHOP-12 Pay with Swish }
+                        body: { type: string, example: Anna moved it from Backlog to In progress }
+                        link: { type: string, example: /spaces/SHOP/items/SHOP-12 }
+                        actor: { $ref: "#/components/schemas/UserRef" }
+                        createdAt: { type: string, format: date-time }
+                        readAt: { type: [string, "null"], format: date-time }
+
+  /notifications/read:
+    post:
+      operationId: markNotificationsRead
+      summary: Mark notifications read, by id or all
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ids: { type: array, items: { type: string, format: uuid } }
+                all: { type: boolean }
+      responses:
+        "204": { description: Marked }
+
+  /me/notification-settings:
+    get:
+      operationId: getNotificationSettings
+      summary: The caller's email setting
+      responses:
+        "200": { $ref: "#/components/responses/NotificationSettings" }
+    put:
+      operationId: setNotificationSettings
+      summary: Change the caller's email setting
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NotificationSettings" }
+      responses:
+        "200": { $ref: "#/components/responses/NotificationSettings" }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /items/{item}/watch:
+    parameters:
+      - $ref: "#/components/parameters/ItemKey"
+    put:
+      operationId: watchItem
+      summary: Watch an item (get notified of comments and status changes)
+      responses:
+        "200": { $ref: "#/components/responses/WatchState" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: unwatchItem
+      summary: Stop watching an item
+      responses:
+        "200": { $ref: "#/components/responses/WatchState" }
+        "404": { $ref: "#/components/responses/Error" }
+
   /ideas:
     get:
       operationId: getIdeaPortfolio
@@ -1237,6 +1317,20 @@ components:
       schema: { type: integer, minimum: 1, maximum: 1000, default: 200 }
 
   responses:
+    NotificationSettings:
+      description: Email setting
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/NotificationSettings" }
+    WatchState:
+      description: Watch state
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              watching: { type: boolean }
+              watchers: { type: integer }
     Error:
       description: Error
       content:
@@ -1270,6 +1364,13 @@ components:
           schema: { $ref: "#/components/schemas/ItemView" }
 
   schemas:
+    NotificationSettings:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string, enum: ["off", instant, daily], description: "Inbox only, one email each, or a daily digest" }
+        emailEnabled: { type: boolean, readOnly: true, description: False when the server has no SMTP settings }
+
     Meta:
       type: object
       required: [name, version]

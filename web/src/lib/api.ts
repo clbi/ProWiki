@@ -241,6 +241,8 @@ export type ItemView = {
   myRole: SpaceRole
   fieldUsers: Record<string, UserRef>
   externalLinks: ExternalLink[]
+  watching: boolean
+  watchers: number
 }
 
 export type Comment = { id: string; author: UserRef | null; body: Doc; createdAt: string; updatedAt: string }
@@ -344,3 +346,19 @@ export type SearchResult = {
   statusCategory?: StatusCategory
   author?: string
 }
+
+export type NotificationKind = 'assigned' | 'comment' | 'status' | 'mention' | 'created'
+
+export type AppNotification = {
+  id: string
+  kind: NotificationKind
+  title: string
+  /** What happened, e.g. "Anna moved it from Backlog to Done". */
+  body: string
+  link: string
+  actor: UserRef | null
+  createdAt: string
+  readAt: string | null
+}
+
+export type NotificationSettings = { email: 'off' | 'instant' | 'daily'; emailEnabled: boolean }

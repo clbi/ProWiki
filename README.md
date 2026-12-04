@@ -40,6 +40,12 @@ All configuration is through environment variables.
 | `PROWIKI_DEFAULT_ROLE` | `member` | Global role for users created at first sign-in (`member` or `guest`). |
 | `PROWIKI_SESSION_TTL` | `8h` | Session lifetime since last activity. |
 | `PROWIKI_MEMBERS_CAN_CREATE_SPACES` | `true` | Let users with the member role create spaces (admins always can). |
+| `PROWIKI_SMTP_HOST` | (empty) | SMTP server for notification email. Empty turns email off; the in-app inbox still works. |
+| `PROWIKI_SMTP_PORT` | `587` (`465` with `tls`) | SMTP port. |
+| `PROWIKI_SMTP_TLS` | `starttls` | `starttls`, `tls` (implicit TLS) or `none`. |
+| `PROWIKI_SMTP_USERNAME`, `PROWIKI_SMTP_PASSWORD` | (empty) | SMTP login, if the server needs one. |
+| `PROWIKI_SMTP_FROM` | (required with a host) | Sender address, e.g. `ProWiki <prowiki@example.com>`. |
+| `PROWIKI_DIGEST_HOUR` | `7` | Hour of day (server time zone) when daily digests are sent. |
 | `PROWIKI_OIDC_PROVIDERS` | | Comma-separated provider ids, e.g. `entra,keycloak`. Each id is configured with the variables below. |
 
 ### Identity providers

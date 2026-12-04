@@ -16,6 +16,7 @@ import (
 	"github.com/clbi/prowiki/internal/audit"
 	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/identity"
+	"github.com/clbi/prowiki/internal/notify"
 	"github.com/clbi/prowiki/internal/pages"
 )
 
@@ -280,6 +281,9 @@ func Create(ctx context.Context, db identity.DB, spaceID, reporterID string, n N
 	if err := createFollowUps(ctx, db, typ, it, nil, reporterID); err != nil {
 		return Item{}, err
 	}
+	if err := onCreated(ctx, db, it); err != nil {
+		return Item{}, err
+	}
 	if err := emit(ctx, db, it, TriggerCreated, nil); err != nil {
 		return Item{}, err
 	}
@@ -494,6 +498,11 @@ func Update(ctx context.Context, db identity.DB, id string, patch Patch) (Item, 
 	if err := createFollowUps(ctx, db, typ, after, before.Fields, actorID(ctx)); err != nil {
 		return Item{}, err
 	}
+	if refID(after.Assignee) != refID(before.Assignee) {
+		if err := onAssigned(ctx, db, after); err != nil {
+			return Item{}, err
+		}
+	}
 	return after, audit.Record(ctx, db, audit.Entry{Action: "item.update", ObjectType: "item", ObjectID: id, SpaceID: &before.SpaceID,
 		Metadata: map[string]any{"key": after.Key, "changes": changes}})
 }
@@ -550,6 +559,9 @@ func Move(ctx context.Context, db identity.DB, id, toStatus string, role authz.R
 		return Item{}, err
 	}
 	if err := emit(ctx, db, after, TriggerTransitioned, map[string]any{"from": it.StatusName, "to": to.Name}); err != nil {
+		return Item{}, err
+	}
+	if err := notifyWatchers(ctx, db, after, notify.KindStatus, "moved it from "+it.StatusName+" to "+to.Name); err != nil {
 		return Item{}, err
 	}
 	return after, audit.Record(ctx, db, audit.Entry{Action: "item.transition", ObjectType: "item", ObjectID: id, SpaceID: &it.SpaceID,
