@@ -49,14 +49,14 @@ body {
 .tiptap ul[data-type="taskList"] li > div {
   @apply flex-1;
 }
-.tiptap table {
+.tiptap table:not(.not-prose *) {
   @apply w-full table-fixed border-collapse;
 }
-.tiptap td,
-.tiptap th {
+.tiptap td:not(.not-prose *),
+.tiptap th:not(.not-prose *) {
   @apply relative border border-slate-300 px-2 py-1 align-top;
 }
-.tiptap th {
+.tiptap th:not(.not-prose *) {
   @apply bg-slate-50 font-semibold;
 }
 .tiptap .selectedCell::after {

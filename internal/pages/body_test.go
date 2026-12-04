@@ -30,3 +30,20 @@ func TestParseBody(t *testing.T) {
 		}
 	}
 }
+
+func TestParseBodyEmbeds(t *testing.T) {
+	doc := `{"type":"doc","content":[
+		{"type":"paragraph","content":[{"type":"text","text":"Scope"}]},
+		{"type":"itemEmbed","attrs":{"key":"PROD-12"}},
+		{"type":"itemList","attrs":{"space":"PROD","query":"type = bug","limit":20}},
+		{"type":"boardEmbed","attrs":{"space":"PROD","query":""}},
+		{"type":"paragraph","content":[{"type":"text","text":"End"}]}
+	]}`
+	_, text, err := ParseBody(json.RawMessage(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "Scope\nPROD-12\nEnd"; text != want {
+		t.Fatalf("text = %q, want %q", text, want)
+	}
+}
