@@ -46,7 +46,7 @@ func (a *api) handlePortfolio(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	filter, args := authz.SpaceFilter(p, "s", 0)
+	filter, args := authz.ItemFilter(p, "i", "s", 0)
 	where := "i.deleted_at IS NULL AND t.scoring IS NOT NULL AND " + filter
 	if key := r.URL.Query().Get("space"); key != "" {
 		args = append(args, key)
@@ -68,6 +68,12 @@ func (a *api) handlePortfolio(w http.ResponseWriter, r *http.Request) {
 	if truncated {
 		list = list[:maxPortfolio]
 	}
+	hidden, err := authz.HiddenFields(ctx, a.pool, p)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	stripHidden(hidden, list)
 
 	// Types of the listed items, with their scoring models (for matrix axes).
 	types := []portfolioType{}

@@ -122,7 +122,7 @@ const maxBulkItems = 200
 // handleBulkItems changes many items in one transaction: all changes are
 // applied or none. Each item gets its own history entry and audit record.
 func (a *api) handleBulkItems(w http.ResponseWriter, r *http.Request) {
-	_, s, role, ok := a.loadSpace(w, r, authz.EditContent)
+	p, s, role, ok := a.loadSpace(w, r, authz.EditContent)
 	if !ok {
 		return
 	}
@@ -156,6 +156,12 @@ func (a *api) handleBulkItems(w http.ResponseWriter, r *http.Request) {
 	err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
 		for _, key := range body.Keys {
 			it, err := items.GetByKey(r.Context(), tx, key)
+			if err == nil && it.SpaceID == s.ID {
+				var visible bool
+				if visible, err = authz.CanViewItem(r.Context(), tx, p, it.ID); err == nil && !visible {
+					err = identity.ErrNotFound
+				}
+			}
 			if err != nil || it.SpaceID != s.ID {
 				return fmt.Errorf("%w: item %s is not in this space", identity.ErrInvalid, key)
 			}

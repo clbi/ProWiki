@@ -702,8 +702,11 @@ func Delete(ctx context.Context, db identity.DB, id string) error {
 }
 
 // Children returns the direct children of an item.
-func Children(ctx context.Context, db identity.DB, id string) ([]Item, error) {
-	rows, err := db.Query(ctx, SelectSQL(false)+` WHERE i.parent_id = $1 AND i.deleted_at IS NULL ORDER BY t.level DESC, i.number`, id)
+// Children returns the item's children that pass filter (an SQL condition on
+// aliases i and s whose arguments start at $2).
+func Children(ctx context.Context, db identity.DB, id, filter string, args []any) ([]Item, error) {
+	rows, err := db.Query(ctx, SelectSQL(false)+` WHERE i.parent_id = $1 AND i.deleted_at IS NULL AND `+filter+` ORDER BY t.level DESC, i.number`,
+		append([]any{id}, args...)...)
 	if err != nil {
 		return nil, err
 	}

@@ -1,13 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import clsx from 'clsx'
-import { ArrowDown, ArrowUp, Download, Plus, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Download, Plus, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
 import { TypeIcon } from '../components/ItemBits'
+import { AddPrincipal } from '../components/RestrictionsPanel'
 import { AutomationRules, GitLabSettings } from './AutomationSettings'
 import { TemplateSettings } from './TemplateSettings'
 import { WebhookSettings } from './WebhookSettings'
 import { Button, ErrorText, Input, Select } from '../components/ui'
-import { api, type FieldDef, type FieldType, type ItemType, type Scoring, type ScoringModel, type Space, type Status, type StatusCategory, type Transition, type Workflow } from '../lib/api'
+import { api, type FieldDef, type FieldType, type Group, type ItemType, type RestrictionPrincipal, type Scoring, type ScoringModel, type Space, type Status, type StatusCategory, type Transition, type Workflow } from '../lib/api'
 import { categoryLabel, itemTypesQuery, typeColors, workflowsQuery } from '../lib/items'
 import { spaceQuery } from '../lib/spaces'
 
@@ -193,6 +194,7 @@ function TypeForm({
   const isNew = initial.id === ''
   const set = (patch: Partial<ItemType>) => setT({ ...t, ...patch })
   const setField = (i: number, patch: Partial<FieldDef>) => set({ fields: t.fields.map((f, j) => (j === i ? { ...f, ...patch } : f)) })
+  const groups = useQuery({ queryKey: ['groups'], queryFn: () => api<{ groups: Group[] }>('/groups') })
   const invalidate = () => qc.invalidateQueries({ queryKey: ['spaces', spaceKey] })
   const save = useMutation({
     mutationFn: () =>
@@ -266,6 +268,7 @@ function TypeForm({
               <th className="py-1 pr-2 font-medium">Type</th>
               <th className="py-1 pr-2 font-medium">Options</th>
               <th className="py-1 pr-2 font-medium">Required</th>
+              <th className="py-1 pr-2 font-medium">Visible to</th>
               <th />
             </tr>
           </thead>
@@ -331,6 +334,20 @@ function TypeForm({
                 <td className="py-1 pr-2 text-center">
                   <input type="checkbox" aria-label="Required" checked={f.required} onChange={(e) => setField(i, { required: e.target.checked })} />
                 </td>
+                <td className="py-1 pr-2">
+                  <Select
+                    aria-label={`Visible to (${f.name})`}
+                    value={f.restrictedGroups?.[0] ?? ''}
+                    onChange={(e) => setField(i, { restrictedGroups: e.target.value ? [e.target.value] : [] })}
+                  >
+                    <option value="">Everyone</option>
+                    {groups.data?.groups.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.name} only
+                      </option>
+                    ))}
+                  </Select>
+                </td>
                 <td className="py-1 text-right">
                   <Button variant="danger" aria-label={`Remove field ${f.name}`} onClick={() => set({ fields: t.fields.filter((_, j) => j !== i) })}>
                     <Trash2 className="size-4" aria-hidden />
@@ -357,6 +374,7 @@ function TypeForm({
         <input type="checkbox" checked={t.milestone} onChange={(e) => set({ milestone: e.target.checked })} />
         Milestone: items show as a diamond at their due date on the timeline
       </label>
+      {!isNew && <TypeRestrictions spaceKey={spaceKey} typeKey={initial.key} />}
       <ErrorText error={save.error ?? remove.error} />
       <div className="flex gap-2">
         <Button onClick={() => save.mutate()}>{isNew ? 'Create type' : 'Save'}</Button>
@@ -370,6 +388,46 @@ function TypeForm({
         )}
       </div>
     </div>
+  )
+}
+
+/** Who can see items of a type. Saved right away, apart from the type form. */
+function TypeRestrictions({ spaceKey, typeKey }: { spaceKey: string; typeKey: string }) {
+  const qc = useQueryClient()
+  const path = `/spaces/${spaceKey}/item-types/${typeKey}/restrictions`
+  const key = ['spaces', spaceKey, 'type-restrictions', typeKey]
+  const current = useQuery({ queryKey: key, queryFn: () => api<{ view: RestrictionPrincipal[] }>(path) })
+  const save = useMutation({
+    mutationFn: (view: RestrictionPrincipal[]) => api<{ view: RestrictionPrincipal[] }>(path, { method: 'PUT', body: JSON.stringify({ view }) }),
+    onSuccess: (r) => qc.setQueryData(key, r),
+  })
+  if (!current.data) return null
+  const list = current.data.view
+  return (
+    <section className="rounded-md border border-slate-200 p-3 text-sm" aria-label="Type restrictions">
+      <h3 className="font-semibold">Who can see items of this type</h3>
+      <p className="mt-1 text-slate-500">Empty means everyone in the space. Space admins always see them. Changes save right away.</p>
+      <ul className="mt-2 flex flex-wrap gap-2">
+        {list.map((p) => (
+          <li key={p.type + p.id} className="flex items-center gap-1 rounded bg-slate-100 px-2 py-0.5">
+            {p.name} <span className="text-xs text-slate-500">({p.type})</span>
+            <button
+              type="button"
+              aria-label={`Remove ${p.name}`}
+              onClick={() => save.mutate(list.filter((x) => !(x.type === p.type && x.id === p.id)))}
+              className="rounded p-0.5 text-slate-500 hover:bg-slate-200"
+            >
+              <X className="size-3" aria-hidden />
+            </button>
+          </li>
+        ))}
+        {list.length === 0 && <li className="text-slate-500">No restriction</li>}
+      </ul>
+      <div className="max-w-md">
+        <AddPrincipal kind="type" onAdd={(p) => save.mutate([...list, p])} />
+      </div>
+      <ErrorText error={save.error} />
+    </section>
   )
 }
 

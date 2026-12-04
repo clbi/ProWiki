@@ -29,6 +29,9 @@ type FieldDef struct {
 	// this type, titled from CreatesTitle ({{title}} and {{key}} expand).
 	CreatesType  string `json:"createsType"`
 	CreatesTitle string `json:"createsTitle"`
+	// RestrictedGroups limits who sees and changes the field's value to
+	// these groups (and space admins). Empty means everyone.
+	RestrictedGroups []string `json:"restrictedGroups"`
 }
 
 // ItemType is a kind of item in a space, such as story, bug or risk.
@@ -58,6 +61,7 @@ type ItemType struct {
 var Colors = []string{"slate", "red", "orange", "amber", "green", "teal", "sky", "blue", "violet", "pink"}
 
 var (
+	uuidPattern     = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	typeKeyPattern  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,29}$`)
 	fieldKeyPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
 )
@@ -129,6 +133,14 @@ func (t *ItemType) validate() error {
 		if err := validateFieldExtras(f); err != nil {
 			return err
 		}
+		if f.RestrictedGroups == nil {
+			f.RestrictedGroups = []string{}
+		}
+		for _, g := range f.RestrictedGroups {
+			if !uuidPattern.MatchString(g) {
+				return fmt.Errorf("%w: field %q restricted to an unknown group", identity.ErrInvalid, f.Name)
+			}
+		}
 	}
 	if t.Scoring != nil {
 		if err := t.Scoring.validate(t.Fields); err != nil {
@@ -160,7 +172,8 @@ func ListTypes(ctx context.Context, db identity.DB, spaceID string) ([]ItemType,
 		byID[list[i].ID] = &list[i]
 		ids[i] = list[i].ID
 	}
-	rows, err = db.Query(ctx, `SELECT item_type_id, id, key, name, type, options, required, field_group, creates_type, creates_title FROM field_definitions
+	rows, err = db.Query(ctx, `SELECT item_type_id, id, key, name, type, options, required, field_group, creates_type, creates_title,
+		restricted_groups::text[] FROM field_definitions
 		WHERE item_type_id = ANY($1::uuid[]) ORDER BY position, lower(name)`, ids)
 	if err != nil {
 		return nil, err
@@ -169,7 +182,7 @@ func ListTypes(ctx context.Context, db identity.DB, spaceID string) ([]ItemType,
 	for rows.Next() {
 		var typeID string
 		var f FieldDef
-		if err := rows.Scan(&typeID, &f.ID, &f.Key, &f.Name, &f.Type, &f.Options, &f.Required, &f.Group, &f.CreatesType, &f.CreatesTitle); err != nil {
+		if err := rows.Scan(&typeID, &f.ID, &f.Key, &f.Name, &f.Type, &f.Options, &f.Required, &f.Group, &f.CreatesType, &f.CreatesTitle, &f.RestrictedGroups); err != nil {
 			return nil, err
 		}
 		byID[typeID].Fields = append(byID[typeID].Fields, f)
@@ -304,13 +317,13 @@ func saveFields(ctx context.Context, db identity.DB, t *ItemType, before []Field
 		var err error
 		if f.ID == "" {
 			err = db.QueryRow(ctx, `INSERT INTO field_definitions (item_type_id, key, name, type, options, required, position,
-				field_group, creates_type, creates_title)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`, t.ID, f.Key, f.Name, f.Type, f.Options, f.Required, i,
-				f.Group, f.CreatesType, f.CreatesTitle).Scan(&f.ID)
+				field_group, creates_type, creates_title, restricted_groups)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::uuid[]) RETURNING id`, t.ID, f.Key, f.Name, f.Type, f.Options, f.Required, i,
+				f.Group, f.CreatesType, f.CreatesTitle, f.RestrictedGroups).Scan(&f.ID)
 		} else {
 			_, err = db.Exec(ctx, `UPDATE field_definitions SET key = $2, name = $3, type = $4, options = $5, required = $6, position = $7,
-				field_group = $8, creates_type = $9, creates_title = $10
-				WHERE id = $1`, f.ID, f.Key, f.Name, f.Type, f.Options, f.Required, i, f.Group, f.CreatesType, f.CreatesTitle)
+				field_group = $8, creates_type = $9, creates_title = $10, restricted_groups = $11::uuid[]
+				WHERE id = $1`, f.ID, f.Key, f.Name, f.Type, f.Options, f.Required, i, f.Group, f.CreatesType, f.CreatesTitle, f.RestrictedGroups)
 		}
 		if err != nil {
 			return fmt.Errorf("save field %q: %w", f.Name, err)

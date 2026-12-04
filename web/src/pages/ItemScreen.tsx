@@ -13,6 +13,7 @@ import { useUploader } from '../lib/attachments'
 import { api, type Comment, type Doc, type ExternalLink, type FieldDef, type HistoryEntry, type Item, type ItemView, type Priority } from '../lib/api'
 import { formatValue, itemQuery, itemTypesQuery, priorities } from '../lib/items'
 import { useMe } from '../lib/session'
+import { ItemRestrictionsButton } from '../components/ItemRestrictions'
 
 const emptyDoc: Doc = { type: 'doc', content: [{ type: 'paragraph' }] }
 
@@ -119,6 +120,7 @@ export function ItemScreen({ spaceKey, itemKey }: { spaceKey: string; itemKey: s
           )}
         </div>
         <WatchButton view={view.data} onView={onView} />
+        <ItemRestrictionsButton view={view.data} canEdit={canEdit} />
         {type.scoring && <Discovery view={view.data} spaceKey={spaceKey} onView={onView} />}
         <dl className="space-y-3 rounded-lg border border-slate-200 bg-white p-4 text-sm">
           <Row label="Assignee">

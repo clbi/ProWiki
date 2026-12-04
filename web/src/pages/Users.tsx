@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useState } from 'react'
+import { X } from 'lucide-react'
+import { UserPicker } from '../components/ItemBits'
 import { Button, ErrorText, Input, Select } from '../components/ui'
-import { type AdminUser, api, type PasswordLink, type User } from '../lib/api'
+import { type AdminUser, api, type Group, type PasswordLink, type User } from '../lib/api'
 import { useMe } from '../lib/session'
 
 type UsersView = { users: AdminUser[]; localAccounts: boolean; emailEnabled: boolean }
@@ -46,6 +48,97 @@ export function Users() {
           </tbody>
         </table>
       )}
+      <Groups />
+    </div>
+  )
+}
+
+type GroupMember = { userId: string; displayName: string; email: string; source: string }
+
+/** Groups and their members. Members from the identity provider are synced at sign-in. */
+function Groups() {
+  const qc = useQueryClient()
+  const groups = useQuery({ queryKey: ['groups'], queryFn: () => api<{ groups: Group[] }>('/groups') })
+  const [name, setName] = useState('')
+  const [open, setOpen] = useState<string | null>(null)
+  const create = useMutation({
+    mutationFn: () => api<Group>('/groups', { method: 'POST', body: JSON.stringify({ name, description: '' }) }),
+    onSuccess: (g) => {
+      setName('')
+      setOpen(g.id)
+      qc.invalidateQueries({ queryKey: ['groups'] })
+    },
+  })
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    create.mutate()
+  }
+  return (
+    <section className="mt-10" aria-label="Groups">
+      <h2 className="text-xl font-semibold tracking-tight">Groups</h2>
+      <p className="mt-1 text-sm text-slate-600">
+        Give groups a role in spaces, or limit restricted pages, items and fields to them. Members added here stay until removed; members from your identity
+        provider are updated at each sign-in.
+      </p>
+      <form onSubmit={submit} className="mt-3 flex gap-2">
+        <Input required aria-label="New group name" placeholder="New group name" value={name} onChange={(e) => setName(e.target.value)} className="w-64" />
+        <Button type="submit" variant="secondary" disabled={create.isPending}>
+          Create group
+        </Button>
+      </form>
+      <ErrorText error={create.error} />
+      <ul className="mt-3 space-y-2">
+        {groups.data?.groups.map((g) => (
+          <li key={g.id} className="rounded-lg border border-slate-200 bg-white">
+            <button type="button" className="w-full px-4 py-2 text-left text-sm font-medium" aria-expanded={open === g.id} onClick={() => setOpen(open === g.id ? null : g.id)}>
+              {g.name}
+            </button>
+            {open === g.id && <GroupMembers group={g} />}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function GroupMembers({ group }: { group: Group }) {
+  const qc = useQueryClient()
+  const key = ['groups', group.id, 'members']
+  const members = useQuery({ queryKey: key, queryFn: () => api<{ members: GroupMember[] }>(`/groups/${group.id}/members`) })
+  const add = useMutation({
+    mutationFn: (userId: string) => api(`/groups/${group.id}/members`, { method: 'POST', body: JSON.stringify({ userId }) }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: key }),
+  })
+  const remove = useMutation({
+    mutationFn: (userId: string) => api(`/groups/${group.id}/members/${userId}`, { method: 'DELETE' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: key }),
+  })
+  return (
+    <div className="border-t border-slate-100 px-4 py-3 text-sm">
+      <ul className="space-y-1">
+        {members.data?.members.map((m) => (
+          <li key={m.userId} className="flex items-center gap-2">
+            <span>{m.displayName}</span>
+            <span className="text-xs text-slate-500">{m.email}</span>
+            {m.source.includes('idp') && <span className="rounded bg-slate-100 px-1.5 text-xs text-slate-600">from identity provider</span>}
+            {m.source.includes('local') && (
+              <button
+                type="button"
+                aria-label={`Remove ${m.displayName} from ${group.name}`}
+                className="rounded p-0.5 text-slate-500 hover:bg-slate-100"
+                onClick={() => remove.mutate(m.userId)}
+              >
+                <X className="size-3.5" aria-hidden />
+              </button>
+            )}
+          </li>
+        ))}
+        {members.data?.members.length === 0 && <li className="text-slate-500">No members yet.</li>}
+      </ul>
+      <div className="mt-2 w-72">
+        <UserPicker label={`member of ${group.name}`} value={null} emptyText="Add a member" onChange={(u) => u && add.mutate(u.id)} />
+      </div>
+      <ErrorText error={add.error ?? remove.error} />
     </div>
   )
 }

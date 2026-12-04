@@ -155,6 +155,49 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
 
+  /groups/{id}/members:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: listGroupMembers
+      summary: Members of a group (admins)
+      responses:
+        "200":
+          description: Members
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  members:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        userId: { type: string, format: uuid }
+                        displayName: { type: string }
+                        email: { type: string }
+                        source: { type: string, description: "local, idp, or local,idp" }
+    post:
+      operationId: addGroupMember
+      summary: Add a user to a group (admins)
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, required: [userId], properties: { userId: { type: string, format: uuid } } }
+      responses:
+        "204": { description: Added }
+
+  /groups/{id}/members/{user}:
+    delete:
+      operationId: removeGroupMember
+      summary: Remove a user's local membership (admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: user, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Removed }
+
   /admin/group-mappings:
     get:
       operationId: listGroupMappings
@@ -1402,6 +1445,59 @@ paths:
       responses:
         "204": { description: Deleted }
         "403": { $ref: "#/components/responses/Error" }
+
+  /items/{item}/restrictions:
+    parameters:
+      - { name: item, in: path, required: true, schema: { type: string }, description: Item key }
+    get:
+      operationId: getItemRestrictions
+      summary: Who can see the item, and the restriction of its type
+      responses:
+        "200":
+          description: Restrictions
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ItemRestrictions" }
+    put:
+      operationId: setItemRestrictions
+      summary: Limit who can see the item (editors). Editors who are not space admins must keep themselves included.
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { view: { type: array, items: { $ref: "#/components/schemas/RestrictionPrincipal" } } } }
+      responses:
+        "200":
+          description: Restrictions
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ItemRestrictions" }
+
+  /spaces/{key}/item-types/{type}/restrictions:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string } }
+      - { name: type, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: getTypeRestrictions
+      summary: Who can see items of the type
+      responses:
+        "200":
+          description: Restrictions
+          content:
+            application/json:
+              schema: { type: object, properties: { view: { type: array, items: { $ref: "#/components/schemas/RestrictionPrincipal" } } } }
+    put:
+      operationId: setTypeRestrictions
+      summary: Limit who can see and create items of the type (space admins)
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { view: { type: array, items: { $ref: "#/components/schemas/RestrictionPrincipal" } } } }
+      responses:
+        "200":
+          description: Restrictions
+          content:
+            application/json:
+              schema: { type: object, properties: { view: { type: array, items: { $ref: "#/components/schemas/RestrictionPrincipal" } } } }
 
   /items/{item}/links:
     parameters:
@@ -3131,6 +3227,16 @@ components:
         authorId: { type: string, format: uuid }
         authorName: { type: string }
         createdAt: { type: string, format: date-time }
+
+    ItemRestrictions:
+      type: object
+      properties:
+        view: { type: array, items: { $ref: "#/components/schemas/RestrictionPrincipal" } }
+        type:
+          type: object
+          description: The item type's restriction, which also applies
+          properties:
+            view: { type: array, items: { $ref: "#/components/schemas/RestrictionPrincipal" } }
 
     Restrictions:
       type: object

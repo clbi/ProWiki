@@ -196,7 +196,8 @@ func (a *api) handleWheel(w http.ResponseWriter, r *http.Request) {
 		spaceID = s.ID
 	}
 	cond, args := authz.SpaceFilter(p, "s", 0)
-	events, err := recurrences.Wheel(r.Context(), a.pool, cond, args, spaceID, year)
+	itemCond, _ := authz.ItemFilter(p, "i", "s", 0) // same arguments as cond
+	events, err := recurrences.Wheel(r.Context(), a.pool, cond, itemCond, args, spaceID, year)
 	if err != nil {
 		a.fail(w, r, err)
 		return

@@ -111,7 +111,7 @@ func SetApproval(ctx context.Context, db identity.DB, pg Page, required bool, ap
 		return err
 	}
 	for _, p := range approvers {
-		if err := checkPrincipal(ctx, db, p); err != nil {
+		if err := CheckPrincipal(ctx, db, p); err != nil {
 			return err
 		}
 		if _, err := db.Exec(ctx, `INSERT INTO page_approvers (page_id, principal_type, principal_id) VALUES ($1, $2, $3)

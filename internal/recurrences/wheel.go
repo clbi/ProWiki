@@ -32,9 +32,11 @@ const (
 )
 
 // Wheel lists a year's events in spaces matching cond (an authz.SpaceFilter
-// on alias s with args), optionally one space. Page reviews include pages
-// the caller may not be able to open; filter them with the returned page ids.
-func Wheel(ctx context.Context, db identity.DB, cond string, args []any, spaceID string, year int) ([]Event, error) {
+// on alias s with args), optionally one space. itemCond (an authz.ItemFilter
+// on aliases i and s, with the same args) hides restricted items. Page
+// reviews include pages the caller may not be able to open; filter them
+// with the returned page ids.
+func Wheel(ctx context.Context, db identity.DB, cond, itemCond string, args []any, spaceID string, year int) ([]Event, error) {
 	first := time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC)
 	last := time.Date(year, 12, 31, 0, 0, 0, 0, time.UTC)
 	n := len(args)
@@ -53,7 +55,7 @@ func Wheel(ctx context.Context, db identity.DB, cond string, args []any, spaceID
 			CASE WHEN i.id IS NOT NULL THEN s.key || '-' || i.number END, coalesce(st.name, ''), coalesce(st.category = 'done', false)
 		FROM recurrence_occurrences o JOIN recurrences r ON r.id = o.recurrence_id JOIN spaces s ON s.id = r.space_id
 		LEFT JOIN items i ON i.id = o.item_id AND i.deleted_at IS NULL LEFT JOIN statuses st ON st.id = i.status_id
-		WHERE `+where+` AND o.due_date BETWEEN `+pFirst+` AND `+pLast, args...)
+		WHERE `+where+` AND `+itemCond+` AND o.due_date BETWEEN `+pFirst+` AND `+pLast, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +115,7 @@ func Wheel(ctx context.Context, db identity.DB, cond string, args []any, spaceID
 		UNION ALL
 		SELECT 'risk_review', NULL, s.key || '-' || i.number, to_char(k.review_date, 'YYYY-MM-DD'), i.title, s.key, st.name, st.category = 'done'
 			FROM risks k JOIN items i ON i.id = k.item_id JOIN spaces s ON s.id = i.space_id JOIN statuses st ON st.id = i.status_id
-			WHERE `+where+` AND i.deleted_at IS NULL AND k.review_date BETWEEN `+pFirst+` AND `+pLast, args...)
+			WHERE `+where+` AND `+itemCond+` AND i.deleted_at IS NULL AND k.review_date BETWEEN `+pFirst+` AND `+pLast, args...)
 	if err != nil {
 		return nil, err
 	}

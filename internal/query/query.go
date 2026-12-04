@@ -34,6 +34,10 @@ type Env struct {
 	UserID    string    // for me()
 	Now       time.Time // for today() and relative dates such as -7d
 	ArgOffset int       // placeholders start at $ArgOffset+1
+	// HiddenFields maps a custom field key to the item type ids where the
+	// caller may not see it. Items of those types never match conditions
+	// on the field and sort as if it were empty.
+	HiddenFields map[string][]string
 }
 
 // Result is a compiled query.
@@ -186,6 +190,15 @@ func (p *parser) errHere(msg string) error {
 	return &Error{t.pos, msg + ", found " + strconv.Quote(t.text)}
 }
 
+// hiddenTypes returns an SQL condition matching items whose type hides the
+// custom field f from the caller, or "" when no type hides it.
+func (p *parser) hiddenTypes(f field) string {
+	if f.kind != kCustom || len(p.env.HiddenFields[f.name]) == 0 {
+		return ""
+	}
+	return "i.type_id = ANY(" + p.arg(p.env.HiddenFields[f.name]) + "::uuid[])"
+}
+
 func (p *parser) arg(v any) string {
 	p.args = append(p.args, v)
 	return "$" + strconv.Itoa(p.env.ArgOffset+len(p.args))
@@ -271,7 +284,7 @@ func (p *parser) parseValue() (value, error) {
 	return value{}, p.errHere("expected a value")
 }
 
-func (p *parser) parseCondition() (string, error) {
+func (p *parser) parseCondition() (result string, resultErr error) {
 	ft := p.peek()
 	if ft.kind != tWord {
 		return "", p.errHere("expected a field name")
@@ -280,6 +293,13 @@ func (p *parser) parseCondition() (string, error) {
 	f, err := lookupField(ft.text)
 	if err != nil {
 		return "", &Error{ft.pos, err.Error()}
+	}
+	if hidden := p.hiddenTypes(f); hidden != "" {
+		defer func() {
+			if resultErr == nil {
+				result = "(NOT (" + hidden + ") AND (" + result + "))"
+			}
+		}()
 	}
 
 	switch {
@@ -376,6 +396,11 @@ func (p *parser) parseOrder() (string, error) {
 		cols := f.order(p)
 		if cols == nil {
 			return "", &Error{t.pos, "cannot order by " + t.text}
+		}
+		if hidden := p.hiddenTypes(f); hidden != "" {
+			for i, c := range cols {
+				cols[i] = "CASE WHEN " + hidden + " THEN NULL ELSE " + c + " END"
+			}
 		}
 		dir := "ASC"
 		if p.atKeyword("ASC") || p.atKeyword("DESC") {
