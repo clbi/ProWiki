@@ -234,6 +234,56 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
 
+  /admin/imports:
+    get:
+      operationId: listImports
+      summary: Recent imports from Jira and Confluence (admins)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [imports]
+                properties:
+                  imports: { type: array, items: { $ref: "#/components/schemas/Import" } }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: startImport
+      summary: Import a Jira project or Confluence space from Atlassian Cloud into a space (admins)
+      description: >
+        Checks the connection, then imports in the background. The email and API token are used only during the
+        import and are not stored. Running the same import again adds only issues, comments and pages that are new.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ImportInput" }
+      responses:
+        "202":
+          description: Started
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Import" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /admin/imports/{id}:
+    get:
+      operationId: getImport
+      summary: One import and its progress (admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Import" }
+        "404": { $ref: "#/components/responses/Error" }
+
   /users:
     get:
       operationId: searchUsers
@@ -3050,6 +3100,34 @@ components:
           schema: { $ref: "#/components/schemas/ItemView" }
 
   schemas:
+    ImportInput:
+      type: object
+      required: [source, site, email, token, key, spaceId]
+      properties:
+        source: { type: string, enum: [jira, confluence] }
+        site: { type: string, description: "Such as https://acme.atlassian.net" }
+        email: { type: string }
+        token: { type: string, description: Atlassian API token }
+        key: { type: string, description: Jira project key or Confluence space key }
+        spaceId: { type: string, format: uuid }
+    Import:
+      type: object
+      required: [id, source, site, externalKey, spaceId, spaceKey, status, created, skipped, warnings, error, createdBy, startedAt, finishedAt]
+      properties:
+        id: { type: string, format: uuid }
+        source: { type: string, enum: [jira, confluence] }
+        site: { type: string }
+        externalKey: { type: string }
+        spaceId: { type: string, format: uuid }
+        spaceKey: { type: string }
+        status: { type: string, enum: [running, done, failed] }
+        created: { type: integer }
+        skipped: { type: integer }
+        warnings: { type: array, items: { type: string } }
+        error: { type: string }
+        createdBy: { type: string, format: uuid, nullable: true }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time, nullable: true }
     GraphSync:
       type: object
       required: [enabled, providers, status]

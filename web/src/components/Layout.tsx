@@ -3,6 +3,7 @@ import { Link, Outlet } from '@tanstack/react-router'
 import {
   BookOpen,
   CalendarSync,
+  Import,
   ChartGantt,
   Home,
   KanbanSquare,
@@ -26,6 +27,7 @@ type NavItem = { label: string; icon: LucideIcon; to?: string }
 const adminNav: NavItem[] = [
   { label: 'Users', icon: Users, to: '/settings/users' },
   { label: 'AI settings', icon: Sparkles, to: '/settings/ai' },
+  { label: 'Import', icon: Import, to: '/settings/import' },
 ]
 
 const nav: NavItem[] = [

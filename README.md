@@ -45,7 +45,7 @@ your data stays yours, and sign-in works with Entra ID, Keycloak or built-in acc
 | Risk | One risk matrix for the organisation, inherent and residual scoring, treatment, acceptance with approval above appetite, register and heat maps |
 | Compliance | Framework library (ISO 27001, ISO 27701, GDPR, NIS2) or your own import, controls with owners, tests and evidence, Statement of Applicability, coverage |
 | Management systems | ISMS and PIMS templates, annual wheel, recurring work with lead time, control tests scheduled automatically |
-| Integrations | GitLab webhooks, generic inbound and outbound webhooks, automation rules, Excel and CSV exports, full space export |
+| Integrations | Import from Jira and Confluence Cloud, GitLab webhooks, generic inbound and outbound webhooks, automation rules, Excel and CSV exports, full space export |
 | AI | In-app assistant on AWS Bedrock, the Claude API, Azure OpenAI, OpenAI or an OpenAI-compatible server, with proposals you confirm, MCP server with OAuth sign-in for Copilot, Claude and other clients, per-space opt-out, run log |
 | Platform | Single binary with the frontend embedded, Postgres (Supabase works), OIDC with Entra ID and Keycloak, SCIM provisioning, local accounts, API tokens, OpenAPI spec, audit log |
 

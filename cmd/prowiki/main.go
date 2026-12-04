@@ -23,6 +23,7 @@ import (
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/gitlab"
 	"github.com/clbi/prowiki/internal/graphsync"
+	"github.com/clbi/prowiki/internal/importer"
 	"github.com/clbi/prowiki/internal/items"
 	"github.com/clbi/prowiki/internal/jobs"
 	"github.com/clbi/prowiki/internal/notify"
@@ -75,6 +76,9 @@ func run() error {
 	if cfg.SMTPHost != "" {
 		mailer = notify.SMTP{Config: notify.SMTPConfig{Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername,
 			Password: cfg.SMTPPassword, From: cfg.SMTPFrom, TLS: cfg.SMTPTLS}}
+	}
+	if err := importer.MarkInterrupted(ctx, pool); err != nil {
+		log.Warn("could not mark interrupted imports", "error", err)
 	}
 	var graph *graphsync.Syncer
 	for _, p := range cfg.OIDCProviders {
