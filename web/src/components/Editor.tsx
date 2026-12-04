@@ -1,5 +1,4 @@
 import { TaskItem, TaskList } from '@tiptap/extension-list'
-import Image from '@tiptap/extension-image'
 import { TableKit } from '@tiptap/extension-table'
 import { Placeholder } from '@tiptap/extensions'
 import { type Editor, EditorContent, useEditor, useEditorState } from '@tiptap/react'
@@ -9,6 +8,8 @@ import { useEffect, useId, useRef, useState } from 'react'
 import {
   Bold,
   Code,
+  Info,
+  Workflow,
   Columns3,
   Heading1,
   Heading2,
@@ -32,18 +33,20 @@ import {
 } from 'lucide-react'
 import type { Attachment, Doc } from '../lib/api'
 import { filesContent } from '../lib/attachments'
+import { mermaidExample } from '../lib/mermaid'
+import { blockExtensions } from './blocks'
 import { embedExtensions } from './embeds'
 import { MentionExtension } from './mention'
 import { type Anchor, QuoteHighlight } from './quoteHighlight'
 
 const extensions = [
-  StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
+  StarterKit.configure({ link: { openOnClick: false, autolink: true }, codeBlock: false }),
   TaskList,
   TaskItem.configure({ nested: true }),
   TableKit.configure({ table: { resizable: false } }),
   Placeholder.configure({ placeholder: 'Write something…' }),
   MentionExtension,
-  Image.configure({ allowBase64: false }),
+  ...blockExtensions,
   ...embedExtensions,
 ]
 
@@ -190,7 +193,9 @@ function Toolbar({ editor, onFiles }: { editor: Editor; onFiles?: (files: File[]
       ordered: e.isActive('orderedList'),
       task: e.isActive('taskList'),
       quote: e.isActive('blockquote'),
-      codeBlock: e.isActive('codeBlock'),
+      codeBlock: e.isActive('codeBlock') && !e.isActive('codeBlock', { language: 'mermaid' }),
+      diagram: e.isActive('codeBlock', { language: 'mermaid' }),
+      callout: e.isActive('callout'),
       link: e.isActive('link'),
       canUndo: e.can().undo(),
       canRedo: e.can().redo(),
@@ -203,6 +208,15 @@ function Toolbar({ editor, onFiles }: { editor: Editor; onFiles?: (files: File[]
     const sel = editor.state.selection
     if ('node' in sel && sel.node) c().insertContentAt(sel.to, { type }).run()
     else c().insertContent({ type }).run()
+  }
+
+  function insertDiagram() {
+    if (state.diagram) return
+    const { from, to, empty } = editor.state.selection
+    const code = empty ? mermaidExample : editor.state.doc.textBetween(from, to, '\n')
+    c()
+      .insertContent({ type: 'codeBlock', attrs: { language: 'mermaid' }, content: [{ type: 'text', text: code }] })
+      .run()
   }
 
   function setLink() {
@@ -232,6 +246,8 @@ function Toolbar({ editor, onFiles }: { editor: Editor; onFiles?: (files: File[]
       { label: 'Checklist', icon: ListChecks, active: state.task, run: () => c().toggleTaskList().run() },
       { label: 'Quote', icon: Quote, active: state.quote, run: () => c().toggleBlockquote().run() },
       { label: 'Code block', icon: SquareCode, active: state.codeBlock, run: () => c().toggleCodeBlock().run() },
+      { label: 'Callout', icon: Info, active: state.callout, run: () => c().toggleCallout().run() },
+      { label: 'Mermaid diagram', icon: Workflow, active: state.diagram, run: insertDiagram },
       {
         label: 'Table',
         icon: Table,

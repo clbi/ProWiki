@@ -97,3 +97,12 @@ body {
 .tiptap img.ProseMirror-selectednode {
   outline: 2px solid var(--color-brand-500);
 }
+
+/* Mermaid diagrams render as SVG sized by Mermaid; keep them inside the page. */
+.mermaid-diagram svg {
+  max-width: 100%;
+  height: auto;
+}
+.tiptap .image-block.ProseMirror-selectednode img {
+  outline: 2px solid var(--color-brand-500);
+}
