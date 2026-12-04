@@ -404,6 +404,18 @@ export type NotificationSettings = {
   emailEnabled: boolean
 }
 
+export type OAuthGrant = {
+  id: string
+  /** Client id */
+  clientId: string
+  clientName: string
+  clientKind: 'dynamic' | 'metadata'
+  /** mcp:read, optionally with mcp:write */
+  scope: string
+  createdAt: string
+  lastUsedAt: string
+}
+
 export type OutboundSend = {
   id: string
   event: string

@@ -53,8 +53,8 @@ func (a *api) mcpHandler(apiHandler http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, ok := auth.PrincipalFrom(r.Context())
 		if !ok || p.TokenID == "" {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="ProWiki"`)
-			httpx.WriteError(w, http.StatusUnauthorized, "unauthenticated", "the MCP server needs a personal API token as bearer token")
+			w.Header().Set("WWW-Authenticate", auth.MCPChallenge(a.baseURL, ""))
+			httpx.WriteError(w, http.StatusUnauthorized, "unauthenticated", "sign in with OAuth or use a personal API token as bearer token")
 			return
 		}
 		s, err := settings.GetAI(r.Context(), a.pool)

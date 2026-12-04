@@ -100,6 +100,12 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 				s.authFailed(w, r, err)
 				return
 			}
+			// OAuth access tokens are issued for the MCP server only (RFC 8707).
+			if t.OAuth && r.URL.Path != "/mcp" {
+				w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token", error_description="this token is only valid for /mcp"`)
+				httpx.WriteError(w, http.StatusUnauthorized, "invalid_token", "this token is only valid for the MCP server")
+				return
+			}
 			p = Principal{User: u, TokenID: t.ID, ReadOnly: t.ReadOnly}
 			actor = audit.Actor{ID: &p.User.ID, Type: audit.ActorAPI, Source: audit.SourceAPI}
 			// MCP sends every request as a POST; the MCP server offers
@@ -145,6 +151,9 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 
 func (s *Service) authFailed(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, ErrUnauthenticated) {
+		if r.URL.Path == "/mcp" {
+			w.Header().Set("WWW-Authenticate", MCPChallenge(s.baseURL, `error="invalid_token"`))
+		}
 		httpx.WriteError(w, http.StatusUnauthorized, "unauthenticated", "invalid or expired credentials")
 		return
 	}

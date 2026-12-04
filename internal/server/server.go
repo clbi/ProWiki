@@ -52,6 +52,11 @@ type Deps struct {
 	AIProvider ProviderFactory
 	// AIKeys are the model providers' API keys from the environment.
 	AIKeys ai.Keys
+	// OAuthMetadataClient fetches OAuth client ID metadata documents; nil
+	// uses one that refuses private addresses unless WebhookAllowPrivate.
+	OAuthMetadataClient *http.Client
+	// WebhookAllowPrivate lets outbound requests reach private addresses.
+	WebhookAllowPrivate bool
 	// LocalAccounts enables password accounts managed on the users page.
 	LocalAccounts bool
 	// Mailer sends invite emails when EmailEnabled is set.
@@ -68,6 +73,7 @@ type api struct {
 	version                string
 	newProvider            ProviderFactory
 	aiKeys                 ai.Keys
+	metadataClient         *http.Client
 	localAccounts          bool
 	mailer                 auth.Mailer
 	mux                    http.Handler // for tools, which call the API in-process
@@ -101,6 +107,7 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "no such endpoint")
 	})
+	var oauth http.Handler
 	if d.Pool != nil {
 		a := &api{log: d.Log, pool: d.Pool, membersCanCreateSpaces: d.MembersCanCreateSpaces, baseURL: strings.TrimSuffix(d.BaseURL, "/"),
 			emailEnabled: d.EmailEnabled, attachments: d.Attachments, version: d.Version,
@@ -128,7 +135,13 @@ func New(d Deps) http.Handler {
 		a.exportRoutes(mux)
 		a.aiRoutes(mux)
 		a.assistantRoutes(mux)
+		a.oauthRoutes(mux)
 		mux.Handle("/mcp", a.mcpHandler(mux))
+		a.metadataClient = d.OAuthMetadataClient
+		if a.metadataClient == nil {
+			a.metadataClient = defaultMetadataClient(d.WebhookAllowPrivate)
+		}
+		oauth = a.oauthPublic()
 	}
 
 	mux.Handle("/", d.Frontend)
@@ -137,6 +150,17 @@ func New(d Deps) http.Handler {
 	if d.Auth != nil {
 		d.Auth.Routes(mux)
 		root = d.Auth.Middleware(mux)
+	}
+	if oauth != nil {
+		// OAuth endpoints for MCP clients take no session or bearer token.
+		authed := root
+		root = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if isOAuthPublicPath(r.URL.Path) {
+				oauth.ServeHTTP(w, r)
+				return
+			}
+			authed.ServeHTTP(w, r)
+		})
 	}
 
 	return chain(root,

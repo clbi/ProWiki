@@ -1,12 +1,26 @@
 # Connecting AI assistants (MCP)
 
 ProWiki runs an MCP server over Streamable HTTP at `https://<your-prowiki>/mcp`.
-Clients authenticate with a personal API token (Settings > API tokens) sent as
-`Authorization: Bearer pwt_...`.
+Clients sign in with OAuth: give the client the URL, it opens ProWiki in the
+browser, and the user allows access. Clients without OAuth support can send a
+personal API token (Settings > API tokens) as `Authorization: Bearer pwt_...`.
 
 ## VS Code (GitHub Copilot)
 
 `.vscode/mcp.json`:
+
+```json
+{
+  "servers": {
+    "prowiki": { "type": "http", "url": "https://prowiki.example.com/mcp" }
+  }
+}
+```
+
+VS Code asks you to sign in the first time it starts the server. Claude and
+other clients that support remote MCP servers work the same way: add the URL.
+
+With a token instead:
 
 ```json
 {
@@ -20,6 +34,27 @@ Clients authenticate with a personal API token (Settings > API tokens) sent as
   "inputs": [{ "id": "prowiki-token", "type": "promptString", "description": "ProWiki API token", "password": true }]
 }
 ```
+
+## OAuth details
+
+ProWiki is its own OAuth 2.1 authorization server, following the MCP
+authorization specification:
+
+- `/mcp` answers 401 with `WWW-Authenticate: Bearer resource_metadata="…"`,
+  pointing at `/.well-known/oauth-protected-resource/mcp` (RFC 9728), which
+  names ProWiki as the authorization server
+  (`/.well-known/oauth-authorization-server`, RFC 8414).
+- Clients identify themselves with a client ID metadata document (an HTTPS URL
+  as `client_id`) or register at `/oauth/register` (RFC 7591). Only public
+  clients with PKCE (S256) are supported. The consent page shows who
+  published the app, or warns that a self-registered app is unverified.
+- Scopes: `mcp:read`, and `mcp:write` for tools that change data.
+- Access tokens last an hour and only work on `/mcp` (the `resource`,
+  RFC 8707). Refresh tokens last 30 days and rotate on every use.
+- Users see and disconnect their apps under Settings > API tokens >
+  Connected apps. `/oauth/revoke` (RFC 7009) lets clients sign out.
+- Client metadata documents are fetched from public addresses only, unless
+  `PROWIKI_WEBHOOK_ALLOW_PRIVATE` is set.
 
 ## Tools
 
@@ -41,9 +76,9 @@ Resources: `prowiki://spaces`, `prowiki://pages/{id}` and `prowiki://items/{key}
 
 ## Permissions and audit
 
-- The assistant acts as the token's user, with exactly that user's
+- The assistant acts as the signed-in or token's user, with exactly that user's
   permissions: tools call the same REST handlers as the web UI.
-- Read-only tokens only get the tools that do not change data.
+- Read-only tokens and `mcp:read` sign-ins only get the tools that do not change data.
 - Admins can turn the MCP server off, or turn off the tools that change data,
   under Settings > API tokens.
 - Every change is recorded in the audit log with source `mcp`.
