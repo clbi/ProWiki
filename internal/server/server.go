@@ -100,6 +100,7 @@ func New(d Deps) http.Handler {
 		a.attachmentRoutes(mux)
 		a.pageTemplateRoutes(mux)
 		a.riskRoutes(mux)
+		a.controlRoutes(mux)
 	}
 
 	mux.Handle("/", d.Frontend)

@@ -1,0 +1,154 @@
+# Shipped with ProWiki: identifiers and short titles only. The standard
+# text is not included; add it from your licensed copy if needed.
+key: iso27701-2019
+name: ISO/IEC 27701:2019 Annex A and B
+version: '2019'
+description: Additional controls for PII controllers (Annex A) and PII processors (Annex B).
+requirements:
+- ref: A.7.2.1
+  title: Identify and document purpose
+  section: 'Annex A (PII controllers): Conditions for collection and processing'
+- ref: A.7.2.2
+  title: Identify lawful basis
+  section: 'Annex A (PII controllers): Conditions for collection and processing'
+- ref: A.7.2.3
+  title: Determine when and how consent is to be obtained
+  section: 'Annex A (PII controllers): Conditions for collection and processing'
+- ref: A.7.2.4
+  title: Obtain and record consent
+  section: 'Annex A (PII controllers): Conditions for collection and processing'
+- ref: A.7.2.5
+  title: Privacy impact assessment
+  section: 'Annex A (PII controllers): Conditions for collection and processing'
+- ref: A.7.2.6
+  title: Contracts with PII processors
+  section: 'Annex A (PII controllers): Conditions for collection and processing'
+- ref: A.7.2.7
+  title: Joint PII controller
+  section: 'Annex A (PII controllers): Conditions for collection and processing'
+- ref: A.7.2.8
+  title: Records related to processing PII
+  section: 'Annex A (PII controllers): Conditions for collection and processing'
+- ref: A.7.3.1
+  title: Determining and fulfilling obligations to PII principals
+  section: 'Annex A (PII controllers): Obligations to PII principals'
+- ref: A.7.3.2
+  title: Determining information for PII principals
+  section: 'Annex A (PII controllers): Obligations to PII principals'
+- ref: A.7.3.3
+  title: Providing information to PII principals
+  section: 'Annex A (PII controllers): Obligations to PII principals'
+- ref: A.7.3.4
+  title: Providing mechanism to modify or withdraw consent
+  section: 'Annex A (PII controllers): Obligations to PII principals'
+- ref: A.7.3.5
+  title: Providing mechanism to object to PII processing
+  section: 'Annex A (PII controllers): Obligations to PII principals'
+- ref: A.7.3.6
+  title: Access, correction and/or erasure
+  section: 'Annex A (PII controllers): Obligations to PII principals'
+- ref: A.7.3.7
+  title: PII controllers' obligations to inform third parties
+  section: 'Annex A (PII controllers): Obligations to PII principals'
+- ref: A.7.3.8
+  title: Providing copy of PII processed
+  section: 'Annex A (PII controllers): Obligations to PII principals'
+- ref: A.7.3.9
+  title: Handling requests
+  section: 'Annex A (PII controllers): Obligations to PII principals'
+- ref: A.7.3.10
+  title: Automated decision making
+  section: 'Annex A (PII controllers): Obligations to PII principals'
+- ref: A.7.4.1
+  title: Limit collection
+  section: 'Annex A (PII controllers): Privacy by design and privacy by default'
+- ref: A.7.4.2
+  title: Limit processing
+  section: 'Annex A (PII controllers): Privacy by design and privacy by default'
+- ref: A.7.4.3
+  title: Accuracy and quality
+  section: 'Annex A (PII controllers): Privacy by design and privacy by default'
+- ref: A.7.4.4
+  title: PII minimization objectives
+  section: 'Annex A (PII controllers): Privacy by design and privacy by default'
+- ref: A.7.4.5
+  title: PII de-identification and deletion at the end of processing
+  section: 'Annex A (PII controllers): Privacy by design and privacy by default'
+- ref: A.7.4.6
+  title: Temporary files
+  section: 'Annex A (PII controllers): Privacy by design and privacy by default'
+- ref: A.7.4.7
+  title: Retention
+  section: 'Annex A (PII controllers): Privacy by design and privacy by default'
+- ref: A.7.4.8
+  title: Disposal
+  section: 'Annex A (PII controllers): Privacy by design and privacy by default'
+- ref: A.7.4.9
+  title: PII transmission controls
+  section: 'Annex A (PII controllers): Privacy by design and privacy by default'
+- ref: A.7.5.1
+  title: Identify basis for PII transfer between jurisdictions
+  section: 'Annex A (PII controllers): PII sharing, transfer and disclosure'
+- ref: A.7.5.2
+  title: Countries and international organizations to which PII can be transferred
+  section: 'Annex A (PII controllers): PII sharing, transfer and disclosure'
+- ref: A.7.5.3
+  title: Records of transfer of PII
+  section: 'Annex A (PII controllers): PII sharing, transfer and disclosure'
+- ref: A.7.5.4
+  title: Records of PII disclosure to third parties
+  section: 'Annex A (PII controllers): PII sharing, transfer and disclosure'
+- ref: B.8.2.1
+  title: Customer agreement
+  section: 'Annex B (PII processors): Conditions for collection and processing'
+- ref: B.8.2.2
+  title: Organization's purposes
+  section: 'Annex B (PII processors): Conditions for collection and processing'
+- ref: B.8.2.3
+  title: Marketing and advertising use
+  section: 'Annex B (PII processors): Conditions for collection and processing'
+- ref: B.8.2.4
+  title: Infringing instruction
+  section: 'Annex B (PII processors): Conditions for collection and processing'
+- ref: B.8.2.5
+  title: Customer obligations
+  section: 'Annex B (PII processors): Conditions for collection and processing'
+- ref: B.8.2.6
+  title: Records related to processing PII
+  section: 'Annex B (PII processors): Conditions for collection and processing'
+- ref: B.8.3.1
+  title: Obligations to PII principals
+  section: 'Annex B (PII processors): Obligations to PII principals'
+- ref: B.8.4.1
+  title: Temporary files
+  section: 'Annex B (PII processors): Privacy by design and privacy by default'
+- ref: B.8.4.2
+  title: Return, transfer or disposal of PII
+  section: 'Annex B (PII processors): Privacy by design and privacy by default'
+- ref: B.8.4.3
+  title: PII transmission controls
+  section: 'Annex B (PII processors): Privacy by design and privacy by default'
+- ref: B.8.5.1
+  title: Basis for PII transfer between jurisdictions
+  section: 'Annex B (PII processors): PII sharing, transfer and disclosure'
+- ref: B.8.5.2
+  title: Countries and international organizations to which PII can be transferred
+  section: 'Annex B (PII processors): PII sharing, transfer and disclosure'
+- ref: B.8.5.3
+  title: Records of PII disclosure to third parties
+  section: 'Annex B (PII processors): PII sharing, transfer and disclosure'
+- ref: B.8.5.4
+  title: Notification of PII disclosure requests
+  section: 'Annex B (PII processors): PII sharing, transfer and disclosure'
+- ref: B.8.5.5
+  title: Legally binding PII disclosures
+  section: 'Annex B (PII processors): PII sharing, transfer and disclosure'
+- ref: B.8.5.6
+  title: Disclosure of subcontractors used to process PII
+  section: 'Annex B (PII processors): PII sharing, transfer and disclosure'
+- ref: B.8.5.7
+  title: Engagement of a subcontractor to process PII
+  section: 'Annex B (PII processors): PII sharing, transfer and disclosure'
+- ref: B.8.5.8
+  title: Change of subcontractor to process PII
+  section: 'Annex B (PII processors): PII sharing, transfer and disclosure'

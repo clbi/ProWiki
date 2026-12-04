@@ -1,0 +1,73 @@
+# Shipped with ProWiki: identifiers and short titles only. The standard
+# text is not included; add it from your licensed copy if needed.
+key: nis2
+name: NIS2 Directive (EU) 2022/2555
+version: 2022/2555
+description: Governance, risk-management and reporting obligations for essential and important entities.
+requirements:
+- ref: Art. 20(1)
+  title: Management bodies approve and oversee cybersecurity risk-management measures
+  section: Art. 20 Governance
+- ref: Art. 20(2)
+  title: Management body members follow cybersecurity training
+  section: Art. 20 Governance
+- ref: Art. 21(1)
+  title: Appropriate and proportionate technical, operational and organisational measures
+  section: Art. 21 Cybersecurity risk-management measures
+- ref: Art. 21(2)(a)
+  title: Policies on risk analysis and information system security
+  section: Art. 21 Cybersecurity risk-management measures
+- ref: Art. 21(2)(b)
+  title: Incident handling
+  section: Art. 21 Cybersecurity risk-management measures
+- ref: Art. 21(2)(c)
+  title: Business continuity, such as backup management and disaster recovery, and crisis management
+  section: Art. 21 Cybersecurity risk-management measures
+- ref: Art. 21(2)(d)
+  title: Supply chain security
+  section: Art. 21 Cybersecurity risk-management measures
+- ref: Art. 21(2)(e)
+  title: Security in network and information systems acquisition, development and maintenance, including vulnerability handling and disclosure
+  section: Art. 21 Cybersecurity risk-management measures
+- ref: Art. 21(2)(f)
+  title: Policies and procedures to assess the effectiveness of cybersecurity risk-management measures
+  section: Art. 21 Cybersecurity risk-management measures
+- ref: Art. 21(2)(g)
+  title: Basic cyber hygiene practices and cybersecurity training
+  section: Art. 21 Cybersecurity risk-management measures
+- ref: Art. 21(2)(h)
+  title: Policies and procedures regarding the use of cryptography and, where appropriate, encryption
+  section: Art. 21 Cybersecurity risk-management measures
+- ref: Art. 21(2)(i)
+  title: Human resources security, access control policies and asset management
+  section: Art. 21 Cybersecurity risk-management measures
+- ref: Art. 21(2)(j)
+  title: Multi-factor or continuous authentication, secured communications and secured emergency communication systems
+  section: Art. 21 Cybersecurity risk-management measures
+- ref: Art. 21(3)
+  title: Take into account supplier vulnerabilities and secure development practices
+  section: Art. 21 Cybersecurity risk-management measures
+- ref: Art. 21(4)
+  title: Take corrective measures without undue delay
+  section: Art. 21 Cybersecurity risk-management measures
+- ref: Art. 23(1)
+  title: Notify significant incidents to the CSIRT or competent authority
+  section: Art. 23 Reporting obligations
+- ref: Art. 23(4)(a)
+  title: Early warning within 24 hours
+  section: Art. 23 Reporting obligations
+- ref: Art. 23(4)(b)
+  title: Incident notification within 72 hours
+  section: Art. 23 Reporting obligations
+- ref: Art. 23(4)(c)
+  title: Intermediate report on request
+  section: Art. 23 Reporting obligations
+- ref: Art. 23(4)(d)
+  title: Final report within one month
+  section: Art. 23 Reporting obligations
+- ref: Art. 23(4)(e)
+  title: Progress report for ongoing incidents
+  section: Art. 23 Reporting obligations
+- ref: Art. 24
+  title: Use of European cybersecurity certification schemes
+  section: Art. 24 Certification

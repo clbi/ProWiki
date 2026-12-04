@@ -1,0 +1,142 @@
+# Shipped with ProWiki: identifiers and short titles only. The standard
+# text is not included; add it from your licensed copy if needed.
+key: gdpr
+name: GDPR (EU) 2016/679
+version: 2016/679
+description: Articles of the General Data Protection Regulation that set obligations for controllers and processors (chapters II to V).
+requirements:
+- ref: Art. 5
+  title: Principles relating to processing of personal data
+  section: Chapter II Principles
+- ref: Art. 6
+  title: Lawfulness of processing
+  section: Chapter II Principles
+- ref: Art. 7
+  title: Conditions for consent
+  section: Chapter II Principles
+- ref: Art. 8
+  title: Conditions applicable to child's consent in relation to information society services
+  section: Chapter II Principles
+- ref: Art. 9
+  title: Processing of special categories of personal data
+  section: Chapter II Principles
+- ref: Art. 10
+  title: Processing of personal data relating to criminal convictions and offences
+  section: Chapter II Principles
+- ref: Art. 11
+  title: Processing which does not require identification
+  section: Chapter II Principles
+- ref: Art. 12
+  title: Transparent information, communication and modalities for the exercise of the rights of the data subject
+  section: Chapter III Rights of the data subject
+- ref: Art. 13
+  title: Information to be provided where personal data are collected from the data subject
+  section: Chapter III Rights of the data subject
+- ref: Art. 14
+  title: Information to be provided where personal data have not been obtained from the data subject
+  section: Chapter III Rights of the data subject
+- ref: Art. 15
+  title: Right of access by the data subject
+  section: Chapter III Rights of the data subject
+- ref: Art. 16
+  title: Right to rectification
+  section: Chapter III Rights of the data subject
+- ref: Art. 17
+  title: Right to erasure ('right to be forgotten')
+  section: Chapter III Rights of the data subject
+- ref: Art. 18
+  title: Right to restriction of processing
+  section: Chapter III Rights of the data subject
+- ref: Art. 19
+  title: Notification obligation regarding rectification or erasure of personal data or restriction of processing
+  section: Chapter III Rights of the data subject
+- ref: Art. 20
+  title: Right to data portability
+  section: Chapter III Rights of the data subject
+- ref: Art. 21
+  title: Right to object
+  section: Chapter III Rights of the data subject
+- ref: Art. 22
+  title: Automated individual decision-making, including profiling
+  section: Chapter III Rights of the data subject
+- ref: Art. 23
+  title: Restrictions
+  section: Chapter III Rights of the data subject
+- ref: Art. 24
+  title: Responsibility of the controller
+  section: Chapter IV Controller and processor
+- ref: Art. 25
+  title: Data protection by design and by default
+  section: Chapter IV Controller and processor
+- ref: Art. 26
+  title: Joint controllers
+  section: Chapter IV Controller and processor
+- ref: Art. 27
+  title: Representatives of controllers or processors not established in the Union
+  section: Chapter IV Controller and processor
+- ref: Art. 28
+  title: Processor
+  section: Chapter IV Controller and processor
+- ref: Art. 29
+  title: Processing under the authority of the controller or processor
+  section: Chapter IV Controller and processor
+- ref: Art. 30
+  title: Records of processing activities
+  section: Chapter IV Controller and processor
+- ref: Art. 31
+  title: Cooperation with the supervisory authority
+  section: Chapter IV Controller and processor
+- ref: Art. 32
+  title: Security of processing
+  section: Chapter IV Controller and processor
+- ref: Art. 33
+  title: Notification of a personal data breach to the supervisory authority
+  section: Chapter IV Controller and processor
+- ref: Art. 34
+  title: Communication of a personal data breach to the data subject
+  section: Chapter IV Controller and processor
+- ref: Art. 35
+  title: Data protection impact assessment
+  section: Chapter IV Controller and processor
+- ref: Art. 36
+  title: Prior consultation
+  section: Chapter IV Controller and processor
+- ref: Art. 37
+  title: Designation of the data protection officer
+  section: Chapter IV Controller and processor
+- ref: Art. 38
+  title: Position of the data protection officer
+  section: Chapter IV Controller and processor
+- ref: Art. 39
+  title: Tasks of the data protection officer
+  section: Chapter IV Controller and processor
+- ref: Art. 40
+  title: Codes of conduct
+  section: Chapter IV Controller and processor
+- ref: Art. 41
+  title: Monitoring of approved codes of conduct
+  section: Chapter IV Controller and processor
+- ref: Art. 42
+  title: Certification
+  section: Chapter IV Controller and processor
+- ref: Art. 43
+  title: Certification bodies
+  section: Chapter IV Controller and processor
+- ref: Art. 44
+  title: General principle for transfers
+  section: Chapter V Transfers of personal data to third countries or international organisations
+- ref: Art. 45
+  title: Transfers on the basis of an adequacy decision
+  section: Chapter V Transfers of personal data to third countries or international organisations
+- ref: Art. 46
+  title: Transfers subject to appropriate safeguards
+  section: Chapter V Transfers of personal data to third countries or international organisations
+- ref: Art. 47
+  title: Binding corporate rules
+  section: Chapter V Transfers of personal data to third countries or international organisations
+- ref: Art. 48
+  title: Transfers or disclosures not authorised by Union law
+  section: Chapter V Transfers of personal data to third countries or international organisations
+- ref: Art. 49
+  title: Derogations for specific situations
+  section: Chapter V Transfers of personal data to third countries or international organisations

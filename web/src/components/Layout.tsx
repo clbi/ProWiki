@@ -25,7 +25,7 @@ const nav: NavItem[] = [
   { label: 'Ideas', icon: Lightbulb, to: '/ideas' },
   { label: 'Boards', icon: KanbanSquare },
   { label: 'Risks', icon: ShieldAlert, to: '/risks' },
-  { label: 'Controls', icon: ShieldCheck },
+  { label: 'Controls', icon: ShieldCheck, to: '/controls' },
   { label: 'Annual wheel', icon: CalendarSync },
 ]
 
