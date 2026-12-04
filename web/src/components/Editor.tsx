@@ -1,10 +1,11 @@
 import { TaskItem, TaskList } from '@tiptap/extension-list'
+import Image from '@tiptap/extension-image'
 import { TableKit } from '@tiptap/extension-table'
 import { Placeholder } from '@tiptap/extensions'
 import { type Editor, EditorContent, useEditor, useEditorState } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import clsx from 'clsx'
-import { useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import {
   Bold,
   Code,
@@ -17,6 +18,7 @@ import {
   List,
   ListChecks,
   ListOrdered,
+  Paperclip,
   MessageSquarePlus,
   type LucideIcon,
   Quote,
@@ -28,7 +30,8 @@ import {
   TableProperties,
   Undo,
 } from 'lucide-react'
-import type { Doc } from '../lib/api'
+import type { Attachment, Doc } from '../lib/api'
+import { filesContent } from '../lib/attachments'
 import { embedExtensions } from './embeds'
 import { MentionExtension } from './mention'
 import { type Anchor, QuoteHighlight } from './quoteHighlight'
@@ -40,6 +43,7 @@ const extensions = [
   TableKit.configure({ table: { resizable: false } }),
   Placeholder.configure({ placeholder: 'Write something…' }),
   MentionExtension,
+  Image.configure({ allowBase64: false }),
   ...embedExtensions,
 ]
 
@@ -111,24 +115,66 @@ export function DocView({
   )
 }
 
-/** Rich text editor. onChange receives the document on every change. */
-export function DocEditor({ doc, onChange, compact }: { doc: Doc; onChange: (d: Doc) => void; compact?: boolean }) {
+/** Uploads files and returns the stored attachments. */
+export type Uploader = (files: File[]) => Promise<Attachment[]>
+
+/**
+ * Rich text editor. onChange receives the document on every change. With
+ * upload set, files can be attached from the toolbar, pasted or dropped:
+ * images appear in the text, other files as links.
+ */
+export function DocEditor({ doc, onChange, compact, upload }: { doc: Doc; onChange: (d: Doc) => void; compact?: boolean; upload?: Uploader }) {
+  const [uploadError, setUploadError] = useState<string | null>(null)
+  const [uploading, setUploading] = useState(false)
+  const insertFiles = useRef<(files: File[], pos?: number) => boolean>(() => false)
   const editor = useEditor({
     extensions,
     content: doc,
     autofocus: compact ? false : 'end',
     immediatelyRender: true,
     onUpdate: ({ editor }) => onChange(editor.getJSON() as Doc),
+    editorProps: {
+      handlePaste: (_view, event) => insertFiles.current(Array.from(event.clipboardData?.files ?? [])),
+      handleDrop: (view, event) => {
+        const files = Array.from((event as DragEvent).dataTransfer?.files ?? [])
+        const at = view.posAtCoords({ left: event.clientX, top: event.clientY })
+        return insertFiles.current(files, at?.pos)
+      },
+    },
   })
+  // Paste and drop handlers are bound once; they call the latest version.
+  useEffect(() => {
+    insertFiles.current = (files, pos) => {
+      const up = upload
+      if (!up || files.length === 0) return false
+      setUploadError(null)
+      setUploading(true)
+      up(files)
+        .then((list) => {
+          const content = filesContent(list)
+          if (pos === undefined) editor.chain().focus().insertContent(content).run()
+          else editor.chain().focus().insertContentAt(pos, content).run()
+        })
+        .catch((e: Error) => setUploadError(e.message))
+        .finally(() => setUploading(false))
+      return true
+    }
+  }, [editor, upload])
   return (
     <div className={clsx('rounded-lg border border-slate-200 bg-white', compact && 'editor-compact')}>
-      <Toolbar editor={editor} />
+      <Toolbar editor={editor} onFiles={upload ? (files) => insertFiles.current(files) : undefined} />
+      {(uploading || uploadError) && (
+        <p role={uploadError ? 'alert' : 'status'} className={clsx('px-5 pt-2 text-sm', uploadError ? 'text-red-600' : 'text-slate-500')}>
+          {uploadError ?? 'Uploading…'}
+        </p>
+      )}
       <EditorContent editor={editor} className={clsx(prose, 'px-5 py-4')} data-testid="page-editor" />
     </div>
   )
 }
 
-function Toolbar({ editor }: { editor: Editor }) {
+function Toolbar({ editor, onFiles }: { editor: Editor; onFiles?: (files: File[]) => void }) {
+  const fileInputId = useId()
   // Re-render the toolbar when the selection or marks change.
   const state = useEditorState({
     editor,
@@ -196,6 +242,7 @@ function Toolbar({ editor }: { editor: Editor }) {
       { label: 'Embed item', icon: SquareStack, run: () => embed('itemEmbed') },
       { label: 'Embed item list', icon: TableProperties, run: () => embed('itemList') },
       { label: 'Embed board', icon: Columns3, run: () => embed('boardEmbed') },
+      ...(onFiles ? [{ label: 'Attach image or file', icon: Paperclip, run: () => document.getElementById(fileInputId)?.click() }] : []),
     ],
     [
       { label: 'Undo', icon: Undo, disabled: !state.canUndo, run: () => c().undo().run() },
@@ -228,6 +275,19 @@ function Toolbar({ editor }: { editor: Editor }) {
           ))}
         </div>
       ))}
+      {onFiles && (
+        <input
+          id={fileInputId}
+          type="file"
+          multiple
+          hidden
+          aria-label="Attach image or file"
+          onChange={(e) => {
+            onFiles(Array.from(e.target.files ?? []))
+            e.target.value = ''
+          }}
+        />
+      )}
     </div>
   )
 }

@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/clbi/prowiki/internal/attachments"
 	"github.com/clbi/prowiki/internal/audit"
 	"github.com/clbi/prowiki/internal/auth"
 	"github.com/clbi/prowiki/internal/automation"
@@ -92,6 +93,15 @@ func run() error {
 		worker.Run(ctx, 2)
 		close(workerDone)
 	}()
+	files := attachments.Service{MaxSize: cfg.AttachmentMaxBytes}
+	if cfg.S3Bucket != "" {
+		store, err := attachments.NewS3(attachments.S3Config{Endpoint: cfg.S3Endpoint, Region: cfg.S3Region, Bucket: cfg.S3Bucket,
+			AccessKeyID: cfg.S3AccessKeyID, SecretAccessKey: cfg.S3SecretAccessKey, PathStyle: cfg.S3PathStyle, Prefix: cfg.S3Prefix})
+		if err != nil {
+			return err
+		}
+		files.Store = store
+	}
 	authSvc := auth.NewService(cfg, pool, log)
 	if len(cfg.OIDCProviders) == 0 && !cfg.DevMode {
 		log.Warn("no identity providers configured; set PROWIKI_OIDC_PROVIDERS so users can sign in")
@@ -110,6 +120,7 @@ func run() error {
 			MembersCanCreateSpaces: cfg.MembersCanCreateSpaces,
 			BaseURL:                cfg.BaseURL,
 			EmailEnabled:           cfg.SMTPHost != "",
+			Attachments:            files,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,

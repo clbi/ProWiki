@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/clbi/prowiki/internal/attachments"
 	"github.com/clbi/prowiki/internal/httpx"
 )
 
@@ -42,6 +43,8 @@ type Deps struct {
 	BaseURL string
 	// EmailEnabled tells users whether notification email can be sent.
 	EmailEnabled bool
+	// Attachments stores files on pages and items.
+	Attachments attachments.Service
 }
 
 type api struct {
@@ -50,6 +53,7 @@ type api struct {
 	membersCanCreateSpaces bool
 	baseURL                string
 	emailEnabled           bool
+	attachments            attachments.Service
 }
 
 // New returns the root HTTP handler.
@@ -82,7 +86,7 @@ func New(d Deps) http.Handler {
 	})
 	if d.Pool != nil {
 		a := &api{log: d.Log, pool: d.Pool, membersCanCreateSpaces: d.MembersCanCreateSpaces, baseURL: strings.TrimSuffix(d.BaseURL, "/"),
-			emailEnabled: d.EmailEnabled}
+			emailEnabled: d.EmailEnabled, attachments: d.Attachments}
 		a.identityRoutes(mux)
 		a.spaceRoutes(mux)
 		a.pageRoutes(mux)
@@ -93,6 +97,7 @@ func New(d Deps) http.Handler {
 		a.notificationRoutes(mux)
 		a.webhookRoutes(mux)
 		a.pageCommentRoutes(mux)
+		a.attachmentRoutes(mux)
 	}
 
 	mux.Handle("/", d.Frontend)

@@ -3,9 +3,11 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import clsx from 'clsx'
 import { ArrowUpRight, CircleCheck, Eye, EyeOff, CircleDashed, CircleX, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, Link2, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { type FormEvent, type ReactNode, useState } from 'react'
+import { Attachments } from '../components/Attachments'
 import { DocEditor, DocView } from '../components/Editor'
 import { Avatar, CreateItem, PriorityIcon, StatusPill, TypeIcon, UserPicker } from '../components/ItemBits'
 import { Button, ErrorText, Input, Select } from '../components/ui'
+import { useUploader } from '../lib/attachments'
 import { api, type Comment, type Doc, type ExternalLink, type FieldDef, type HistoryEntry, type Item, type ItemView, type Priority } from '../lib/api'
 import { formatValue, itemQuery, itemTypesQuery, priorities } from '../lib/items'
 import { useMe } from '../lib/session'
@@ -75,8 +77,14 @@ export function ItemScreen({ spaceKey, itemKey }: { spaceKey: string; itemKey: s
         <ErrorText error={patch.error ?? transition.error ?? remove.error} />
 
         <Section title="Description">
-          <Description doc={item.description ?? null} canEdit={canEdit} onSave={(description) => patch.mutateAsync({ description })} />
+          <Description
+            doc={item.description ?? null}
+            canEdit={canEdit}
+            owner={`/items/${item.key}`}
+            onSave={(description) => patch.mutateAsync({ description })}
+          />
         </Section>
+        <Attachments owner={`/items/${item.key}`} canEdit={canEdit} className="mt-6" />
 
         {type.fields.some((f) => f.group === 'screening') && <Screening view={view.data} canEdit={canEdit} onSave={(fields) => save({ fields })} />}
 
@@ -372,13 +380,24 @@ function CustomField({ def, view, canEdit, onSave }: { def: FieldDef; view: Item
   )
 }
 
-function Description({ doc, canEdit, onSave }: { doc: Doc | null; canEdit: boolean; onSave: (d: Doc | null) => Promise<unknown> }) {
+function Description({
+  doc,
+  canEdit,
+  owner,
+  onSave,
+}: {
+  doc: Doc | null
+  canEdit: boolean
+  owner: string
+  onSave: (d: Doc | null) => Promise<unknown>
+}) {
+  const upload = useUploader(owner)
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState<Doc>(doc ?? emptyDoc)
   if (editing) {
     return (
       <div>
-        <DocEditor doc={doc ?? emptyDoc} onChange={setDraft} />
+        <DocEditor doc={doc ?? emptyDoc} onChange={setDraft} upload={upload} />
         <div className="mt-2 flex gap-2">
           <Button onClick={() => onSave(draft).then(() => setEditing(false))}>Save</Button>
           <Button variant="secondary" onClick={() => setEditing(false)}>

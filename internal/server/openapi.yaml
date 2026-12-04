@@ -592,6 +592,64 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/WatchState" }
 
+  /pages/{id}/attachments:
+    parameters:
+      - $ref: "#/components/parameters/PageId"
+    get:
+      operationId: listPageAttachments
+      summary: Files attached to a page
+      responses:
+        "200": { $ref: "#/components/responses/AttachmentList" }
+    post:
+      operationId: uploadPageAttachments
+      summary: Upload files to a page (editors). Send multipart/form-data with one or more parts named file.
+      requestBody: { $ref: "#/components/requestBodies/AttachmentUpload" }
+      responses:
+        "201": { $ref: "#/components/responses/AttachmentList" }
+        "400": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+
+  /items/{item}/attachments:
+    parameters:
+      - $ref: "#/components/parameters/ItemKey"
+    get:
+      operationId: listItemAttachments
+      summary: Files attached to an item
+      responses:
+        "200": { $ref: "#/components/responses/AttachmentList" }
+    post:
+      operationId: uploadItemAttachments
+      summary: Upload files to an item (editors). Send multipart/form-data with one or more parts named file.
+      requestBody: { $ref: "#/components/requestBodies/AttachmentUpload" }
+      responses:
+        "201": { $ref: "#/components/responses/AttachmentList" }
+        "400": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+
+  /attachments/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: downloadAttachment
+      summary: |
+        Download a file. Images, PDFs and plain text are served inline, everything else as a download.
+        Add ?download=1 to always download.
+      parameters:
+        - { name: download, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: The file content
+          content:
+            "*/*":
+              schema: { type: string, format: binary }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteAttachment
+      summary: Delete a file (editors of the page or item)
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Error" }
+
   /spaces/{key}/workflows:
     parameters:
       - $ref: "#/components/parameters/SpaceKey"
@@ -1661,7 +1719,25 @@ components:
       in: query
       schema: { type: integer, minimum: 1, maximum: 1000, default: 200 }
 
+  requestBodies:
+    AttachmentUpload:
+      required: true
+      content:
+        multipart/form-data:
+          schema:
+            type: object
+            properties:
+              file: { type: array, items: { type: string, format: binary } }
   responses:
+    AttachmentList:
+      description: Attachments
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [attachments]
+            properties:
+              attachments: { type: array, items: { $ref: "#/components/schemas/Attachment" } }
     NotificationSettings:
       description: Email setting
       content:
@@ -2085,6 +2161,22 @@ components:
         body: { $ref: "#/components/schemas/Document" }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+
+    Attachment:
+      type: object
+      required: [id, spaceId, filename, contentType, size, sha256, createdAt, url]
+      properties:
+        id: { type: string, format: uuid }
+        spaceId: { type: string, format: uuid }
+        pageId: { type: string, format: uuid, nullable: true }
+        itemId: { type: string, format: uuid, nullable: true }
+        filename: { type: string }
+        contentType: { type: string, description: Detected from the content, not trusted from the upload }
+        size: { type: integer, format: int64 }
+        sha256: { type: string }
+        uploadedBy: { $ref: "#/components/schemas/UserRef" }
+        createdAt: { type: string, format: date-time }
+        url: { type: string, description: Download path }
 
     PageComment:
       type: object
