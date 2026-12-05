@@ -2785,7 +2785,7 @@ paths:
   /admin/ai-settings:
     get:
       operationId: getAISettings
-      summary: AI and MCP settings (admins)
+      summary: AI and MCP settings (superadmins)
       responses:
         "200":
           description: Settings
@@ -2794,7 +2794,7 @@ paths:
               schema: { $ref: "#/components/schemas/AISettings" }
     put:
       operationId: setAISettings
-      summary: Change AI and MCP settings (admins)
+      summary: Change AI and MCP settings (superadmins)
       requestBody:
         content:
           application/json:
@@ -2805,6 +2805,53 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AISettings" }
+
+  /admin/system-settings:
+    get:
+      operationId: getSystemSettings
+      summary: System settings (superadmins)
+      description: >
+        Settings that otherwise need environment variables. A setting whose environment variable is set is
+        listed in locked and cannot be changed here. Passwords and API keys are never returned.
+      responses:
+        "200":
+          description: Settings in effect
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SystemSettings" }
+    put:
+      operationId: setSystemSettings
+      summary: Change system settings (superadmins)
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SystemSettingsPatch" }
+      responses:
+        "200":
+          description: Settings in effect
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SystemSettings" }
+  /admin/system-settings/test-email:
+    post:
+      operationId: sendTestEmail
+      summary: Send a test email with the SMTP settings in effect (superadmins)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                to: { type: string, description: Address; the caller's own by default }
+      responses:
+        "200":
+          description: Sent
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  to: { type: string }
 
   /admin/users:
     get:
@@ -2835,7 +2882,7 @@ paths:
               properties:
                 email: { type: string }
                 displayName: { type: string }
-                globalRole: { type: string, enum: [admin, member, guest] }
+                globalRole: { type: string, enum: [superadmin, admin, member, guest] }
                 sendEmail: { type: boolean, description: Email the invite when SMTP is configured. Default true. }
       responses:
         "201":
@@ -2861,7 +2908,7 @@ paths:
               type: object
               properties:
                 displayName: { type: string }
-                globalRole: { type: string, enum: [admin, member, guest] }
+                globalRole: { type: string, enum: [superadmin, admin, member, guest] }
                 status: { type: string, enum: [active, disabled] }
       responses:
         "200":
@@ -3355,6 +3402,58 @@ components:
         scope: { type: string, description: "mcp:read, optionally with mcp:write" }
         createdAt: { type: string, format: date-time }
         lastUsedAt: { type: string, format: date-time }
+    SystemSettings:
+      type: object
+      properties:
+        defaultRole: { type: string, enum: [member, guest], description: Global role of new users }
+        membersCanCreateSpaces: { type: boolean }
+        sessionTtlMinutes: { type: integer }
+        attachmentMaxMb: { type: integer }
+        digestHour: { type: integer, description: Hour of day (server time zone) for daily digests }
+        smtp:
+          type: object
+          properties:
+            host: { type: string, description: Empty when email is off }
+            port: { type: integer }
+            username: { type: string }
+            from: { type: string }
+            tls: { type: string, enum: [starttls, tls, none] }
+            passwordSet: { type: boolean }
+        apiKeys:
+          type: object
+          description: Which model provider API keys are set
+          properties:
+            anthropicApiKey: { type: boolean }
+            openaiApiKey: { type: boolean }
+            azureOpenaiApiKey: { type: boolean }
+        locked:
+          type: object
+          additionalProperties: { type: string }
+          description: Settings fixed by an environment variable, mapped to the variable's name
+        secretsEnabled: { type: boolean, description: False when PROWIKI_SECRET_KEY is not set, so passwords and keys cannot be saved }
+    SystemSettingsPatch:
+      type: object
+      description: Only the given settings change.
+      properties:
+        defaultRole: { type: string, enum: [member, guest] }
+        membersCanCreateSpaces: { type: boolean }
+        sessionTtlMinutes: { type: integer, description: 5 minutes to 90 days }
+        attachmentMaxMb: { type: integer, description: 1 to 5120 }
+        digestHour: { type: integer, description: 0 to 23 }
+        smtp:
+          type: object
+          description: An empty host turns email off
+          properties:
+            host: { type: string }
+            port: { type: integer, description: Defaults to 587, or 465 with tls }
+            username: { type: string }
+            password: { type: string, nullable: true, description: Leave out to keep the saved password; empty removes it }
+            from: { type: string }
+            tls: { type: string, enum: [starttls, tls, none] }
+        anthropicApiKey: { type: string, description: Empty removes the saved key }
+        openaiApiKey: { type: string }
+        azureOpenaiApiKey: { type: string }
+        reset: { type: array, items: { type: string }, description: "Settings to return to their environment value, such as smtp" }
     AISettings:
       type: object
       properties:
@@ -3571,7 +3670,7 @@ components:
         id: { type: string, format: uuid }
         email: { type: string }
         displayName: { type: string }
-        globalRole: { type: string, enum: [admin, member, guest] }
+        globalRole: { type: string, enum: [superadmin, admin, member, guest] }
         status: { type: string, enum: [active, disabled] }
         createdAt: { type: string, format: date-time }
         lastLoginAt: { type: string, format: date-time, x-optional: true }

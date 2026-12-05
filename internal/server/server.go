@@ -19,6 +19,7 @@ import (
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/importer"
 	"github.com/clbi/prowiki/internal/scim"
+	"github.com/clbi/prowiki/internal/sysconfig"
 	"github.com/clbi/prowiki/internal/trackers"
 )
 
@@ -73,26 +74,40 @@ type Deps struct {
 	Trackers *trackers.Service
 	// GraphSync syncs group members from Microsoft Graph; nil when off.
 	GraphSync *graphsync.Syncer
+	// System holds the system settings superadmins change in the app. When
+	// nil, MembersCanCreateSpaces, EmailEnabled, the attachment size,
+	// AIKeys and DefaultRole are fixed (tests).
+	System *sysconfig.Store
 }
 
 type api struct {
-	log                    *slog.Logger
-	pool                   *pgxpool.Pool
-	membersCanCreateSpaces bool
-	baseURL                string
-	emailEnabled           bool
-	attachments            attachments.Service
-	version                string
-	newProvider            ProviderFactory
-	aiKeys                 ai.Keys
-	metadataClient         *http.Client
-	localAccounts          bool
-	mailer                 auth.Mailer
-	graphSync              *graphsync.Syncer
-	importer               *importer.Service
-	trackers               *trackers.Service
-	collab                 *collab.Hub
-	mux                    http.Handler // for tools, which call the API in-process
+	log                *slog.Logger
+	pool               *pgxpool.Pool
+	sys                *sysconfig.Store
+	baseURL            string
+	emailEnabledStatic bool // used when sys is static
+	attachments        attachments.Service
+	version            string
+	newProvider        ProviderFactory
+	metadataClient     *http.Client
+	localAccounts      bool
+	mailer             auth.Mailer
+	graphSync          *graphsync.Syncer
+	importer           *importer.Service
+	trackers           *trackers.Service
+	collab             *collab.Hub
+	mux                http.Handler // for tools, which call the API in-process
+}
+
+// emailEnabled reports whether notification and invite email can be sent.
+func (a *api) emailEnabled() bool {
+	return a.emailEnabledStatic || a.sys.Current().EmailEnabled()
+}
+
+// aiKeys are the model providers' API keys in effect.
+func (a *api) aiKeys() ai.Keys {
+	v := a.sys.Current()
+	return ai.Keys{Anthropic: v.AnthropicAPIKey, OpenAI: v.OpenAIAPIKey, AzureOpenAI: v.AzureOpenAIAPIKey}
 }
 
 // New returns the root HTTP handler.
@@ -125,9 +140,15 @@ func New(d Deps) http.Handler {
 	})
 	var oauth, scimHandler http.Handler
 	if d.Pool != nil {
-		a := &api{log: d.Log, pool: d.Pool, membersCanCreateSpaces: d.MembersCanCreateSpaces, baseURL: strings.TrimSuffix(d.BaseURL, "/"),
-			emailEnabled: d.EmailEnabled, attachments: d.Attachments, version: d.Version,
-			newProvider: d.AIProvider, aiKeys: d.AIKeys, mux: mux, localAccounts: d.LocalAccounts, mailer: d.Mailer,
+		sys := d.System
+		if sys == nil {
+			sys = sysconfig.Static(sysconfig.Values{DefaultRole: d.DefaultRole, MembersCanCreateSpaces: d.MembersCanCreateSpaces,
+				AttachmentMaxMB: int(d.Attachments.MaxSize >> 20), AnthropicAPIKey: d.AIKeys.Anthropic, OpenAIAPIKey: d.AIKeys.OpenAI,
+				AzureOpenAIAPIKey: d.AIKeys.AzureOpenAI})
+		}
+		a := &api{log: d.Log, pool: d.Pool, sys: sys, baseURL: strings.TrimSuffix(d.BaseURL, "/"),
+			emailEnabledStatic: d.EmailEnabled && d.System == nil, attachments: d.Attachments, version: d.Version,
+			newProvider: d.AIProvider, mux: mux, localAccounts: d.LocalAccounts, mailer: d.Mailer,
 			graphSync: d.GraphSync, importer: &importer.Service{Pool: d.Pool, Log: d.Log, AllowPrivate: d.WebhookAllowPrivate}}
 		a.identityRoutes(mux)
 		a.trackers = d.Trackers
@@ -160,6 +181,7 @@ func New(d Deps) http.Handler {
 		a.approvalRoutes(mux)
 		a.exportRoutes(mux)
 		a.aiRoutes(mux)
+		a.systemRoutes(mux)
 		a.assistantRoutes(mux)
 		a.oauthRoutes(mux)
 		mux.Handle("/mcp", a.mcpHandler(mux))
@@ -169,7 +191,7 @@ func New(d Deps) http.Handler {
 		}
 		oauth = a.oauthPublic()
 		a.scimRoutes(mux)
-		scimHandler = &scim.Handler{Pool: d.Pool, Log: d.Log, BaseURL: a.baseURL, DefaultRole: d.DefaultRole}
+		scimHandler = &scim.Handler{Pool: d.Pool, Log: d.Log, BaseURL: a.baseURL, Role: func() string { return sys.Current().DefaultRole }}
 	}
 
 	mux.Handle("/", d.Frontend)

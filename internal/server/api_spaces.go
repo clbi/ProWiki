@@ -72,7 +72,7 @@ func (a *api) handleListSpaces(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
 		"spaces":    nonNil(list),
-		"canCreate": authz.CanCreateSpace(p, a.membersCanCreateSpaces),
+		"canCreate": authz.CanCreateSpace(p, a.sys.Current().MembersCanCreateSpaces),
 	})
 }
 
@@ -81,7 +81,7 @@ func (a *api) handleCreateSpace(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !authz.CanCreateSpace(p, a.membersCanCreateSpaces) {
+	if !authz.CanCreateSpace(p, a.sys.Current().MembersCanCreateSpaces) {
 		httpx.WriteError(w, http.StatusForbidden, "forbidden", "you cannot create spaces")
 		return
 	}

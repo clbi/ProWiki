@@ -13,6 +13,7 @@ import {
   type LucideIcon,
   ShieldAlert,
   ShieldCheck,
+  Settings2,
   Sparkles,
   Users,
 } from 'lucide-react'
@@ -22,11 +23,12 @@ import { NotificationBell } from './Notifications'
 import { QuickSearch } from './SearchBits'
 import { useMe } from '../lib/session'
 
-type NavItem = { label: string; icon: LucideIcon; to?: string }
+type NavItem = { label: string; icon: LucideIcon; to?: string; superadmin?: boolean }
 
 const adminNav: NavItem[] = [
   { label: 'Users', icon: Users, to: '/settings/users' },
-  { label: 'AI settings', icon: Sparkles, to: '/settings/ai' },
+  { label: 'System settings', icon: Settings2, to: '/settings/system', superadmin: true },
+  { label: 'AI settings', icon: Sparkles, to: '/settings/ai', superadmin: true },
   { label: 'Import', icon: Import, to: '/settings/import' },
 ]
 
@@ -83,10 +85,10 @@ export function Layout() {
             ),
           )}
         </nav>
-        {me.user.globalRole === 'admin' && (
+        {(me.user.globalRole === 'admin' || me.user.globalRole === 'superadmin') && (
           <nav className="space-y-0.5 border-t border-slate-200 px-2 py-2" aria-label="Administration">
             <p className="px-2.5 py-1 text-xs font-medium uppercase tracking-wide text-slate-400">Administration</p>
-            {adminNav.map(({ label, icon: Icon, to }) => (
+            {adminNav.filter((n) => !n.superadmin || me.user.globalRole === 'superadmin').map(({ label, icon: Icon, to }) => (
               <Link
                 key={label}
                 to={to}

@@ -92,7 +92,7 @@ func (s *Service) handlePasswordLogin(w http.ResponseWriter, r *http.Request) {
 // startSession signs u in and answers 204 with the session cookie.
 func (s *Service) startSession(w http.ResponseWriter, r *http.Request, u identity.User) {
 	ctx := r.Context()
-	token, err := CreateSession(ctx, s.pool, u.ID, s.ttl, r.UserAgent(), clientIP(r))
+	token, err := CreateSession(ctx, s.pool, u.ID, s.sessionTTL(), r.UserAgent(), clientIP(r))
 	if err == nil {
 		_, err = s.pool.Exec(ctx, `UPDATE users SET last_login_at = now() WHERE id = $1`, u.ID)
 	}
@@ -147,7 +147,7 @@ func (s *Service) handleForgotPassword(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &body) {
 		return
 	}
-	if !s.emailEnabled {
+	if !s.emailOn() {
 		httpx.WriteError(w, http.StatusNotFound, "email_disabled", "email is not configured; ask an administrator for a reset link")
 		return
 	}
@@ -261,15 +261,23 @@ func (s *Service) BootstrapAdmin(ctx context.Context) (string, error) {
 			FROM users WHERE lower(email) = lower($1)`, email).Scan(&userID, &hash, &federated)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
-			u, err := identity.CreateUser(ctx, tx, identity.NewUser{Email: email, DisplayName: email, GlobalRole: identity.RoleAdmin})
+			u, err := identity.CreateUser(ctx, tx, identity.NewUser{Email: email, DisplayName: email, GlobalRole: identity.RoleSuperadmin})
 			if err != nil {
 				return err
 			}
 			userID = u.ID
 		case err != nil:
 			return err
-		case hash != nil || federated:
-			return nil // can already sign in
+		default:
+			// The bootstrap admin is always a superadmin, so a lost role
+			// can be restored by restarting with the address set.
+			if _, err := tx.Exec(ctx, `UPDATE users SET global_role = 'superadmin', updated_at = now()
+				WHERE id = $1 AND global_role <> 'superadmin'`, userID); err != nil {
+				return err
+			}
+			if hash != nil || federated {
+				return nil // can already sign in
+			}
 		}
 		token, err := createPasswordToken(ctx, tx, userID, PurposeInvite, 24*time.Hour, nil)
 		if err != nil {

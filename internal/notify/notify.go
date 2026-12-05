@@ -136,11 +136,11 @@ func SendTo(ctx context.Context, db identity.DB, t Target, kind, actorID, body s
 	rows, err := db.Query(ctx, `
 		INSERT INTO notifications (user_id, kind, item_id, page_id, actor_id, title, body, link)
 		SELECT u.id, $2, $3, $4, $5, $6, $7, $8 FROM users u
-		WHERE u.id = ANY($1::uuid[]) AND u.status = 'active' AND (u.global_role = 'admin' OR EXISTS (
+		WHERE u.id = ANY($1::uuid[]) AND u.status = 'active' AND (u.global_role IN ('admin', 'superadmin') OR EXISTS (
 			SELECT 1 FROM space_members m WHERE m.space_id = $9 AND (
 				(m.principal_type = 'user' AND m.principal_id = u.id) OR
 				(m.principal_type = 'group' AND m.principal_id IN (SELECT group_id FROM group_members gm WHERE gm.user_id = u.id)))))
-		AND ($3::uuid IS NULL OR u.global_role = 'admin' OR EXISTS (
+		AND ($3::uuid IS NULL OR u.global_role IN ('admin', 'superadmin') OR EXISTS (
 			SELECT 1 FROM space_members m WHERE m.space_id = $9 AND m.role = 'admin' AND (
 				(m.principal_type = 'user' AND m.principal_id = u.id) OR
 				(m.principal_type = 'group' AND m.principal_id IN (SELECT group_id FROM group_members gm WHERE gm.user_id = u.id))))

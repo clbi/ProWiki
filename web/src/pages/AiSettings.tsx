@@ -3,6 +3,7 @@ import { type FormEvent, useState } from 'react'
 import { Button, ErrorText, Input } from '../components/ui'
 import { api } from '../lib/api'
 import type { AISettings } from '../lib/api.gen'
+import { useSaveSystemSettings, useSystemSettings } from '../lib/systemSettings'
 
 export type AiSettingsData = Omit<AISettings, 'keys'>
 type Provider = AISettings['provider']
@@ -166,7 +167,7 @@ function ProviderFields({ s, setS, keys }: FieldsProps) {
       modelHint: 'claude-opus-5-5',
       url: 'Gateway URL (optional)',
       urlHint: 'https://api.anthropic.com',
-      env: 'PROWIKI_ANTHROPIC_API_KEY',
+      keyName: 'anthropicApiKey' as const,
       hasKey: keys?.anthropic,
     },
     openai: {
@@ -174,7 +175,7 @@ function ProviderFields({ s, setS, keys }: FieldsProps) {
       modelHint: 'gpt-5',
       url: 'Server URL (optional, for OpenAI-compatible servers)',
       urlHint: 'https://api.openai.com/v1',
-      env: 'PROWIKI_OPENAI_API_KEY',
+      keyName: 'openaiApiKey' as const,
       hasKey: keys?.openai,
     },
     'azure-openai': {
@@ -182,7 +183,7 @@ function ProviderFields({ s, setS, keys }: FieldsProps) {
       modelHint: 'gpt-5-prod',
       url: 'Resource endpoint',
       urlHint: 'https://my-resource.openai.azure.com',
-      env: 'PROWIKI_AZURE_OPENAI_API_KEY',
+      keyName: 'azureOpenaiApiKey' as const,
       hasKey: keys?.azureOpenai,
     },
   }[s.provider]
@@ -199,18 +200,73 @@ function ProviderFields({ s, setS, keys }: FieldsProps) {
           <Input value={s.baseUrl} onChange={(e) => setS({ ...s, baseUrl: e.target.value })} placeholder={info.urlHint} className="mt-1 w-full" />
         </label>
       </div>
-      <p className="mt-2 text-xs text-slate-500">
-        The API key comes from the server environment variable <code>{info.env}</code> and is never stored in ProWiki.{' '}
-        {info.hasKey ? (
+      <ApiKeyField name={info.keyName} hasKey={info.hasKey} keyOptional={keyOptional} />
+      <p className="mt-2 text-xs text-slate-500">The model must support tool use.</p>
+    </>
+  )
+}
+
+/** The provider's API key, saved encrypted in the system settings unless an environment variable sets it. */
+function ApiKeyField({ name, hasKey, keyOptional }: { name: 'anthropicApiKey' | 'openaiApiKey' | 'azureOpenaiApiKey'; hasKey?: boolean; keyOptional: boolean }) {
+  const system = useSystemSettings()
+  const save = useSaveSystemSettings()
+  const qc = useQueryClient()
+  const [key, setKey] = useState('')
+  const env = system.data?.locked[name]
+  const set = system.data ? system.data.apiKeys[name] : hasKey
+  function store(value: string) {
+    save.mutate(
+      { [name]: value },
+      {
+        onSuccess: () => {
+          setKey('')
+          qc.invalidateQueries({ queryKey: ['ai-settings'] })
+        },
+      },
+    )
+  }
+  return (
+    <div className="mt-3">
+      <span className="font-medium">API key</span>
+      {env ? (
+        <p className="mt-1 text-sm text-slate-600">
+          Set by the server environment variable <code>{env}</code>.
+        </p>
+      ) : (
+        <div className="mt-1 flex flex-wrap items-center gap-2">
+          <Input
+            type="password"
+            value={key}
+            onChange={(e) => setKey(e.target.value)}
+            placeholder={set ? '••••••••' : 'Paste the API key'}
+            autoComplete="off"
+            aria-label="API key"
+            disabled={system.data && !system.data.secretsEnabled}
+            className="w-80"
+          />
+          <Button type="button" variant="secondary" disabled={!key || save.isPending} onClick={() => store(key)}>
+            {set ? 'Replace key' : 'Save key'}
+          </Button>
+          {set && (
+            <Button type="button" variant="danger" disabled={save.isPending} onClick={() => store('')}>
+              Remove key
+            </Button>
+          )}
+        </div>
+      )}
+      <p className="mt-1 text-xs text-slate-500">
+        {set ? (
           <span className="text-green-700">A key is set.</span>
         ) : keyOptional ? (
           <span>No key is set, which is fine for servers that do not need one.</span>
         ) : (
           <span className="text-amber-700">No key is set yet.</span>
         )}{' '}
-        The model must support tool use.
+        {!env && system.data?.secretsEnabled && 'Keys are stored encrypted and never shown again.'}
+        {!env && system.data && !system.data.secretsEnabled && 'Set PROWIKI_SECRET_KEY on the server to save keys here.'}
       </p>
-    </>
+      <ErrorText error={save.error} />
+    </div>
   )
 }
 

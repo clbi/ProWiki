@@ -19,6 +19,7 @@ import (
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/identity"
+	"github.com/clbi/prowiki/internal/sysconfig"
 )
 
 const (
@@ -47,6 +48,33 @@ type Service struct {
 	emailEnabled bool
 
 	groups GroupResolver
+	// sys, when set, gives the session length and default role in effect.
+	sys *sysconfig.Store
+}
+
+// SetSystem makes the service follow system settings changed in the app.
+func (s *Service) SetSystem(sys *sysconfig.Store) { s.sys = sys }
+
+func (s *Service) sessionTTL() time.Duration {
+	if s.sys != nil {
+		return s.sys.Current().SessionTTL()
+	}
+	return s.ttl
+}
+
+func (s *Service) loginOptions() identity.LoginOptions {
+	o := s.opts
+	if s.sys != nil {
+		o.DefaultRole = s.sys.Current().DefaultRole
+	}
+	return o
+}
+
+func (s *Service) emailOn() bool {
+	if s.sys != nil {
+		return s.mailer != nil && s.sys.Current().EmailEnabled()
+	}
+	return s.emailEnabled
 }
 
 // GroupResolver looks up a user's groups when the ID token could not carry
@@ -128,7 +156,7 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 				return
 			}
 		} else if c, err := r.Cookie(SessionCookie); err == nil && c.Value != "" {
-			u, err := LookupSession(ctx, s.pool, c.Value, s.ttl)
+			u, err := LookupSession(ctx, s.pool, c.Value, s.sessionTTL())
 			if errors.Is(err, ErrUnauthenticated) {
 				s.clearCookie(w)
 				next.ServeHTTP(w, r)
@@ -186,7 +214,7 @@ func (s *Service) handleProviders(w http.ResponseWriter, r *http.Request) {
 		DevLogin      bool           `json:"devLogin"`
 		LocalLogin    bool           `json:"localLogin"`
 		PasswordReset bool           `json:"passwordReset"`
-	}{Providers: []providerInfo{}, DevLogin: s.devLogin, LocalLogin: s.local, PasswordReset: s.local && s.emailEnabled}
+	}{Providers: []providerInfo{}, DevLogin: s.devLogin, LocalLogin: s.local, PasswordReset: s.local && s.emailOn()}
 	for _, id := range s.order {
 		c := s.providers[id].cfg
 		out.Providers = append(out.Providers, providerInfo{ID: c.ID, Name: c.Name, Type: c.Type})
@@ -291,11 +319,11 @@ func (s *Service) finishLogin(w http.ResponseWriter, r *http.Request, login iden
 	ctx := audit.WithActor(r.Context(), audit.SystemActor)
 	var token string
 	err := db.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
-		u, err := identity.UpsertLogin(ctx, tx, login, s.opts)
+		u, err := identity.UpsertLogin(ctx, tx, login, s.loginOptions())
 		if err != nil {
 			return err
 		}
-		token, err = CreateSession(ctx, tx, u.ID, s.ttl, r.UserAgent(), clientIP(r))
+		token, err = CreateSession(ctx, tx, u.ID, s.sessionTTL(), r.UserAgent(), clientIP(r))
 		return err
 	})
 	switch {

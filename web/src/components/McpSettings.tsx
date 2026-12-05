@@ -94,12 +94,12 @@ export function McpSettings() {
         <p className="mt-1 text-sm text-slate-600">An administrator has turned the MCP server off.</p>
       )}
       <ConnectedApps />
-      {me.user.globalRole === 'admin' && (
+      {me.user.globalRole === 'superadmin' && (
         <p className="mt-4 text-sm">
           <Link to="/settings/ai" className="text-brand-600 hover:underline">
             AI settings
           </Link>{' '}
-          <span className="text-slate-500">(administrators): turn the MCP server, its write tools and the assistant on or off.</span>
+          <span className="text-slate-500">(superadmins): turn the MCP server, its write tools and the assistant on or off.</span>
         </p>
       )}
     </section>

@@ -55,6 +55,8 @@ type Handler struct {
 	BaseURL string
 	// DefaultRole is the global role of new users.
 	DefaultRole string
+	// Role, when set, returns the default role in effect instead.
+	Role func() string
 }
 
 type scimError struct {

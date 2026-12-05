@@ -817,6 +817,64 @@ export type Status = {
   wipLimit: number | null
 }
 
+export type SystemSettings = {
+  /** Global role of new users */
+  defaultRole: 'member' | 'guest'
+  membersCanCreateSpaces: boolean
+  sessionTtlMinutes: number
+  attachmentMaxMb: number
+  /** Hour of day (server time zone) for daily digests */
+  digestHour: number
+  smtp: {
+    /** Empty when email is off */
+    host: string
+    port: number
+    username: string
+    from: string
+    tls: 'starttls' | 'tls' | 'none'
+    passwordSet: boolean
+  }
+  /** Which model provider API keys are set */
+  apiKeys: {
+    anthropicApiKey: boolean
+    openaiApiKey: boolean
+    azureOpenaiApiKey: boolean
+  }
+  /** Settings fixed by an environment variable, mapped to the variable's name */
+  locked: Record<string, string>
+  /** False when PROWIKI_SECRET_KEY is not set */
+  secretsEnabled: boolean
+}
+
+/** Only the given settings change. */
+export type SystemSettingsPatch = {
+  defaultRole: 'member' | 'guest'
+  membersCanCreateSpaces: boolean
+  /** 5 minutes to 90 days */
+  sessionTtlMinutes: number
+  /** 1 to 5120 */
+  attachmentMaxMb: number
+  /** 0 to 23 */
+  digestHour: number
+  /** An empty host turns email off */
+  smtp: {
+    host: string
+    /** Defaults to 587 */
+    port: number
+    username: string
+    /** Leave out to keep the saved password; empty removes it */
+    password: string | null
+    from: string
+    tls: 'starttls' | 'tls' | 'none'
+  }
+  /** Empty removes the saved key */
+  anthropicApiKey: string
+  openaiApiKey: string
+  azureOpenaiApiKey: string
+  /** Settings to return to their environment value, such as smtp */
+  reset: string[]
+}
+
 export type TemplateProperties = {
   status: PageStatus
   classification: Classification
@@ -884,7 +942,7 @@ export type User = {
   id: string
   email: string
   displayName: string
-  globalRole: 'admin' | 'member' | 'guest'
+  globalRole: 'superadmin' | 'admin' | 'member' | 'guest'
   status: 'active' | 'disabled'
   createdAt: string
   lastLoginAt?: string
