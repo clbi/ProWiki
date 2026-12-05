@@ -133,8 +133,33 @@ export function Home() {
       <p className="mt-8 text-xs text-slate-400" data-testid="server-status">
         {meta.isPending && 'Connecting…'}
         {meta.isError && 'Server unreachable'}
-        {meta.data && `${meta.data.name} ${meta.data.version}`}
+        {meta.data && <ServerVersion meta={meta.data} />}
       </p>
     </div>
+  )
+}
+
+const sourceRepo = 'https://github.com/clbi/ProWiki'
+
+function when(iso: string): string {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+}
+
+/** Which build is running: version (linked to its commit), build time and process start. */
+function ServerVersion({ meta }: { meta: Meta }) {
+  return (
+    <>
+      {meta.name}{' '}
+      {meta.commit ? (
+        <a href={`${sourceRepo}/commit/${meta.commit}`} target="_blank" rel="noreferrer" className="font-mono hover:underline" title={meta.commit}>
+          {meta.version}
+        </a>
+      ) : (
+        meta.version
+      )}
+      {meta.builtAt && ` · built ${when(meta.builtAt)}`}
+      {meta.startedAt && ` · running since ${when(meta.startedAt)}`}
+    </>
   )
 }

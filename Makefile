@@ -1,5 +1,7 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
-LDFLAGS := -s -w -X main.version=$(VERSION)
+COMMIT ?= $(shell git rev-parse HEAD 2>/dev/null)
+BUILD_TIME ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
+LDFLAGS := -s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT) -X main.buildTime=$(BUILD_TIME)
 TEST_DATABASE_URL ?= postgres://prowiki:prowiki@localhost:5432/prowiki?sslmode=disable
 
 .PHONY: all web build test test-go test-web lint run dev-db image
@@ -36,4 +38,4 @@ dev-db:
 	docker compose up -d postgres
 
 image:
-	docker build --build-arg VERSION=$(VERSION) -t prowiki:$(VERSION) .
+	docker build --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_TIME=$(BUILD_TIME) -t prowiki:$(VERSION) .

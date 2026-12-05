@@ -22,7 +22,7 @@ paths:
     get:
       operationId: getMeta
       security: []
-      summary: Server name and version
+      summary: Server name, version and build
       responses:
         "200":
           description: OK
@@ -3904,6 +3904,9 @@ components:
       properties:
         name: { type: string }
         version: { type: string }
+        commit: { type: string, description: Git commit the server was built from }
+        builtAt: { type: string, format: date-time, description: When the server binary was built }
+        startedAt: { type: string, format: date-time, description: When the running server process started }
 
     User:
       type: object

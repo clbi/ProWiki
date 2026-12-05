@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 type fakeDB struct{ err error }
@@ -20,6 +21,7 @@ func newTestServer(dbErr error) http.Handler {
 		Log:     slog.New(slog.NewTextHandler(io.Discard, nil)),
 		DB:      fakeDB{dbErr},
 		Version: "test",
+		Build:   Build{Commit: "abc123", BuiltAt: "2026-12-05T10:00:00Z", StartedAt: time.Date(2026, 12, 5, 10, 30, 0, 0, time.UTC)},
 		Frontend: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = io.WriteString(w, "frontend")
 		}),
@@ -42,6 +44,8 @@ func TestRoutes(t *testing.T) {
 		{"/healthz", 200, `"ok"`},
 		{"/readyz", 200, `"ok"`},
 		{"/api/v1/meta", 200, `"version":"test"`},
+		{"/api/v1/meta", 200, `"commit":"abc123"`},
+		{"/api/v1/meta", 200, `"startedAt":"2026-12-05T10:30:00Z"`},
 		{"/api/v1/nope", 404, `"not_found"`},
 		{"/spaces/PAY", 200, "frontend"},
 	}
