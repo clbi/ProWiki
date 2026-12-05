@@ -60,7 +60,7 @@ export function Home() {
         </section>
       )}
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-5">
+      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-5">
         <section className="rounded-lg border border-slate-200 bg-white lg:col-span-3" aria-label="My open work">
           <h2 className="flex items-center gap-2 border-b border-slate-200 px-4 py-3 font-medium">
             <CircleCheck className="size-4 text-brand-600" aria-hidden /> My open work
@@ -72,11 +72,11 @@ export function Home() {
                 <Link
                   to="/spaces/$key/items/$itemKey"
                   params={{ key: it.spaceKey, itemKey: it.key }}
-                  className="flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-slate-50"
+                  className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm hover:bg-slate-50 sm:flex-nowrap"
                 >
                   <TypeIcon color={it.typeColor} name={it.typeName} />
                   <span className="w-16 shrink-0 font-mono text-xs text-slate-500">{it.key}</span>
-                  <span className="min-w-0 flex-1 truncate">{it.title}</span>
+                  <span className="order-last min-w-0 basis-full truncate sm:order-none sm:basis-auto sm:flex-1">{it.title}</span>
                   <PriorityIcon priority={it.priority} />
                   <StatusPill name={it.statusName} category={it.statusCategory} />
                   {it.dueDate && <span className={it.dueDate < from ? 'text-xs text-red-600' : 'text-xs text-slate-500'}>{it.dueDate}</span>}

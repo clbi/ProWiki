@@ -408,7 +408,7 @@ function Sends({ spaceKey, webhook }: { spaceKey: string; webhook: OutboundWebho
         </Button>
       </div>
       <ErrorText error={ping.error ?? retry.error} />
-      <table className="mt-1 w-full text-left">
+      <div className="mt-1 overflow-x-auto"><table className="w-full text-left">
         <tbody>
           {list.data?.sends.map((s) => (
             <tr key={s.id} className="border-t border-slate-100 align-top">
@@ -442,7 +442,7 @@ function Sends({ spaceKey, webhook }: { spaceKey: string; webhook: OutboundWebho
             </tr>
           )}
         </tbody>
-      </table>
+      </table></div>
     </div>
   )
 }

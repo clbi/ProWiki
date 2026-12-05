@@ -40,7 +40,7 @@ export function Tokens() {
       </p>
 
       <form onSubmit={submit} className="mt-6 flex flex-wrap items-end gap-3 rounded-lg border border-slate-200 bg-white p-4">
-        <label className="flex-1 text-sm">
+        <label className="min-w-48 flex-1 text-sm">
           <span className="font-medium">Name</span>
           <input
             required
@@ -70,7 +70,7 @@ export function Tokens() {
         </div>
       )}
 
-      <table className="mt-6 w-full overflow-hidden rounded-lg border border-slate-200 bg-white text-left text-sm">
+      <div className="mt-6 overflow-x-auto"><table className="w-full overflow-hidden rounded-lg border border-slate-200 bg-white text-left text-sm">
         <thead className="bg-slate-50 text-slate-600">
           <tr>
             <th className="px-4 py-2 font-medium">Name</th>
@@ -108,7 +108,7 @@ export function Tokens() {
             </tr>
           )}
         </tbody>
-      </table>
+      </table></div>
 
       <McpSettings />
     </div>

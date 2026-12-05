@@ -248,7 +248,7 @@ function MyReports() {
       {mine.data.length === 0 ? (
         <p className="mt-1 text-sm text-slate-500">You have not reported anything yet.</p>
       ) : (
-        <table className="mt-2 w-full overflow-hidden rounded-lg border border-slate-200 bg-white text-sm">
+        <div className="mt-2 overflow-x-auto"><table className="w-full overflow-hidden rounded-lg border border-slate-200 bg-white text-sm">
           <thead className="bg-slate-50 text-left text-xs text-slate-500">
             <tr>
               <th className="px-3 py-2 font-medium">Report</th>
@@ -273,7 +273,7 @@ function MyReports() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
       <p className="mt-2 text-xs text-slate-500">
         Questions about a report? Comment on it if you can open it, or contact the security team. <Link to="/settings/notifications" className="text-brand-700 hover:underline">Notification settings</Link>

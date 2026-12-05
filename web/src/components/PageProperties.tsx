@@ -167,7 +167,7 @@ export function PropertiesPanel({ page, onClose }: { page: PageView; onClose: ()
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }))
 
   return (
-    <aside className="w-80 shrink-0 space-y-4 rounded-lg border border-slate-200 bg-white p-4 text-sm" aria-label="Properties">
+    <aside className="w-full shrink-0 space-y-4 rounded-lg lg:w-80 border border-slate-200 bg-white p-4 text-sm" aria-label="Properties">
       <div className="flex items-center justify-between">
         <h2 className="font-semibold">Properties</h2>
         <button onClick={onClose} aria-label="Close properties" className="rounded p-1 hover:bg-slate-100">

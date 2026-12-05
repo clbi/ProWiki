@@ -23,7 +23,7 @@ export function RestrictionsPanel({ pageId, onClose }: { pageId: string; onClose
   const update = (kind: 'view' | 'edit', list: RestrictionPrincipal[]) => save.mutate({ ...r, [kind]: list })
 
   return (
-    <aside className="w-96 shrink-0 rounded-lg border border-slate-200 bg-white p-4 text-sm" aria-label="Page restrictions">
+    <aside className="w-full shrink-0 rounded-lg lg:w-96 border border-slate-200 bg-white p-4 text-sm" aria-label="Page restrictions">
       <div className="flex items-center justify-between">
         <h2 className="font-semibold">Restrictions</h2>
         <button onClick={onClose} aria-label="Close restrictions" className="rounded p-1 hover:bg-slate-100">

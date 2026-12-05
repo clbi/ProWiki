@@ -170,7 +170,7 @@ function ItemTable({ space, query, limit }: { space: string; query: string; limi
   if (!q.data) return <p className="px-3 py-2 text-sm text-slate-400">Loading…</p>
   if (q.data.items.length === 0) return <p className="px-3 py-2 text-sm text-slate-500">No items match.</p>
   return (
-    <table className="w-full table-auto border-collapse text-left text-sm">
+    <div className="overflow-x-auto"><table className="w-full table-auto border-collapse text-left text-sm">
       <tbody>
         {q.data.items.map((it) => (
           <tr key={it.id} className="border-t border-slate-100 first:border-0">
@@ -199,7 +199,7 @@ function ItemTable({ space, query, limit }: { space: string; query: string; limi
           </tr>
         )}
       </tbody>
-    </table>
+    </table></div>
   )
 }
 

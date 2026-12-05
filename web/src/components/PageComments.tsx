@@ -250,7 +250,7 @@ function CommentRow({ c, ctx }: { c: PageComment; ctx: Ctx }) {
     <div className="flex gap-3">
       <Avatar user={c.author} size="md" />
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2 text-sm">
+        <div className="flex flex-wrap items-center gap-x-2 text-sm">
           <span className="font-medium">{c.author?.displayName ?? 'Unknown'}</span>
           <span className="text-xs text-slate-500">{new Date(c.createdAt).toLocaleString()}</span>
           {c.updatedAt !== c.createdAt && <span className="text-xs text-slate-400">(edited)</span>}

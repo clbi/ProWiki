@@ -49,7 +49,7 @@ export function Risks({ space, open, view }: { space: string; open: boolean; vie
       </div>
       <p className="mt-1 text-sm text-slate-500">Risks from every space you can see, scored on one matrix. Create risks as items of a risk type in a space.</p>
 
-      <div role="tablist" className="mt-4 mb-4 flex gap-4 border-b border-slate-200 text-sm">
+      <div role="tablist" className="mt-4 mb-4 flex gap-4 border-b border-slate-200 text-sm overflow-x-auto whitespace-nowrap">
         {(
           [
             ['register', 'Register'],

@@ -38,14 +38,14 @@ export function SearchPage({ q, kind, space, label }: { q: string; kind?: Search
     <div className="mx-auto max-w-4xl">
       <h1 className="text-2xl font-semibold tracking-tight">Search</h1>
       <form
-        className="mt-4 flex gap-2"
+        className="mt-4 flex flex-wrap gap-2"
         onSubmit={(e) => {
           e.preventDefault()
           go({ q: text.trim() })
         }}
       >
-        <Input aria-label="Search text" className="flex-1" value={text} onChange={(e) => setText(e.target.value)} placeholder="Words to find" />
-        <Select aria-label="Space" value={space ?? ''} onChange={(e) => go({ space: e.target.value })} className="w-56">
+        <Input aria-label="Search text" className="min-w-48 flex-1" value={text} onChange={(e) => setText(e.target.value)} placeholder="Words to find" />
+        <Select aria-label="Space" value={space ?? ''} onChange={(e) => go({ space: e.target.value })} className="w-full sm:w-56">
           <option value="">All spaces</option>
           {spaces.data?.spaces.map((s) => (
             <option key={s.key} value={s.key}>
@@ -66,7 +66,7 @@ export function SearchPage({ q, kind, space, label }: { q: string; kind?: Search
           </button>
         </div>
       )}
-      <div role="tablist" className="mt-4 mb-4 flex gap-4 border-b border-slate-200 text-sm">
+      <div role="tablist" className="mt-4 mb-4 flex gap-4 border-b border-slate-200 text-sm overflow-x-auto whitespace-nowrap">
         {kinds.map(([k, label]) => (
           <button
             key={label}
