@@ -25,6 +25,7 @@ import { Spaces } from './pages/Spaces'
 import { OAuthAuthorize } from './pages/OAuthAuthorize'
 import { Tokens } from './pages/Tokens'
 import { AiSettings } from './pages/AiSettings'
+import { SystemSettings } from './pages/SystemSettings'
 import { AccountSettings, ForgotPassword, SetPassword } from './pages/Password'
 import { Users } from './pages/Users'
 import { Import } from './pages/Import'
@@ -276,6 +277,7 @@ const timelineRoute = createRoute({
   },
 })
 const aiSettingsRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/ai', component: AiSettings })
+const systemSettingsRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/system', component: SystemSettings })
 const usersRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/users', component: Users })
 const importRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/import', component: Import })
 const accountRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/account', component: AccountSettings })
@@ -291,7 +293,7 @@ const reportRoute = createRoute({
 })
 const notificationSettingsRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/notifications', component: NotificationSettings })
 
-export const routeTree = rootRoute.addChildren([loginRoute, setPasswordRoute, forgotPasswordRoute, oauthAuthorizeRoute, appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, risksRoute, controlsRoute, wheelRoute, timelineRoute, searchRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, registerRoute, spaceControlsRoute, soaRoute, recurringRoute, spaceTimelineRoute, settingsRoute]), tokensRoute, aiSettingsRoute, notificationSettingsRoute, usersRoute, importRoute, accountRoute, reportRoute])])
+export const routeTree = rootRoute.addChildren([loginRoute, setPasswordRoute, forgotPasswordRoute, oauthAuthorizeRoute, appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, risksRoute, controlsRoute, wheelRoute, timelineRoute, searchRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, registerRoute, spaceControlsRoute, soaRoute, recurringRoute, spaceTimelineRoute, settingsRoute]), tokensRoute, aiSettingsRoute, systemSettingsRoute, notificationSettingsRoute, usersRoute, importRoute, accountRoute, reportRoute])])
 
 export function createAppRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient } })

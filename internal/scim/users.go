@@ -205,6 +205,9 @@ func (h *Handler) createUser(r *http.Request) (user, error) {
 		return u, err
 	}
 	role := h.DefaultRole
+	if h.Role != nil {
+		role = h.Role()
+	}
 	if !identity.ValidRole(role) {
 		role = identity.RoleMember
 	}

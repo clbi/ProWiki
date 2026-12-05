@@ -78,8 +78,11 @@ Run everything in containers with `docker compose up --build`.
 
 ## Configuration
 
-All configuration is through environment variables. For a production setup,
-follow the [deployment guide](docs/deployment.md).
+Configuration is through environment variables. Superadmins can also change
+the role of new users, session length, attachment limit, email (SMTP), digest
+hour and AI API keys in the app under Administration > System settings; a
+variable that is set always wins and shows as locked there. For a production
+setup, follow the [deployment guide](docs/deployment.md).
 
 | Variable | Default | Description |
 |---|---|---|
@@ -92,7 +95,7 @@ follow the [deployment guide](docs/deployment.md).
 | `PROWIKI_LOG_FORMAT` | `json` | `json` or `text`. |
 | `PROWIKI_SHUTDOWN_TIMEOUT` | `15s` | Grace period for in-flight requests on shutdown. |
 | `PROWIKI_DEV_MODE` | `false` | Development helpers, including a password-less sign-in form. Never enable in production. |
-| `PROWIKI_BOOTSTRAP_ADMIN_EMAIL` | | This user always gets the admin role at sign-in. Use it to set up a new install. With local accounts, ProWiki creates this user and logs a one-time link to set the password. |
+| `PROWIKI_BOOTSTRAP_ADMIN_EMAIL` | | This user always gets the superadmin role at sign-in. Use it to set up a new install. With local accounts, ProWiki creates this user and logs a one-time link to set the password. |
 | `PROWIKI_LOCAL_ACCOUNTS` | on when no OIDC provider is set | Email and password sign-in with accounts managed under Administration > Users. |
 | `PROWIKI_DEFAULT_ROLE` | `member` | Global role for users created at first sign-in (`member` or `guest`). |
 | `PROWIKI_SESSION_TTL` | `8h` | Session lifetime since last activity. |
@@ -103,7 +106,7 @@ follow the [deployment guide](docs/deployment.md).
 | `PROWIKI_SMTP_USERNAME`, `PROWIKI_SMTP_PASSWORD` | (empty) | SMTP login, if the server needs one. |
 | `PROWIKI_SMTP_FROM` | (required with a host) | Sender address, e.g. `ProWiki <prowiki@example.com>`. |
 | `PROWIKI_DIGEST_HOUR` | `7` | Hour of day (server time zone) when daily digests are sent. |
-| `PROWIKI_SECRET_KEY` | | Passphrase that encrypts stored access tokens, such as for issue sync. Required to connect GitLab, GitHub or Azure DevOps projects. Keep it stable: changing it makes stored tokens unreadable. |
+| `PROWIKI_SECRET_KEY` | | Passphrase that encrypts stored access tokens, such as for issue sync, and passwords and API keys saved under System settings. Required to connect GitLab, GitHub or Azure DevOps projects. Keep it stable: changing it makes stored tokens unreadable. |
 | `PROWIKI_WEBHOOK_ALLOW_PRIVATE` | `false` | Let outbound webhooks call private and loopback addresses. Off so space admins cannot reach internal services. |
 | `PROWIKI_ATTACHMENT_MAX_MB` | `25` | Largest file users can attach to pages and items. |
 | `PROWIKI_S3_BUCKET` | | Store attachment content in this S3-compatible bucket instead of Postgres. Files uploaded before stay where they are. |

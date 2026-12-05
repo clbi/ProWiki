@@ -164,7 +164,7 @@ func CanCreateSpace(p auth.Principal, membersMayCreate bool) bool {
 		return false
 	}
 	switch p.User.GlobalRole {
-	case identity.RoleAdmin:
+	case identity.RoleSuperadmin, identity.RoleAdmin:
 		return true
 	case identity.RoleMember:
 		return membersMayCreate

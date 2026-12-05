@@ -16,13 +16,18 @@ import (
 
 // Global roles.
 const (
-	RoleAdmin  = "admin"
-	RoleMember = "member"
-	RoleGuest  = "guest"
+	// RoleSuperadmin is an admin who also changes system settings, such as
+	// sign-in, email and AI, and who alone can grant the superadmin role.
+	RoleSuperadmin = "superadmin"
+	RoleAdmin      = "admin"
+	RoleMember     = "member"
+	RoleGuest      = "guest"
 )
 
 // ValidRole reports whether r is a global role.
-func ValidRole(r string) bool { return r == RoleAdmin || r == RoleMember || r == RoleGuest }
+func ValidRole(r string) bool {
+	return r == RoleSuperadmin || r == RoleAdmin || r == RoleMember || r == RoleGuest
+}
 
 // User is a ProWiki user.
 type User struct {
@@ -35,8 +40,11 @@ type User struct {
 	LastLoginAt *time.Time `json:"lastLoginAt,omitempty"`
 }
 
-// IsAdmin reports whether the user is a global admin.
-func (u User) IsAdmin() bool { return u.GlobalRole == RoleAdmin }
+// IsAdmin reports whether the user is a global admin or superadmin.
+func (u User) IsAdmin() bool { return u.GlobalRole == RoleAdmin || u.GlobalRole == RoleSuperadmin }
+
+// IsSuperadmin reports whether the user may change system settings.
+func (u User) IsSuperadmin() bool { return u.GlobalRole == RoleSuperadmin }
 
 // DB is satisfied by pgx.Tx, *pgxpool.Pool and *pgx.Conn.
 type DB interface {
@@ -122,7 +130,7 @@ func UpsertLogin(ctx context.Context, db DB, l Login, opts LoginOptions) (User, 
 		u, err = scanUser(db.QueryRow(ctx, `SELECT `+userColumns+` FROM users WHERE lower(email) = lower($1)`, l.Email))
 		if errors.Is(err, ErrNotFound) {
 			if isBootstrap {
-				role = RoleAdmin
+				role = RoleSuperadmin
 			}
 			u, err = scanUser(db.QueryRow(ctx, `
 				INSERT INTO users (email, display_name, global_role) VALUES ($1, $2, $3)
@@ -146,7 +154,7 @@ func UpsertLogin(ctx context.Context, db DB, l Login, opts LoginOptions) (User, 
 
 	newRole := u.GlobalRole
 	if isBootstrap {
-		newRole = RoleAdmin
+		newRole = RoleSuperadmin
 	}
 	before := u
 	u, err = scanUser(db.QueryRow(ctx, `

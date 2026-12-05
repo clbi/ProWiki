@@ -219,7 +219,7 @@ func (a *api) aiProvider(ctx context.Context, s settings.AI) (ai.Provider, error
 	if a.newProvider != nil {
 		return a.newProvider(ctx, s)
 	}
-	return defaultProvider(ctx, s, a.aiKeys)
+	return defaultProvider(ctx, s, a.aiKeys())
 }
 
 func (a *api) assistantPrompt(p auth.Principal, c *chatContext) string {
@@ -296,7 +296,7 @@ type aiRun struct {
 }
 
 func (a *api) handleListAIRuns(w http.ResponseWriter, r *http.Request) {
-	if _, ok := requireAdmin(w, r); !ok {
+	if _, ok := requireSuperadmin(w, r); !ok {
 		return
 	}
 	rows, err := a.pool.Query(r.Context(), `

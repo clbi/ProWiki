@@ -82,7 +82,7 @@ func TestIdentityAPI(t *testing.T) {
 	var me struct {
 		User struct{ GlobalRole string } `json:"user"`
 	}
-	if code := admin.do("GET", "/api/v1/me", "", &me); code != 200 || me.User.GlobalRole != "admin" {
+	if code := admin.do("GET", "/api/v1/me", "", &me); code != 200 || me.User.GlobalRole != "superadmin" {
 		t.Fatalf("admin /me: %d %+v", code, me)
 	}
 

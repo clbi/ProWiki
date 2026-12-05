@@ -279,7 +279,7 @@ func NeedsAdmin(m Matrix, r Risk) bool {
 
 // Approvers returns the users who may decide on accepting r.
 func Approvers(ctx context.Context, db identity.DB, m Matrix, spaceID string, r Risk) ([]string, error) {
-	q := `SELECT id::text FROM users WHERE status = 'active' AND global_role = 'admin'`
+	q := `SELECT id::text FROM users WHERE status = 'active' AND global_role IN ('admin', 'superadmin')`
 	if !NeedsAdmin(m, r) {
 		q += ` UNION SELECT u.id::text FROM users u WHERE u.status = 'active' AND (
 			EXISTS (SELECT 1 FROM space_members sm WHERE sm.space_id = $1 AND sm.role = 'admin' AND sm.principal_type = 'user' AND sm.principal_id = u.id)

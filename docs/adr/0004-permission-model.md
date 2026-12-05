@@ -7,7 +7,10 @@ Permissions must be set per space (project) and per page, like Confluence,
 and must apply equally to the UI, API, search, MCP and AI.
 
 ## Decision
-- Global roles: admin, member, guest.
+- Global roles: superadmin, admin, member, guest. Admins manage every
+  space, users and groups. Superadmins are admins who also change system
+  settings (sign-in, email, AI, SCIM, Graph sync) and alone grant or remove
+  the superadmin role (added 2026-12-05, see below).
 - Space roles granted to users or groups: viewer, editor, admin.
 - Page restrictions (view, edit) to users and groups. Restrictions are
   inherited down the page tree and only narrow access.
@@ -24,3 +27,12 @@ and must apply equally to the UI, API, search, MCP and AI.
   of CI.
 - Page moves and restriction changes must update effective access; this is
   done in the same transaction.
+
+## Addendum 2026-12-05: superadmin
+
+Settings that used to need environment variables can be changed in the app
+(Administration > System settings). These change how everyone signs in and
+where data goes, so they need a role above admin. Existing admins became
+superadmins in the migration, and the bootstrap admin is always a superadmin.
+An admin cannot change a superadmin's role, status or password, and the last
+active superadmin cannot be demoted.

@@ -16,7 +16,7 @@ func (a *api) scimRoutes(mux *http.ServeMux) {
 }
 
 func (a *api) handleListSCIMTokens(w http.ResponseWriter, r *http.Request) {
-	if _, ok := requireAdmin(w, r); !ok {
+	if _, ok := requireSuperadmin(w, r); !ok {
 		return
 	}
 	tokens, err := auth.ListSCIMTokens(r.Context(), a.pool)
@@ -31,7 +31,7 @@ func (a *api) handleListSCIMTokens(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) handleCreateSCIMToken(w http.ResponseWriter, r *http.Request) {
-	p, ok := requireAdmin(w, r)
+	p, ok := requireSuperadmin(w, r)
 	if !ok {
 		return
 	}
@@ -50,7 +50,7 @@ func (a *api) handleCreateSCIMToken(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) handleRevokeSCIMToken(w http.ResponseWriter, r *http.Request) {
-	if _, ok := requireAdmin(w, r); !ok {
+	if _, ok := requireSuperadmin(w, r); !ok {
 		return
 	}
 	if err := auth.RevokeSCIMToken(r.Context(), a.pool, r.PathValue("id")); err != nil {

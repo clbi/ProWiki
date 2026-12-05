@@ -79,7 +79,7 @@ func (a *api) handleAdminListUsers(w http.ResponseWriter, r *http.Request) {
 	for i := range users {
 		users[i].Providers = nonNil(users[i].Providers)
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"users": nonNil(users), "localAccounts": a.localAccounts, "emailEnabled": a.emailEnabled})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"users": nonNil(users), "localAccounts": a.localAccounts, "emailEnabled": a.emailEnabled()})
 }
 
 // passwordLink is returned when an admin invites a user or resets a password.
@@ -105,6 +105,10 @@ func (a *api) handleAdminCreateUser(w http.ResponseWriter, r *http.Request) {
 		SendEmail   *bool  `json:"sendEmail"`
 	}
 	if !httpx.DecodeJSON(w, r, &body) {
+		return
+	}
+	if body.GlobalRole == identity.RoleSuperadmin && !p.User.IsSuperadmin() {
+		httpx.WriteError(w, http.StatusForbidden, "forbidden", "only a superadmin can grant the superadmin role")
 		return
 	}
 	var u identity.User
@@ -140,8 +144,15 @@ func (a *api) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	if id == p.User.ID && ((body.GlobalRole != nil && *body.GlobalRole != identity.RoleAdmin) || (body.Status != nil && *body.Status != "active")) {
-		httpx.WriteError(w, http.StatusBadRequest, "invalid", "you cannot remove your own admin role or disable yourself")
+	if id == p.User.ID && ((body.GlobalRole != nil && *body.GlobalRole != p.User.GlobalRole) || (body.Status != nil && *body.Status != "active")) {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid", "you cannot change your own role or disable yourself")
+		return
+	}
+	if !a.canManageUser(w, r, p, id) {
+		return
+	}
+	if body.GlobalRole != nil && *body.GlobalRole == identity.RoleSuperadmin && !p.User.IsSuperadmin() {
+		httpx.WriteError(w, http.StatusForbidden, "forbidden", "only a superadmin can grant the superadmin role")
 		return
 	}
 	var u identity.User
@@ -173,6 +184,9 @@ func (a *api) handleAdminPasswordLink(w http.ResponseWriter, r *http.Request) {
 	if r.ContentLength != 0 && !httpx.DecodeJSON(w, r, &body) {
 		return
 	}
+	if !a.canManageUser(w, r, p, r.PathValue("id")) {
+		return
+	}
 	var u identity.User
 	var token, purpose string
 	err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
@@ -201,6 +215,25 @@ func (a *api) handleAdminPasswordLink(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, a.sendPasswordLink(r.Context(), u, token, purpose, body.SendEmail == nil || *body.SendEmail))
 }
 
+// canManageUser writes 403 and returns false when an admin who is not a
+// superadmin tries to change a superadmin, or set their password, which
+// would let them take over the account.
+func (a *api) canManageUser(w http.ResponseWriter, r *http.Request, p auth.Principal, id string) bool {
+	if p.User.IsSuperadmin() {
+		return true
+	}
+	u, err := identity.GetUser(r.Context(), a.pool, id)
+	if err != nil {
+		a.fail(w, r, err)
+		return false
+	}
+	if u.IsSuperadmin() {
+		httpx.WriteError(w, http.StatusForbidden, "forbidden", "only a superadmin can change a superadmin")
+		return false
+	}
+	return true
+}
+
 func (a *api) requireLocalAccounts(w http.ResponseWriter) bool {
 	if !a.localAccounts {
 		httpx.WriteError(w, http.StatusNotFound, "local_accounts_disabled", "local accounts are turned off; set PROWIKI_LOCAL_ACCOUNTS=true")
@@ -211,7 +244,7 @@ func (a *api) requireLocalAccounts(w http.ResponseWriter) bool {
 
 func (a *api) sendPasswordLink(ctx context.Context, u identity.User, token, purpose string, send bool) passwordLink {
 	out := passwordLink{Link: auth.PasswordLink(a.baseURL, token), Purpose: purpose}
-	if send && a.emailEnabled && a.mailer != nil {
+	if send && a.emailEnabled() && a.mailer != nil {
 		subject, body := auth.PasswordEmail(purpose, out.Link)
 		if err := a.mailer.Send(ctx, u.Email, subject, body); err != nil {
 			a.log.WarnContext(ctx, "could not email password link", "user", u.ID, "error", err)

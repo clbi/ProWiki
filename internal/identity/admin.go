@@ -124,13 +124,13 @@ func UpdateUser(ctx context.Context, db DB, id string, p UserPatch) (User, error
 	if after == before {
 		return before, nil
 	}
-	if before.GlobalRole == RoleAdmin && before.Status == "active" && (after.GlobalRole != RoleAdmin || after.Status != "active") {
+	if before.GlobalRole == RoleSuperadmin && before.Status == "active" && (after.GlobalRole != RoleSuperadmin || after.Status != "active") {
 		var others int
-		if err := db.QueryRow(ctx, `SELECT count(*) FROM users WHERE global_role = 'admin' AND status = 'active' AND id <> $1`, id).Scan(&others); err != nil {
+		if err := db.QueryRow(ctx, `SELECT count(*) FROM users WHERE global_role = 'superadmin' AND status = 'active' AND id <> $1`, id).Scan(&others); err != nil {
 			return User{}, err
 		}
 		if others == 0 {
-			return User{}, fmt.Errorf("%w: ProWiki needs at least one active administrator", ErrInvalid)
+			return User{}, fmt.Errorf("%w: ProWiki needs at least one active superadmin", ErrInvalid)
 		}
 	}
 	after, err = scanUser(db.QueryRow(ctx, `

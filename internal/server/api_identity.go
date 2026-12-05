@@ -224,6 +224,20 @@ func requireAdmin(w http.ResponseWriter, r *http.Request) (auth.Principal, bool)
 	return p, true
 }
 
+// requireSuperadmin is requireAdmin for system settings, such as sign-in,
+// email and AI, which only superadmins change.
+func requireSuperadmin(w http.ResponseWriter, r *http.Request) (auth.Principal, bool) {
+	p, ok := requireUser(w, r)
+	if !ok {
+		return p, false
+	}
+	if !p.User.IsSuperadmin() {
+		httpx.WriteError(w, http.StatusForbidden, "forbidden", "superadmin role required")
+		return p, false
+	}
+	return p, true
+}
+
 // fail maps domain errors to HTTP responses.
 func (a *api) fail(w http.ResponseWriter, r *http.Request, err error) {
 	switch {

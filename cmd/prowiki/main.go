@@ -14,7 +14,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/clbi/prowiki/internal/ai"
 	"github.com/clbi/prowiki/internal/attachments"
 	"github.com/clbi/prowiki/internal/audit"
 	"github.com/clbi/prowiki/internal/auth"
@@ -31,6 +30,7 @@ import (
 	"github.com/clbi/prowiki/internal/recurrences"
 	"github.com/clbi/prowiki/internal/secretbox"
 	"github.com/clbi/prowiki/internal/server"
+	"github.com/clbi/prowiki/internal/sysconfig"
 	"github.com/clbi/prowiki/internal/trackers"
 	"github.com/clbi/prowiki/internal/web"
 	"github.com/clbi/prowiki/internal/webhooks"
@@ -72,13 +72,15 @@ func run() error {
 			return err
 		}
 	}
-	var mailer notify.Mailer = notify.LogMailer{Log: func(to, subject string) {
-		log.Debug("email not sent: SMTP is not configured", "to", to, "subject", subject)
-	}}
-	if cfg.SMTPHost != "" {
-		mailer = notify.SMTP{Config: notify.SMTPConfig{Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername,
-			Password: cfg.SMTPPassword, From: cfg.SMTPFrom, TLS: cfg.SMTPTLS}}
+	// System settings: environment values, overridden by what superadmins
+	// save in the app. The store also sends email with the SMTP settings in
+	// effect.
+	system := sysconfig.New(cfg, os.Getenv, pool, log)
+	if err := system.Load(ctx); err != nil {
+		log.Warn("could not load system settings; using the environment", "error", err)
 	}
+	go system.Run(ctx)
+	var mailer notify.Mailer = system
 	if err := importer.MarkInterrupted(ctx, pool); err != nil {
 		log.Warn("could not mark interrupted imports", "error", err)
 	}
@@ -100,7 +102,7 @@ func run() error {
 		} else if n > 0 {
 			log.Info("created recurring items", "count", n)
 		}
-		if cfg.SMTPHost != "" && time.Now().Hour() == cfg.DigestHour {
+		if v := system.Current(); v.EmailEnabled() && time.Now().Hour() == v.DigestHour {
 			if err := notify.SendDigests(ctx, pool, mailer, cfg.BaseURL); err != nil && ctx.Err() == nil {
 				log.Warn("could not send notification digests", "error", err)
 			}
@@ -143,7 +145,8 @@ func run() error {
 		files.Store = store
 	}
 	authSvc := auth.NewService(cfg, pool, log)
-	authSvc.SetMailer(mailer, cfg.SMTPHost != "")
+	authSvc.SetMailer(mailer, true)
+	authSvc.SetSystem(system)
 	if graph != nil {
 		authSvc.SetGroupResolver(graph)
 	}
@@ -152,7 +155,7 @@ func run() error {
 	}
 	if cfg.LocalAccounts && cfg.BootstrapAdminEmail == "" && !cfg.DevMode {
 		var admins int
-		if err := pool.QueryRow(ctx, `SELECT count(*) FROM users WHERE global_role = 'admin'`).Scan(&admins); err == nil && admins == 0 {
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM users WHERE global_role = 'superadmin'`).Scan(&admins); err == nil && admins == 0 {
 			log.Warn("local accounts are on but there is no admin; set PROWIKI_BOOTSTRAP_ADMIN_EMAIL to create one")
 		}
 	}
@@ -173,17 +176,14 @@ func run() error {
 			Frontend: web.Handler(),
 			Version:  version,
 
-			MembersCanCreateSpaces: cfg.MembersCanCreateSpaces,
-			BaseURL:                cfg.BaseURL,
-			EmailEnabled:           cfg.SMTPHost != "",
-			Attachments:            files,
-			LocalAccounts:          cfg.LocalAccounts,
-			Mailer:                 mailer,
-			WebhookAllowPrivate:    cfg.WebhookAllowPrivate,
-			DefaultRole:            cfg.DefaultRole,
-			GraphSync:              graph,
-			Trackers:               issueSync,
-			AIKeys:                 ai.Keys{Anthropic: cfg.AnthropicAPIKey, OpenAI: cfg.OpenAIAPIKey, AzureOpenAI: cfg.AzureOpenAIAPIKey},
+			BaseURL:             cfg.BaseURL,
+			Attachments:         files,
+			LocalAccounts:       cfg.LocalAccounts,
+			Mailer:              mailer,
+			WebhookAllowPrivate: cfg.WebhookAllowPrivate,
+			GraphSync:           graph,
+			Trackers:            issueSync,
+			System:              system,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
