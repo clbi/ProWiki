@@ -1032,6 +1032,24 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/PageProperties" }
 
+  /spaces/{key}/contracts:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+    get:
+      operationId: contractRegister
+      summary: Contracts in the space with notice deadlines and linked vendors
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [contracts]
+                properties:
+                  contracts: { type: array, items: { $ref: "#/components/schemas/ContractRow" } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /spaces/{key}/page-register:
     parameters:
       - $ref: "#/components/parameters/SpaceKey"
@@ -1582,7 +1600,7 @@ paths:
                       type: object
                       properties:
                         id: { type: string, format: uuid }
-                        kind: { type: string, enum: [assigned, comment, status, mention, created] }
+                        kind: { type: string, enum: [assigned, comment, status, mention, created, updated, reminder] }
                         title: { type: string, example: SHOP-12 Pay with Swish }
                         body: { type: string, example: Anna moved it from Backlog to In progress }
                         link: { type: string, example: /spaces/SHOP/items/SHOP-12 }
@@ -1917,7 +1935,7 @@ paths:
               type: object
               required: [type, target]
               properties:
-                type: { type: string, enum: [blocks, relates_to, duplicates, mitigates, implements, evidence_for] }
+                type: { type: string, enum: [blocks, relates_to, duplicates, mitigates, implements, evidence_for, contract_for] }
                 target: { type: string, description: Target item key }
       responses:
         "200": { $ref: "#/components/responses/ItemView" }
@@ -4364,7 +4382,7 @@ components:
 
     SpaceType:
       type: string
-      enum: [product, management-system, team, general, support]
+      enum: [product, management-system, team, general, support, contracts]
 
     SpaceRole:
       type: string
@@ -4658,6 +4676,30 @@ components:
     Priority:
       type: string
       enum: [lowest, low, medium, high, highest]
+
+    ContractRow:
+      type: object
+      required: [key, title, spaceKey, status, statusCategory, owner, fields, noticeDeadline, daysToNotice, attention, vendors]
+      properties:
+        key: { type: string }
+        title: { type: string }
+        spaceKey: { type: string }
+        status: { type: string }
+        statusCategory: { type: string, enum: [todo, in_progress, done] }
+        owner: { allOf: [{ $ref: "#/components/schemas/UserRef" }], nullable: true, description: The contract owner field, or else the assignee }
+        fields: { type: object, additionalProperties: true, description: Custom field values the caller may see }
+        noticeDeadline: { type: string, format: date, nullable: true, description: End date minus the notice period }
+        daysToNotice: { type: integer, nullable: true, description: Days from today to the notice deadline; negative once passed }
+        attention: { type: string, enum: ["", notice, passed], description: For active and expiring contracts, notice in the reminder window and passed after the deadline }
+        vendors:
+          type: array
+          description: Items the contract is linked to with "is contract for"
+          items:
+            type: object
+            required: [key, title]
+            properties:
+              key: { type: string }
+              title: { type: string }
 
     UserRef:
       type: object

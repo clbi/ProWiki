@@ -14,6 +14,7 @@ system (Privacy).
 | [Managing risks](risks.md) | Risk owners and the security team: the register, scoring, treatment and acceptance |
 | [Controls and compliance](compliance.md) | Frameworks, controls, tests and the Statement of Applicability |
 | [Management systems and the annual wheel](management-systems.md) | ISMS and PIMS templates, recurring work, reviews |
+| [Contract management](contracts.md) | Contract owners, purchasing and legal: the register, approval, notice reminders and renewal |
 | [Customer support](support.md) | Support teams: tickets from email, replies, the FAQ and AI drafts |
 | [Integrations and automation](integrations.md) | GitLab, webhooks, automation rules and exports |
 | [AI assistant and MCP](ai.md) | Using the assistant and connecting Copilot or Claude |

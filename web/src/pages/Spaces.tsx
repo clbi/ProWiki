@@ -118,6 +118,12 @@ function CreateSpace({ onCancel }: { onCancel: () => void }) {
           (Mailboxes) once the space is created.
         </p>
       )}
+      {type === 'contracts' && (
+        <p className="text-sm text-slate-600">
+          A contract register with parties, value, term and notice period, an approval workflow, reminders before the notice deadline and automatic
+          renewal. Link contracts to suppliers with "is contract for".
+        </p>
+      )}
       {type === 'management-system' && (
         <fieldset className="min-w-0">
           <legend className="text-sm font-medium">Start from</legend>
