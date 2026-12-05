@@ -32,6 +32,16 @@ test('shows server version from the API', async () => {
   expect(await screen.findByText('ProWiki 1.2.3')).toBeInTheDocument()
 })
 
+test('shows the running build with a link to its commit', async () => {
+  mockApi({
+    '/meta': { name: 'ProWiki', version: 'ea09438', commit: 'ea09438abc', builtAt: '2026-12-05T10:00:00Z', startedAt: '2026-12-05T10:30:00Z' },
+  })
+  renderHome()
+  const link = await screen.findByRole('link', { name: 'ea09438' })
+  expect(link).toHaveAttribute('href', 'https://github.com/clbi/ProWiki/commit/ea09438abc')
+  expect(link.closest('p')).toHaveTextContent(/built .+ · running since /)
+})
+
 test('shows when the server is unreachable', async () => {
   mockApi({ '/meta': { error: { code: 'x', message: 'down' } } }, 503)
   renderHome()

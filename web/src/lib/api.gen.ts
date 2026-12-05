@@ -488,6 +488,12 @@ export type Member = {
 export type Meta = {
   name: string
   version: string
+  /** Git commit the server was built from */
+  commit: string
+  /** When the server binary was built */
+  builtAt: string
+  /** When the running server process started */
+  startedAt: string
 }
 
 export type NewItem = {

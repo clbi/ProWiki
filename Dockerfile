@@ -9,13 +9,15 @@ RUN mkdir -p ../internal/web/dist && npm run build
 
 FROM golang:1.26-alpine AS build
 ARG VERSION=dev
+ARG COMMIT=
+ARG BUILD_TIME=
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd/ cmd/
 COPY internal/ internal/
 COPY --from=web /src/internal/web/dist/ internal/web/dist/
-RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/prowiki ./cmd/prowiki
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.buildTime=${BUILD_TIME}" -o /out/prowiki ./cmd/prowiki
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/prowiki /prowiki

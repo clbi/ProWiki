@@ -37,6 +37,14 @@ type Auth interface {
 	Middleware(next http.Handler) http.Handler
 }
 
+// Build describes the running binary: the commit it was built from, when it
+// was built and when this process started.
+type Build struct {
+	Commit    string    // full git SHA; empty when unknown
+	BuiltAt   string    // RFC 3339; empty when unknown
+	StartedAt time.Time // zero when unknown
+}
+
 // Deps are the dependencies the HTTP layer needs.
 type Deps struct {
 	Log      *slog.Logger
@@ -45,6 +53,7 @@ type Deps struct {
 	Auth     Auth          // nil disables authentication (tests)
 	Frontend http.Handler
 	Version  string
+	Build    Build
 	// MembersCanCreateSpaces lets users with the member role create spaces.
 	MembersCanCreateSpaces bool
 	// BaseURL is the public URL, used to show webhook addresses.
@@ -128,7 +137,17 @@ func New(d Deps) http.Handler {
 	})
 
 	mux.HandleFunc("GET /api/v1/meta", func(w http.ResponseWriter, r *http.Request) {
-		httpx.WriteJSON(w, http.StatusOK, map[string]string{"name": "ProWiki", "version": d.Version})
+		m := map[string]string{"name": "ProWiki", "version": d.Version}
+		if d.Build.Commit != "" {
+			m["commit"] = d.Build.Commit
+		}
+		if d.Build.BuiltAt != "" {
+			m["builtAt"] = d.Build.BuiltAt
+		}
+		if !d.Build.StartedAt.IsZero() {
+			m["startedAt"] = d.Build.StartedAt.Format(time.RFC3339)
+		}
+		httpx.WriteJSON(w, http.StatusOK, m)
 	})
 	mux.HandleFunc("GET /api/v1/openapi.yaml", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/yaml")

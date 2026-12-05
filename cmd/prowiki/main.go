@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"syscall"
 	"time"
 
@@ -36,8 +37,34 @@ import (
 	"github.com/clbi/prowiki/internal/webhooks"
 )
 
-// version is set at build time with -ldflags "-X main.version=...".
-var version = "dev"
+// version, commit and buildTime are set at build time with
+// -ldflags "-X main.version=... -X main.commit=... -X main.buildTime=...".
+// When they are empty, the Go toolchain's VCS stamp fills them in.
+var (
+	version   = "dev"
+	commit    = ""
+	buildTime = ""
+)
+
+// startedAt is when this process started, shown as "running since".
+var startedAt = time.Now().UTC()
+
+// buildInfo returns the commit and build time, falling back to the VCS
+// stamp that `go build` records inside a git checkout.
+func buildInfo() (string, string) {
+	c, t := commit, buildTime
+	if bi, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range bi.Settings {
+			switch {
+			case s.Key == "vcs.revision" && c == "":
+				c = s.Value
+			case s.Key == "vcs.time" && t == "":
+				t = s.Value
+			}
+		}
+	}
+	return c, t
+}
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "version" {
@@ -166,6 +193,7 @@ func run() error {
 			"email", cfg.BootstrapAdminEmail, "link", link)
 	}
 
+	rev, built := buildInfo()
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
 		Handler: server.New(server.Deps{
@@ -175,6 +203,7 @@ func run() error {
 			Auth:     authSvc,
 			Frontend: web.Handler(),
 			Version:  version,
+			Build:    server.Build{Commit: rev, BuiltAt: built, StartedAt: startedAt},
 
 			BaseURL:             cfg.BaseURL,
 			Attachments:         files,
