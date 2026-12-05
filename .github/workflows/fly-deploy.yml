@@ -1,8 +1,9 @@
 name: Deploy demo to Fly.io
 
 # Deploys the demo in fly.toml after each new image from main, or on demand.
-# Needs repository secrets FLY_API_TOKEN (a Fly org token) and
-# PROWIKI_DATABASE_URL. Skips quietly when FLY_API_TOKEN is not set.
+# Needs the repository secret FLY_API_TOKEN (a Fly org token); skips quietly
+# when it is not set. PROWIKI_DATABASE_URL is only needed when the Fly app does
+# not hold that secret yet (first deploy); when set, it replaces Fly's value.
 # Never print secrets or the bootstrap admin link here: Actions logs are public.
 
 on:
@@ -34,9 +35,6 @@ jobs:
           if [ -z "$FLY_API_TOKEN" ]; then
             echo "FLY_API_TOKEN is not set; skipping deploy."
             echo "skip=true" >> "$GITHUB_OUTPUT"
-          elif [ -z "$DATABASE_URL" ]; then
-            echo "::error::PROWIKI_DATABASE_URL is not set."
-            exit 1
           fi
       - if: steps.check.outputs.skip != 'true'
         uses: actions/checkout@v4
@@ -54,14 +52,23 @@ jobs:
         if: steps.check.outputs.skip != 'true'
         run: |
           set +x
-          args=("PROWIKI_DATABASE_URL=$DATABASE_URL")
+          existing=$(flyctl secrets list --app "$APP")
+          args=()
+          if [ -n "$DATABASE_URL" ]; then
+            args+=("PROWIKI_DATABASE_URL=$DATABASE_URL")
+          elif ! grep -qw PROWIKI_DATABASE_URL <<< "$existing"; then
+            echo "::error::PROWIKI_DATABASE_URL is not set in the repository or on the Fly app."
+            exit 1
+          fi
           # Generate the encryption key once; changing it later breaks stored tokens.
-          if ! flyctl secrets list --app "$APP" | grep -qw PROWIKI_SECRET_KEY; then
+          if ! grep -qw PROWIKI_SECRET_KEY <<< "$existing"; then
             key=$(openssl rand -base64 32)
             echo "::add-mask::$key"
             args+=("PROWIKI_SECRET_KEY=$key")
           fi
-          flyctl secrets set --app "$APP" --stage "${args[@]}" > /dev/null
+          if [ ${#args[@]} -gt 0 ]; then
+            flyctl secrets set --app "$APP" --stage "${args[@]}" > /dev/null
+          fi
       - name: Deploy
         if: steps.check.outputs.skip != 'true'
         run: flyctl deploy --app "$APP" --ha=false --wait-timeout 300
