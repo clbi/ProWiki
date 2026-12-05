@@ -62,7 +62,7 @@ export function McpSettings() {
             Connect GitHub Copilot, Claude or another MCP client to <code className="rounded bg-slate-100 px-1 font-mono text-xs">{url}</code>. The
             client opens ProWiki in your browser so you can sign in and allow access; clients without sign-in support can use one of your tokens as a
             bearer token instead. The assistant sees and changes only what you can, and its changes are marked as MCP in the audit log.
-            {!info.data.write && ' An administrator has turned off tools that change data.'}
+            {!info.data.write && ' You can read through MCP; an administrator decides who may also change data.'}
           </p>
           <div className="mt-3 rounded-lg border border-slate-200 bg-white p-4">
             <div className="flex items-center justify-between text-sm">
@@ -99,7 +99,7 @@ export function McpSettings() {
           <Link to="/settings/ai" className="text-brand-600 hover:underline">
             AI settings
           </Link>{' '}
-          <span className="text-slate-500">(administrators): turn the MCP server, its write tools and the assistant on or off.</span>
+          <span className="text-slate-500">(administrators): turn the MCP server and the assistant on or off, and choose who may change data through MCP.</span>
         </p>
       )}
     </section>

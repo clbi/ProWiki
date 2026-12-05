@@ -94,7 +94,7 @@ func TestMCPServer(t *testing.T) {
 	}
 
 	s := mcpSession(t, srv.URL, newToken(t, alice, false))
-	if names := toolNames(t, s); !slices.Contains(names, "create_item") || !slices.Contains(names, "get_page") || len(names) != 11 {
+	if names := toolNames(t, s); !slices.Contains(names, "create_item") || !slices.Contains(names, "get_page") || len(names) != 14 {
 		t.Fatalf("tools: %v", names)
 	}
 
@@ -133,6 +133,40 @@ func TestMCPServer(t *testing.T) {
 	if text, isErr := call(t, s, "add_comment", map[string]any{"pageId": pg.ID, "body": "Looks good."}, nil); isErr {
 		t.Fatalf("page comment: %s", text)
 	}
+	// Pages and links.
+	var page struct{ Title, Text, URL string }
+	var newPage struct {
+		ID, URL string
+		Created bool
+	}
+	if text, isErr := call(t, s, "create_page", map[string]any{"space": "PROD", "title": "Swish runbook", "body": "# Setup\n\nGet a merchant id.", "parentId": pg.ID}, &newPage); isErr ||
+		!newPage.Created || !strings.HasSuffix(newPage.URL, "/spaces/PROD/pages/"+newPage.ID) {
+		t.Fatalf("create page: %s", text)
+	}
+	var edited struct {
+		Updated bool
+		Version int
+	}
+	if text, isErr := call(t, s, "update_page", map[string]any{"id": newPage.ID, "body": "Rotate the certificate yearly.", "mode": "append"}, &edited); isErr || !edited.Updated || edited.Version != 2 {
+		t.Fatalf("update page: %s", text)
+	}
+	if text, _ := call(t, s, "get_page", map[string]any{"id": newPage.ID}, &page); !strings.Contains(page.Text, "merchant id") || !strings.Contains(page.Text, "certificate yearly") {
+		t.Fatalf("appended page: %s", text)
+	}
+	if text, isErr := call(t, s, "update_page", map[string]any{"id": newPage.ID, "title": "Swish operations", "body": "Replaced."}, &edited); isErr || edited.Version != 3 {
+		t.Fatalf("replace page: %s", text)
+	}
+	if text, _ := call(t, s, "get_page", map[string]any{"id": newPage.ID}, &page); page.Title != "Swish operations" || page.Text != "Replaced." {
+		t.Fatalf("replaced page: %s", text)
+	}
+	call(t, s, "create_item", map[string]any{"space": "PROD", "type": "story", "title": "Refunds"}, &created)
+	if text, isErr := call(t, s, "link_items", map[string]any{"key": "PROD-1", "type": "blocks", "target": created.Key}, nil); isErr {
+		t.Fatalf("link: %s", text)
+	}
+	if text, isErr := call(t, s, "link_items", map[string]any{"key": "PROD-1", "type": "blocks", "target": "PROD-99"}, nil); !isErr {
+		t.Fatalf("link to missing item: %s", text)
+	}
+
 	var found struct {
 		Items []struct{ Key, Priority string }
 	}
@@ -148,7 +182,7 @@ func TestMCPServer(t *testing.T) {
 	if text, _ := call(t, s, "search", map[string]any{"query": "swish"}, &hits); len(hits.Results) < 2 {
 		t.Fatalf("search: %s", text)
 	}
-	var page struct{ Title, Text, URL string }
+	page = struct{ Title, Text, URL string }{}
 	if text, _ := call(t, s, "get_page", map[string]any{"id": pg.ID}, &page); page.Text != "Pay with Swish." || !strings.HasSuffix(page.URL, "/spaces/PROD/pages/"+pg.ID) {
 		t.Fatalf("page: %s", text)
 	}
@@ -182,6 +216,12 @@ func TestMCPServer(t *testing.T) {
 	if text, isErr := call(t, bs, "create_item", map[string]any{"space": "PROD", "type": "story", "title": "x"}, nil); !isErr {
 		t.Fatalf("bob create: %s", text)
 	}
+	if text, isErr := call(t, bs, "update_page", map[string]any{"id": pg.ID, "body": "x"}, nil); !isErr {
+		t.Fatalf("bob edits page: %s", text)
+	}
+	if text, isErr := call(t, bs, "create_page", map[string]any{"space": "PROD", "title": "x"}, nil); !isErr {
+		t.Fatalf("bob creates page: %s", text)
+	}
 
 	// Read-only tokens only get read tools.
 	ro := mcpSession(t, srv.URL, newToken(t, alice, true))
@@ -190,6 +230,38 @@ func TestMCPServer(t *testing.T) {
 	}
 	if res, err := ro.CallTool(t.Context(), &mcp.CallToolParams{Name: "create_item", Arguments: map[string]any{}}); err == nil && !res.IsError {
 		t.Fatal("read-only token created an item")
+	}
+
+	// Only members of chosen groups may change data.
+	var grp struct{ ID string }
+	if code := admin.do("POST", "/api/v1/groups", `{"name":"MCP writers"}`, &grp); code != http.StatusCreated {
+		t.Fatalf("group: %d", code)
+	}
+	if code := admin.do("PUT", "/api/v1/admin/ai-settings", `{"mcpEnabled":true,"mcpWrite":true,"mcpWriteAccess":"nobody"}`, nil); code != http.StatusBadRequest {
+		t.Fatalf("bad access: %d", code)
+	}
+	if code := admin.do("PUT", "/api/v1/admin/ai-settings", `{"mcpEnabled":true,"mcpWrite":true,"mcpWriteAccess":"groups","mcpWriteGroups":["`+grp.ID+`"]}`, nil); code != 200 {
+		t.Fatalf("groups setting: %d", code)
+	}
+	aliceTok := newToken(t, alice, false)
+	if names := toolNames(t, mcpSession(t, srv.URL, aliceTok)); slices.Contains(names, "create_item") || len(names) != 7 {
+		t.Fatalf("not granted: %v", names)
+	}
+	if res, err := mcpSession(t, srv.URL, aliceTok).CallTool(t.Context(), &mcp.CallToolParams{Name: "create_item", Arguments: map[string]any{"space": "PROD", "type": "story", "title": "x"}}); err == nil && !res.IsError {
+		t.Fatal("ungranted user created an item")
+	}
+	var grantInfo struct{ Write bool }
+	if alice.do("GET", "/api/v1/mcp", "", &grantInfo); grantInfo.Write {
+		t.Fatal("info says alice may write")
+	}
+	if code := admin.do("POST", "/api/v1/groups/"+grp.ID+"/members", `{"userId":"`+me.User.ID+`"}`, nil); code >= 300 {
+		t.Fatalf("add member: %d", code)
+	}
+	if names := toolNames(t, mcpSession(t, srv.URL, aliceTok)); !slices.Contains(names, "update_page") || len(names) != 14 {
+		t.Fatalf("granted: %v", names)
+	}
+	if alice.do("GET", "/api/v1/mcp", "", &grantInfo); !grantInfo.Write {
+		t.Fatal("info says alice may not write")
 	}
 
 	// Admin switches.
@@ -215,7 +287,7 @@ func TestMCPServer(t *testing.T) {
 	if code := (&apiClient{t: t, h: h, bearer: tok}).do("POST", "/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, nil); code != http.StatusForbidden {
 		t.Fatalf("mcp off: %d", code)
 	}
-	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM audit_log WHERE action = 'settings.update'`).Scan(&n); err != nil || n != 2 {
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM audit_log WHERE action = 'settings.update'`).Scan(&n); err != nil || n != 3 {
 		t.Fatalf("settings audit: %d %v", n, err)
 	}
 }

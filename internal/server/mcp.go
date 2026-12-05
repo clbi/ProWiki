@@ -67,7 +67,7 @@ func (a *api) mcpHandler(apiHandler http.Handler) http.Handler {
 			return
 		}
 		p.AI = true // spaces that opted out of AI stay hidden
-		req := mcpRequest{principal: p, writes: s.MCPWrite && !p.ReadOnly}
+		req := mcpRequest{principal: p, writes: s.MCPWriteAllowed(p.GroupIDs) && !p.ReadOnly}
 		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), mcpCtxKey{}, req)))
 	})
 }
