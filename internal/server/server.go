@@ -212,6 +212,7 @@ func New(d Deps) http.Handler {
 		a.attachmentRoutes(mux)
 		a.pageTemplateRoutes(mux)
 		a.riskRoutes(mux)
+		a.contractRoutes(mux)
 		a.controlRoutes(mux)
 		a.recurrenceRoutes(mux)
 		a.timelineRoutes(mux)

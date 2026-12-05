@@ -20,6 +20,7 @@ import (
 	"github.com/clbi/prowiki/internal/auth"
 	"github.com/clbi/prowiki/internal/automation"
 	"github.com/clbi/prowiki/internal/config"
+	"github.com/clbi/prowiki/internal/contracts"
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/gitlab"
 	"github.com/clbi/prowiki/internal/graphsync"
@@ -131,6 +132,11 @@ func run() error {
 			log.Warn("could not create recurring items", "error", err)
 		} else if n > 0 {
 			log.Info("created recurring items", "count", n)
+		}
+		if n, err := contracts.Remind(ctx, pool, log, time.Now().UTC()); err != nil && ctx.Err() == nil {
+			log.Warn("could not check contract deadlines", "error", err)
+		} else if n > 0 {
+			log.Info("contract reminders and renewals", "count", n)
 		}
 		if v := system.Current(); v.EmailEnabled() && time.Now().Hour() == v.DigestHour {
 			if err := notify.SendDigests(ctx, pool, mailer, cfg.BaseURL); err != nil && ctx.Err() == nil {

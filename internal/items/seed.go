@@ -120,6 +120,74 @@ func TicketType() ItemType {
 		}}
 }
 
+// ContractWorkflow takes a contract from draft through review and approval
+// to active. Package contracts moves active contracts to Expiring when the
+// notice deadline nears, renews those that renew automatically, and moves
+// the rest to Expired after the end date.
+func ContractWorkflow() Workflow {
+	admin := "admin"
+	return Workflow{
+		Name: "Contract",
+		Statuses: []Status{
+			{Name: "Draft", Category: CategoryTodo},
+			{Name: "In review", Category: CategoryInProgress},
+			{Name: "Awaiting approval", Category: CategoryInProgress},
+			{Name: "Active", Category: CategoryInProgress},
+			{Name: "Expiring", Category: CategoryInProgress},
+			{Name: "Renewed", Category: CategoryDone},
+			{Name: "Terminated", Category: CategoryDone},
+			{Name: "Expired", Category: CategoryDone},
+		},
+		Transitions: []Transition{
+			{To: "Draft"}, {To: "In review"},
+			{To: "Awaiting approval", Name: "Send for approval", RequiredFields: []string{"counterparty", "start_date"}},
+			{From: "Awaiting approval", To: "Active", Name: "Approve", RequiredRole: &admin, RequiredFields: []string{"counterparty", "start_date"}},
+			{From: "Active", To: "Expiring"},
+			{From: "Expiring", To: "Active", Name: "Extend"},
+			{From: "Active", To: "Renewed", Name: "Renew"}, {From: "Expiring", To: "Renewed", Name: "Renew"},
+			{To: "Terminated", Name: "Terminate"},
+			{From: "Active", To: "Expired"}, {From: "Expiring", To: "Expired"},
+		},
+	}
+}
+
+// Contract field keys that package contracts reads.
+const (
+	ContractStartDate    = "start_date"
+	ContractEndDate      = "end_date"
+	ContractNoticeMonths = "notice_months"
+	ContractAutoRenew    = "auto_renew"
+	ContractRenewMonths  = "renewal_months"
+	ContractRemindDays   = "reminder_days"
+	ContractOwner        = "contract_owner"
+)
+
+// ContractType is the item type of contracts.
+func ContractType() ItemType {
+	return ItemType{Key: "contract", Name: "Contract", Color: "blue",
+		Description: "An agreement with a customer, supplier or partner: parties, value, term, notice period and renewal. Link it to the vendor with \"is contract for\".",
+		Fields: []FieldDef{
+			{Key: "counterparty", Name: "Counterparty", Type: "text", Required: true},
+			{Key: "contract_kind", Name: "Contract type", Type: "select",
+				Options: []string{"Customer", "Supplier", "Partner", "License", "Lease", "NDA", "Data processing agreement", "Employment", "Other"}},
+			{Key: ContractOwner, Name: "Contract owner", Type: "user"},
+			{Key: "reference", Name: "Contract number", Type: "text"},
+			{Key: "value", Name: "Contract value", Type: "number"},
+			{Key: "currency", Name: "Currency", Type: "select", Options: []string{"SEK", "EUR", "USD", "NOK", "DKK", "GBP", "Other"}},
+			{Key: "billing", Name: "Billing", Type: "select", Options: []string{"One-off", "Monthly", "Quarterly", "Yearly"}},
+			{Key: "signed_date", Name: "Signed", Type: "date"},
+			{Key: ContractStartDate, Name: "Start date", Type: "date"},
+			{Key: ContractEndDate, Name: "End date", Type: "date"},
+			{Key: ContractNoticeMonths, Name: "Notice period (months)", Type: "number"},
+			{Key: ContractAutoRenew, Name: "Renews automatically?", Type: "yes_no"},
+			{Key: ContractRenewMonths, Name: "Renewal term (months)", Type: "number"},
+			{Key: ContractRemindDays, Name: "Remind days before notice deadline", Type: "number"},
+			{Key: "document_url", Name: "Signed document", Type: "url"},
+			{Key: "personal_data", Name: "Counterparty processes personal data for us?", Type: "yes_no",
+				CreatesType: "task", CreatesTitle: "Data processing agreement: {{title}}"},
+		}}
+}
+
 func simpleWorkflow() Workflow {
 	return Workflow{
 		Name:        "Simple",
@@ -178,6 +246,13 @@ func SeedDefaults(ctx context.Context, db identity.DB, spaceID, spaceType string
 	case "support":
 		wf = supportWorkflow()
 		types = []ItemType{TicketType()}
+	case "contracts":
+		// Contracts create follow-up tasks, so the task type comes first.
+		if err := seedTasks(ctx, db, spaceID); err != nil {
+			return err
+		}
+		wf = ContractWorkflow()
+		types = []ItemType{ContractType()}
 	default:
 		wf = simpleWorkflow()
 		types = []ItemType{{Key: "task", Name: "Task", Color: "sky"}}
@@ -196,14 +271,20 @@ func SeedDefaults(ctx context.Context, db identity.DB, spaceID, spaceType string
 	case "product":
 		return SeedDiscovery(ctx, db, spaceID)
 	case "support":
-		// Internal follow-up work, such as a bug to fix, has its own flow.
-		w, err := CreateWorkflow(ctx, db, spaceID, simpleWorkflow())
-		if err != nil {
-			return fmt.Errorf("seed task workflow: %w", err)
-		}
-		if _, err := CreateType(ctx, db, spaceID, ItemType{Key: "task", Name: "Task", Color: "slate", WorkflowID: w.ID}); err != nil {
-			return fmt.Errorf("seed item type task: %w", err)
-		}
+		return seedTasks(ctx, db, spaceID)
+	}
+	return nil
+}
+
+// seedTasks adds a Task type with its own simple workflow, for internal
+// follow-up work such as a bug to fix or an agreement to sign.
+func seedTasks(ctx context.Context, db identity.DB, spaceID string) error {
+	w, err := CreateWorkflow(ctx, db, spaceID, simpleWorkflow())
+	if err != nil {
+		return fmt.Errorf("seed task workflow: %w", err)
+	}
+	if _, err := CreateType(ctx, db, spaceID, ItemType{Key: "task", Name: "Task", Color: "slate", WorkflowID: w.ID}); err != nil {
+		return fmt.Errorf("seed item type task: %w", err)
 	}
 	return nil
 }

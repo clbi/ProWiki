@@ -7,6 +7,7 @@ export const spaceTypeLabel: Record<Space['type'], string> = {
   team: 'Team',
   general: 'General',
   support: 'Support',
+  contracts: 'Contracts',
   vendors: 'Vendor management',
 }
 

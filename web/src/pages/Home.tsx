@@ -98,7 +98,7 @@ export function Home() {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate">{e.title}</span>
                   <span className="text-xs text-slate-500">
-                    {e.spaceKey} · {e.kind === 'recurrence' ? e.category || 'Recurring' : e.kind === 'page_review' ? 'Page review' : 'Risk review'}
+                    {e.spaceKey} · {e.kind === 'recurrence' ? e.category || 'Recurring' : e.kind === 'page_review' ? 'Page review' : e.kind === 'risk_review' ? 'Risk review' : 'Contract'}
                   </span>
                 </span>
               </li>

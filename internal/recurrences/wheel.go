@@ -14,7 +14,7 @@ type Event struct {
 	Date         string  `json:"date"`
 	Title        string  `json:"title"`
 	Category     string  `json:"category"`
-	Kind         string  `json:"kind"` // recurrence, page_review or risk_review
+	Kind         string  `json:"kind"` // recurrence, page_review, risk_review, contract_notice or contract_end
 	SpaceKey     string  `json:"spaceKey"`
 	ItemKey      *string `json:"itemKey,omitempty"`
 	PageID       *string `json:"pageId,omitempty"`
@@ -29,6 +29,7 @@ type Event struct {
 const (
 	CategoryPageReviews = "Page reviews"
 	CategoryRiskReviews = "Risk reviews"
+	CategoryContracts   = "Contracts"
 )
 
 // Wheel lists a year's events in spaces matching cond (an authz.SpaceFilter
@@ -115,7 +116,19 @@ func Wheel(ctx context.Context, db identity.DB, cond, itemCond string, args []an
 		UNION ALL
 		SELECT 'risk_review', NULL, s.key || '-' || i.number, to_char(k.review_date, 'YYYY-MM-DD'), i.title, s.key, st.name, st.category = 'done'
 			FROM risks k JOIN items i ON i.id = k.item_id JOIN spaces s ON s.id = i.space_id JOIN statuses st ON st.id = i.status_id
-			WHERE `+where+` AND `+itemCond+` AND i.deleted_at IS NULL AND k.review_date BETWEEN `+pFirst+` AND `+pLast, args...)
+			WHERE `+where+` AND `+itemCond+` AND i.deleted_at IS NULL AND k.review_date BETWEEN `+pFirst+` AND `+pLast+`
+		UNION ALL
+		SELECT c.kind, NULL, s.key || '-' || i.number, to_char(c.date, 'YYYY-MM-DD'), i.title, s.key, st.name, st.category = 'done'
+			FROM items i JOIN item_types t ON t.id = i.type_id AND t.key = 'contract'
+			JOIN spaces s ON s.id = i.space_id JOIN statuses st ON st.id = i.status_id
+			CROSS JOIN LATERAL (
+				SELECT 'contract_end' AS kind, (i.fields->>'end_date')::date AS date
+				UNION ALL
+				SELECT 'contract_notice', (i.fields->>'end_date')::date - make_interval(months => round((i.fields->>'notice_months')::numeric)::int)
+				WHERE jsonb_typeof(i.fields->'notice_months') = 'number' AND (i.fields->>'notice_months')::numeric BETWEEN 1 AND 9999
+			) c
+			WHERE `+where+` AND `+itemCond+` AND i.deleted_at IS NULL AND i.fields->>'end_date' ~ '^\d{4}-\d{2}-\d{2}$'
+				AND c.date BETWEEN `+pFirst+` AND `+pLast, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -125,11 +138,18 @@ func Wheel(ctx context.Context, db identity.DB, cond, itemCond string, args []an
 		if err := rows.Scan(&e.Kind, &e.PageID, &e.ItemKey, &e.Date, &e.Title, &e.SpaceKey, &e.Status, &e.Done); err != nil {
 			return nil, err
 		}
-		e.Category = CategoryPageReviews
-		if e.Kind == "risk_review" {
+		switch e.Kind {
+		case "risk_review":
 			e.Category = CategoryRiskReviews
 			e.Title = "Review risk: " + e.Title
-		} else {
+		case "contract_notice":
+			e.Category = CategoryContracts
+			e.Title = "Notice deadline: " + e.Title
+		case "contract_end":
+			e.Category = CategoryContracts
+			e.Title = "Contract ends: " + e.Title
+		default:
+			e.Category = CategoryPageReviews
 			e.Title = "Review page: " + e.Title
 		}
 		out = append(out, e)
