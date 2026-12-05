@@ -84,17 +84,19 @@ func run() error {
 	if err := importer.MarkInterrupted(ctx, pool); err != nil {
 		log.Warn("could not mark interrupted imports", "error", err)
 	}
-	var graph *graphsync.Syncer
-	for _, p := range cfg.OIDCProviders {
-		if p.GraphSync {
-			if graph == nil {
-				graph = &graphsync.Syncer{Pool: pool, Log: log}
+	// Group sync from Microsoft Graph for Entra providers that have it on,
+	// including providers added in the app.
+	graph := &graphsync.Syncer{Pool: pool, Log: log, ProvidersFunc: func() []graphsync.Provider {
+		var out []graphsync.Provider
+		for _, p := range system.Current().Providers {
+			if p.GraphSync {
+				out = append(out, graphsync.Provider{ID: p.ID, TenantID: p.TenantID, ClientID: p.ClientID, ClientSecret: p.ClientSecret})
 			}
-			graph.Providers = append(graph.Providers, graphsync.Provider{ID: p.ID, TenantID: p.TenantID, ClientID: p.ClientID, ClientSecret: p.ClientSecret})
 		}
-	}
+		return out
+	}}
 	go maintain(ctx, pool, log, func(ctx context.Context) {
-		if graph != nil {
+		if len(graph.List()) > 0 {
 			graph.Sync(ctx)
 		}
 		if n, err := recurrences.Generate(ctx, pool, log, time.Now().UTC()); err != nil && ctx.Err() == nil {
@@ -147,13 +149,11 @@ func run() error {
 	authSvc := auth.NewService(cfg, pool, log)
 	authSvc.SetMailer(mailer, true)
 	authSvc.SetSystem(system)
-	if graph != nil {
-		authSvc.SetGroupResolver(graph)
-	}
-	if len(cfg.OIDCProviders) == 0 && !cfg.LocalAccounts && !cfg.DevMode {
+	authSvc.SetGroupResolver(graph)
+	if v := system.Current(); len(v.Providers) == 0 && !v.LocalAccounts && !cfg.DevMode {
 		log.Warn("no way to sign in: set PROWIKI_OIDC_PROVIDERS or PROWIKI_LOCAL_ACCOUNTS=true")
 	}
-	if cfg.LocalAccounts && cfg.BootstrapAdminEmail == "" && !cfg.DevMode {
+	if system.Current().LocalAccounts && cfg.BootstrapAdminEmail == "" && !cfg.DevMode {
 		var admins int
 		if err := pool.QueryRow(ctx, `SELECT count(*) FROM users WHERE global_role = 'superadmin'`).Scan(&admins); err == nil && admins == 0 {
 			log.Warn("local accounts are on but there is no admin; set PROWIKI_BOOTSTRAP_ADMIN_EMAIL to create one")

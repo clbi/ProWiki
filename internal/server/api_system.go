@@ -1,10 +1,14 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/mail"
 	"strings"
+	"time"
+
+	"github.com/clbi/prowiki/internal/auth"
 
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/sysconfig"
@@ -16,6 +20,25 @@ func (a *api) systemRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/admin/system-settings", a.handleGetSystemSettings)
 	mux.HandleFunc("PUT /api/v1/admin/system-settings", a.handleSetSystemSettings)
 	mux.HandleFunc("POST /api/v1/admin/system-settings/test-email", a.handleTestEmail)
+	mux.HandleFunc("PUT /api/v1/admin/system-settings/providers/{id}", a.handleSaveProvider)
+	mux.HandleFunc("DELETE /api/v1/admin/system-settings/providers/{id}", a.handleDeleteProvider)
+	mux.HandleFunc("POST /api/v1/admin/system-settings/providers/check", a.handleCheckIssuer)
+}
+
+type providerView struct {
+	ID          string   `json:"id"`
+	Type        string   `json:"type"`
+	Name        string   `json:"name"`
+	Issuer      string   `json:"issuer"`
+	TenantID    string   `json:"tenantId"`
+	ClientID    string   `json:"clientId"`
+	GroupsClaim string   `json:"groupsClaim"`
+	Scopes      []string `json:"scopes"`
+	GraphSync   bool     `json:"graphSync"`
+	// FromEnv marks providers set with environment variables.
+	FromEnv bool `json:"fromEnv"`
+	// CallbackURL is the redirect URI to register at the provider.
+	CallbackURL string `json:"callbackUrl"`
 }
 
 type systemSMTPView struct {
@@ -35,6 +58,10 @@ type systemSettingsView struct {
 	AttachmentMaxMB        int            `json:"attachmentMaxMb"`
 	DigestHour             int            `json:"digestHour"`
 	SMTP                   systemSMTPView `json:"smtp"`
+	// LocalAccounts allows email and password sign-in.
+	LocalAccounts bool `json:"localAccounts"`
+	// Providers are the OIDC identity providers; client secrets are never returned.
+	Providers []providerView `json:"providers"`
 	// APIKeys tells which model provider keys are set; keys are never returned.
 	APIKeys map[string]bool `json:"apiKeys"`
 	// Locked maps settings fixed by an environment variable to its name.
@@ -45,7 +72,7 @@ type systemSettingsView struct {
 }
 
 var systemSettingNames = []string{sysconfig.DefaultRole, sysconfig.MembersCanCreateSpaces, sysconfig.SessionTTL, sysconfig.AttachmentMax,
-	sysconfig.DigestHour, sysconfig.Email, sysconfig.AnthropicAPIKey, sysconfig.OpenAIAPIKey, sysconfig.AzureOpenAIAPIKey}
+	sysconfig.DigestHour, sysconfig.LocalAccounts, sysconfig.Email, sysconfig.AnthropicAPIKey, sysconfig.OpenAIAPIKey, sysconfig.AzureOpenAIAPIKey}
 
 func (a *api) systemSettingsView() systemSettingsView {
 	v := a.sys.Current()
@@ -59,8 +86,15 @@ func (a *api) systemSettingsView() systemSettingsView {
 			sysconfig.OpenAIAPIKey:      v.OpenAIAPIKey != "",
 			sysconfig.AzureOpenAIAPIKey: v.AzureOpenAIAPIKey != "",
 		},
+		LocalAccounts:  v.LocalAccounts,
+		Providers:      []providerView{},
 		Locked:         map[string]string{},
 		SecretsEnabled: a.sys.SecretsEnabled(),
+	}
+	for _, p := range v.Providers {
+		out.Providers = append(out.Providers, providerView{ID: p.ID, Type: p.Type, Name: p.Name, Issuer: p.Issuer, TenantID: p.TenantID,
+			ClientID: p.ClientID, GroupsClaim: p.GroupsClaim, Scopes: nonNil(p.Scopes), GraphSync: p.GraphSync, FromEnv: p.FromEnv,
+			CallbackURL: a.baseURL + "/auth/callback/" + p.ID})
 	}
 	if out.SMTP.TLS == "" {
 		out.SMTP.TLS = "starttls"
@@ -81,27 +115,88 @@ func (a *api) handleGetSystemSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) handleSetSystemSettings(w http.ResponseWriter, r *http.Request) {
-	p, ok := requireSuperadmin(w, r)
+	p, ok := requireSystemWrite(w, r)
 	if !ok {
-		return
-	}
-	if p.ReadOnly {
-		httpx.WriteError(w, http.StatusForbidden, "forbidden", "this token is read-only")
 		return
 	}
 	var body sysconfig.Patch
 	if !httpx.DecodeJSON(w, r, &body) {
 		return
 	}
-	if _, err := a.sys.Update(r.Context(), a.pool, body, p.User.ID); err != nil {
-		if errors.Is(err, sysconfig.ErrInvalid) {
-			httpx.WriteError(w, http.StatusBadRequest, "invalid", strings.TrimPrefix(err.Error(), sysconfig.ErrInvalid.Error()+": "))
-			return
-		}
+	_, err := a.sys.Update(r.Context(), a.pool, body, p.User.ID)
+	a.systemSettingsResult(w, r, err)
+}
+
+func (a *api) systemSettingsResult(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, sysconfig.ErrInvalid):
+		httpx.WriteError(w, http.StatusBadRequest, "invalid", strings.TrimPrefix(err.Error(), sysconfig.ErrInvalid.Error()+": "))
+	case errors.Is(err, sysconfig.ErrNotFound):
+		httpx.WriteError(w, http.StatusNotFound, "not_found", "no such identity provider")
+	case err != nil:
 		a.fail(w, r, err)
+	default:
+		httpx.WriteJSON(w, http.StatusOK, a.systemSettingsView())
+	}
+}
+
+// requireSystemWrite is requireSuperadmin for changes.
+func requireSystemWrite(w http.ResponseWriter, r *http.Request) (auth.Principal, bool) {
+	p, ok := requireSuperadmin(w, r)
+	if ok && p.ReadOnly {
+		httpx.WriteError(w, http.StatusForbidden, "forbidden", "this token is read-only")
+		return p, false
+	}
+	return p, ok
+}
+
+func (a *api) handleSaveProvider(w http.ResponseWriter, r *http.Request) {
+	p, ok := requireSystemWrite(w, r)
+	if !ok {
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, a.systemSettingsView())
+	var body sysconfig.ProviderInput
+	if !httpx.DecodeJSON(w, r, &body) {
+		return
+	}
+	body.ID = r.PathValue("id")
+	_, err := a.sys.SaveProvider(r.Context(), a.pool, body, p.User.ID)
+	a.systemSettingsResult(w, r, err)
+}
+
+func (a *api) handleDeleteProvider(w http.ResponseWriter, r *http.Request) {
+	p, ok := requireSystemWrite(w, r)
+	if !ok {
+		return
+	}
+	_, err := a.sys.DeleteProvider(r.Context(), a.pool, r.PathValue("id"), p.User.ID)
+	a.systemSettingsResult(w, r, err)
+}
+
+// handleCheckIssuer fetches the provider's OpenID configuration, so a
+// superadmin can check the issuer before people try to sign in.
+func (a *api) handleCheckIssuer(w http.ResponseWriter, r *http.Request) {
+	if _, ok := requireSuperadmin(w, r); !ok {
+		return
+	}
+	var body struct {
+		Issuer string `json:"issuer"`
+	}
+	if !httpx.DecodeJSON(w, r, &body) {
+		return
+	}
+	issuer := strings.TrimRight(strings.TrimSpace(body.Issuer), "/")
+	if !strings.HasPrefix(issuer, "https://") && !strings.HasPrefix(issuer, "http://") {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid", "the issuer must be an http or https URL")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	if err := auth.CheckIssuer(ctx, issuer); err != nil {
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 // handleTestEmail sends a test message with the email settings in effect,

@@ -31,14 +31,25 @@ func (s *Service) SetMailer(m Mailer, emailEnabled bool) {
 }
 
 // LocalAccounts reports whether email and password sign-in is enabled.
-func (s *Service) LocalAccounts() bool { return s.local }
+func (s *Service) LocalAccounts() bool { return s.localOn() }
 
 func (s *Service) localRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /auth/password/login", s.handlePasswordLogin)
-	mux.HandleFunc("GET /auth/password/token", s.handlePasswordToken)
-	mux.HandleFunc("POST /auth/password/set", s.handleSetPassword)
-	mux.HandleFunc("POST /auth/password/forgot", s.handleForgotPassword)
-	mux.HandleFunc("POST /auth/password/change", s.handleChangePassword)
+	// Registered always, since a superadmin can turn local accounts on and
+	// off at runtime; they answer 404 while it is off.
+	on := func(h http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if !s.localOn() {
+				httpx.WriteError(w, http.StatusNotFound, "local_accounts_disabled", "password sign-in is turned off")
+				return
+			}
+			h(w, r)
+		}
+	}
+	mux.HandleFunc("POST /auth/password/login", on(s.handlePasswordLogin))
+	mux.HandleFunc("GET /auth/password/token", on(s.handlePasswordToken))
+	mux.HandleFunc("POST /auth/password/set", on(s.handleSetPassword))
+	mux.HandleFunc("POST /auth/password/forgot", on(s.handleForgotPassword))
+	mux.HandleFunc("POST /auth/password/change", on(s.handleChangePassword))
 }
 
 // requireJSON blocks cross-site form posts to the anonymous endpoints: a
@@ -247,7 +258,7 @@ func (s *Service) passwordError(w http.ResponseWriter, r *http.Request, err erro
 // nothing to do.
 func (s *Service) BootstrapAdmin(ctx context.Context) (string, error) {
 	email := s.opts.BootstrapAdminEmail
-	if !s.local || email == "" {
+	if !s.localOn() || email == "" {
 		return "", nil
 	}
 	var link string

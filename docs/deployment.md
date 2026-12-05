@@ -79,7 +79,12 @@ the same way. Use `sslmode=require` (or `verify-full` with the provider's CA).
 
 ## 3. Choose how people sign in
 
-ProWiki supports three ways to sign in. You can combine them.
+ProWiki supports three ways to sign in. You can combine them. Each can be set
+with environment variables, as below, or by a superadmin under
+**Administration > System settings > Sign-in** after the first sign-in: start
+with local accounts, then add Entra ID or Keycloak there (the client secret is
+stored encrypted with `PROWIKI_SECRET_KEY`). Password sign-in can only be
+turned off once an identity provider exists, so you cannot lock yourself out.
 
 | Method | When to use | Settings |
 |---|---|---|
@@ -325,6 +330,8 @@ keys under **AI settings**), without a restart:
 | Session length | `PROWIKI_SESSION_TTL` |
 | Largest attachment | `PROWIKI_ATTACHMENT_MAX_MB` |
 | Daily digest hour | `PROWIKI_DIGEST_HOUR` |
+| Email and password sign-in | `PROWIKI_LOCAL_ACCOUNTS` |
+| Identity providers (Entra ID, Keycloak, other OIDC), including Graph group sync | `PROWIKI_OIDC_*`; providers set there are read-only in the app, others can be added beside them |
 | Email (SMTP) | `PROWIKI_SMTP_*` (locked when `PROWIKI_SMTP_HOST` is set) |
 | Claude API, OpenAI and Azure OpenAI keys | `PROWIKI_ANTHROPIC_API_KEY`, `PROWIKI_OPENAI_API_KEY`, `PROWIKI_AZURE_OPENAI_API_KEY` |
 

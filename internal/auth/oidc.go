@@ -47,6 +47,13 @@ func (p *provider) init(ctx context.Context) (*oauth2.Config, *oidc.IDTokenVerif
 	return p.oauth, p.verifier, nil
 }
 
+// CheckIssuer fetches the issuer's OpenID configuration and reports what is
+// wrong with it.
+func CheckIssuer(ctx context.Context, issuer string) error {
+	_, err := oidc.NewProvider(ctx, issuer)
+	return err
+}
+
 // claims extracts a Login from verified ID token claims.
 func (p *provider) claims(tok *oidc.IDToken) (l identity.Login, groupOverage bool, err error) {
 	var raw map[string]any

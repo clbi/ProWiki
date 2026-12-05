@@ -80,7 +80,8 @@ Run everything in containers with `docker compose up --build`.
 
 Configuration is through environment variables. Superadmins can also change
 the role of new users, session length, attachment limit, email (SMTP), digest
-hour and AI API keys in the app under Administration > System settings; a
+hour, AI API keys, password sign-in and identity providers (Entra ID, Keycloak) in
+the app under Administration > System settings; a
 variable that is set always wins and shows as locked there. For a production
 setup, follow the [deployment guide](docs/deployment.md).
 

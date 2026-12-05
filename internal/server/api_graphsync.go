@@ -15,10 +15,8 @@ func (a *api) graphSyncRoutes(mux *http.ServeMux) {
 
 func (a *api) graphSyncProviders() []string {
 	ids := []string{}
-	if a.graphSync != nil {
-		for _, p := range a.graphSync.Providers {
-			ids = append(ids, p.ID)
-		}
+	for _, p := range a.graphSync.List() {
+		ids = append(ids, p.ID)
 	}
 	return ids
 }
@@ -27,8 +25,9 @@ func (a *api) handleGraphSyncStatus(w http.ResponseWriter, r *http.Request) {
 	if _, ok := requireSuperadmin(w, r); !ok {
 		return
 	}
-	resp := map[string]any{"enabled": a.graphSync != nil, "providers": a.graphSyncProviders(), "status": nil}
-	if a.graphSync != nil {
+	enabled := len(a.graphSync.List()) > 0
+	resp := map[string]any{"enabled": enabled, "providers": a.graphSyncProviders(), "status": nil}
+	if enabled {
 		st, err := graphsync.LastStatus(r.Context(), a.pool)
 		if err != nil {
 			a.fail(w, r, err)
@@ -45,7 +44,7 @@ func (a *api) handleGraphSyncRun(w http.ResponseWriter, r *http.Request) {
 	if _, ok := requireSuperadmin(w, r); !ok {
 		return
 	}
-	if a.graphSync == nil {
+	if len(a.graphSync.List()) == 0 {
 		httpx.WriteError(w, http.StatusConflict, "graph_sync_disabled", "Graph group sync is not configured")
 		return
 	}

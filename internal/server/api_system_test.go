@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -192,5 +193,143 @@ func TestSystemSettingsWithoutSecretKey(t *testing.T) {
 	if code := root.do("PUT", "/api/v1/admin/system-settings", `{"smtp":{"host":"mail.example.com","from":"wiki@example.com"}}`, &view); code != 200 ||
 		view.SecretsEnabled || view.Locked["openaiApiKey"] != "PROWIKI_OPENAI_API_KEY" {
 		t.Fatalf("smtp without password: %d %+v", code, view)
+	}
+}
+
+func TestSystemSettingsSignIn(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	// A minimal OpenID provider for discovery.
+	var issuer string
+	idp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/.well-known/openid-configuration" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"issuer":"` + issuer + `","authorization_endpoint":"` + issuer + `/auth","token_endpoint":"` + issuer + `/token","jwks_uri":"` + issuer + `/jwks","id_token_signing_alg_values_supported":["RS256"]}`))
+	}))
+	defer idp.Close()
+	issuer = idp.URL
+
+	envProv := config.OIDCProvider{ID: "entra", Type: "entra", Name: "Microsoft", Issuer: "https://login.microsoftonline.com/t1/v2.0", TenantID: "t1",
+		ClientID: "app", ClientSecret: "env-secret", GroupsClaim: "groups", Scopes: []string{"openid"}}
+	cfg := config.Config{BaseURL: "http://prowiki.test", SessionTTL: time.Hour, DevMode: true, DefaultRole: "member", BootstrapAdminEmail: "root@example.com",
+		SecretKey: "k", OIDCProviders: []config.OIDCProvider{envProv}, LocalAccounts: true}
+	env := map[string]string{"PROWIKI_OIDC_PROVIDERS": "entra"}
+	sys := sysconfig.New(cfg, func(k string) string { return env[k] }, pool, log)
+	svc := auth.NewService(cfg, pool, log)
+	svc.SetSystem(sys)
+	h := New(Deps{Log: log, DB: pool, Pool: pool, Auth: svc, Frontend: http.NotFoundHandler(), Version: "test", BaseURL: cfg.BaseURL, System: sys})
+	root := devLogin(t, h, "root@example.com")
+	anon := &apiClient{t: t, h: h}
+
+	type provider struct {
+		ID, Type, Name, Issuer, ClientID, CallbackURL string
+		FromEnv                                       bool
+	}
+	var view struct {
+		LocalAccounts bool
+		Providers     []provider
+		Locked        map[string]string
+	}
+	root.do("GET", "/api/v1/admin/system-settings", "", &view)
+	if len(view.Providers) != 1 || !view.Providers[0].FromEnv || !view.LocalAccounts {
+		t.Fatalf("start: %+v", view)
+	}
+	if code := root.do("PUT", "/api/v1/admin/system-settings/providers/entra", `{"type":"keycloak","issuer":"https://x","clientId":"a","clientSecret":"b"}`, nil); code != 400 {
+		t.Fatalf("change env provider: %d", code)
+	}
+	if code := root.do("PUT", "/api/v1/admin/system-settings/providers/kc", `{"type":"keycloak","issuer":"`+issuer+`","clientId":"prowiki"}`, nil); code != 400 {
+		t.Fatalf("no secret: %d", code)
+	}
+	if code := root.do("PUT", "/api/v1/admin/system-settings/providers/kc",
+		`{"type":"keycloak","name":"Company login","issuer":"`+issuer+`/","clientId":"prowiki","clientSecret":"kc-secret-789","groupsClaim":"realm_access.roles"}`, &view); code != 200 {
+		t.Fatalf("add: %d", code)
+	}
+	if len(view.Providers) != 2 || view.Providers[1].Issuer != issuer || view.Providers[1].CallbackURL != "http://prowiki.test/auth/callback/kc" || !view.LocalAccounts {
+		t.Fatalf("added: %+v", view)
+	}
+	var stored string
+	if err := pool.QueryRow(ctx, `SELECT value::text FROM app_settings WHERE key = 'system'`).Scan(&stored); err != nil || strings.Contains(stored, "kc-secret-789") {
+		t.Fatalf("stored: %v %s", err, stored)
+	}
+
+	// The new provider shows on the login page and starts a sign-in at once.
+	var providers struct {
+		Providers  []struct{ ID, Name string }
+		LocalLogin bool
+	}
+	anon.do("GET", "/auth/providers", "", &providers)
+	if len(providers.Providers) != 2 || providers.Providers[1].Name != "Company login" || !providers.LocalLogin {
+		t.Fatalf("login page: %+v", providers)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/auth/login/kc", nil))
+	if rec.Code != http.StatusFound || !strings.HasPrefix(rec.Header().Get("Location"), issuer+"/auth?") {
+		t.Fatalf("login: %d %s", rec.Code, rec.Header().Get("Location"))
+	}
+
+	// Renaming keeps the secret.
+	if code := root.do("PUT", "/api/v1/admin/system-settings/providers/kc", `{"type":"keycloak","name":"SSO","issuer":"`+issuer+`","clientId":"prowiki"}`, nil); code != 200 {
+		t.Fatalf("rename: %d", code)
+	}
+	other := sysconfig.New(cfg, func(k string) string { return env[k] }, pool, log)
+	if err := other.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if p, ok := other.Current().Provider("kc"); !ok || p.ClientSecret != "kc-secret-789" || p.Name != "SSO" {
+		t.Fatalf("reloaded: %+v", p)
+	}
+
+	// Password sign-in can be turned off now that providers exist; its
+	// endpoints then answer 404.
+	if code := root.do("PUT", "/api/v1/admin/system-settings", `{"localAccounts":false}`, &view); code != 200 || view.LocalAccounts {
+		t.Fatalf("local off: %d", code)
+	}
+	r := httptest.NewRequest("POST", "/auth/password/login", strings.NewReader(`{"email":"root@example.com","password":"x"}`))
+	r.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, r)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("password login while off: %d", rec.Code)
+	}
+	var check struct {
+		OK    bool
+		Error string
+	}
+	if code := root.do("POST", "/api/v1/admin/system-settings/providers/check", `{"issuer":"`+issuer+`"}`, &check); code != 200 || !check.OK {
+		t.Fatalf("check: %d %+v", code, check)
+	}
+	if code := root.do("DELETE", "/api/v1/admin/system-settings/providers/kc", "", nil); code != 200 {
+		t.Fatalf("delete: %d", code)
+	}
+	if code := root.do("DELETE", "/api/v1/admin/system-settings/providers/kc", "", nil); code != 404 {
+		t.Fatalf("delete again: %d", code)
+	}
+}
+
+func TestSystemSettingsLockout(t *testing.T) {
+	pool := testdb.New(t)
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	cfg := config.Config{BaseURL: "http://prowiki.test", SessionTTL: time.Hour, DevMode: true, DefaultRole: "member", BootstrapAdminEmail: "root@example.com",
+		SecretKey: "k", LocalAccounts: true}
+	sys := sysconfig.New(cfg, func(string) string { return "" }, pool, log)
+	svc := auth.NewService(cfg, pool, log)
+	svc.SetSystem(sys)
+	h := New(Deps{Log: log, DB: pool, Pool: pool, Auth: svc, Frontend: http.NotFoundHandler(), Version: "test", BaseURL: cfg.BaseURL, System: sys})
+	root := devLogin(t, h, "root@example.com")
+	if code := root.do("PUT", "/api/v1/admin/system-settings", `{"localAccounts":false}`, nil); code != 400 {
+		t.Fatalf("turn off the only way to sign in: %d", code)
+	}
+	if code := root.do("PUT", "/api/v1/admin/system-settings/providers/kc", `{"type":"keycloak","issuer":"https://kc.example.com/realms/x","clientId":"a","clientSecret":"b"}`, nil); code != 200 {
+		t.Fatalf("add: %d", code)
+	}
+	if code := root.do("PUT", "/api/v1/admin/system-settings", `{"localAccounts":false}`, nil); code != 200 {
+		t.Fatalf("off: %d", code)
+	}
+	if code := root.do("DELETE", "/api/v1/admin/system-settings/providers/kc", "", nil); code != 400 {
+		t.Fatalf("delete the last provider: %d", code)
 	}
 }

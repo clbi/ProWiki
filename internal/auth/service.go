@@ -7,7 +7,9 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"reflect"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -36,6 +38,7 @@ type Service struct {
 	pool      *pgxpool.Pool
 	log       *slog.Logger
 	providers map[string]*provider
+	provMu    sync.Mutex // guards providers when they come from sys
 	order     []string
 	opts      identity.LoginOptions
 	ttl       time.Duration
@@ -68,6 +71,51 @@ func (s *Service) loginOptions() identity.LoginOptions {
 		o.DefaultRole = s.sys.Current().DefaultRole
 	}
 	return o
+}
+
+func (s *Service) localOn() bool {
+	if s.sys != nil {
+		return s.sys.Current().LocalAccounts
+	}
+	return s.local
+}
+
+// providerList returns the identity providers in display order.
+func (s *Service) providerList() []config.OIDCProvider {
+	if s.sys == nil {
+		out := make([]config.OIDCProvider, 0, len(s.order))
+		for _, id := range s.order {
+			out = append(out, s.providers[id].cfg)
+		}
+		return out
+	}
+	list := s.sys.Current().Providers
+	out := make([]config.OIDCProvider, 0, len(list))
+	for _, p := range list {
+		out = append(out, p.OIDCProvider)
+	}
+	return out
+}
+
+// provider returns the identity provider with the id. With system settings,
+// providers change at runtime; one whose settings changed is set up again.
+func (s *Service) provider(id string) (*provider, bool) {
+	if s.sys == nil {
+		p, ok := s.providers[id]
+		return p, ok
+	}
+	c, ok := s.sys.Current().Provider(id)
+	if !ok {
+		return nil, false
+	}
+	s.provMu.Lock()
+	defer s.provMu.Unlock()
+	p, ok := s.providers[id]
+	if !ok || !reflect.DeepEqual(p.cfg, c.OIDCProvider) {
+		p = &provider{cfg: c.OIDCProvider, redirectURL: s.baseURL + "/auth/callback/" + id}
+		s.providers[id] = p
+	}
+	return p, true
 }
 
 func (s *Service) emailOn() bool {
@@ -116,9 +164,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	if s.devLogin {
 		mux.HandleFunc("POST /auth/dev-login", s.handleDevLogin)
 	}
-	if s.local {
-		s.localRoutes(mux)
-	}
+	s.localRoutes(mux)
 }
 
 // Middleware authenticates the request from a bearer token or the session
@@ -214,16 +260,15 @@ func (s *Service) handleProviders(w http.ResponseWriter, r *http.Request) {
 		DevLogin      bool           `json:"devLogin"`
 		LocalLogin    bool           `json:"localLogin"`
 		PasswordReset bool           `json:"passwordReset"`
-	}{Providers: []providerInfo{}, DevLogin: s.devLogin, LocalLogin: s.local, PasswordReset: s.local && s.emailOn()}
-	for _, id := range s.order {
-		c := s.providers[id].cfg
+	}{Providers: []providerInfo{}, DevLogin: s.devLogin, LocalLogin: s.localOn(), PasswordReset: s.localOn() && s.emailOn()}
+	for _, c := range s.providerList() {
 		out.Providers = append(out.Providers, providerInfo{ID: c.ID, Name: c.Name, Type: c.Type})
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
 func (s *Service) handleLogin(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.providers[r.PathValue("provider")]
+	p, ok := s.provider(r.PathValue("provider"))
 	if !ok {
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "unknown identity provider")
 		return
@@ -249,7 +294,7 @@ func (s *Service) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 func (s *Service) handleCallback(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	p, ok := s.providers[r.PathValue("provider")]
+	p, ok := s.provider(r.PathValue("provider"))
 	if !ok {
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "unknown identity provider")
 		return

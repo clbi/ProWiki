@@ -221,51 +221,72 @@ func loadProviders(getenv func(string) string) ([]OIDCProvider, error) {
 			ID:           id,
 			Type:         valueOr(key("TYPE"), id),
 			Name:         key("NAME"),
-			Issuer:       strings.TrimRight(key("ISSUER"), "/"),
+			Issuer:       key("ISSUER"),
 			ClientID:     key("CLIENT_ID"),
 			ClientSecret: key("CLIENT_SECRET"),
-			GroupsClaim:  valueOr(key("GROUPS_CLAIM"), "groups"),
-		}
-		switch p.Type {
-		case "entra":
-			p.TenantID = key("TENANT_ID")
-			if p.TenantID == "" {
-				// https://login.microsoftonline.com/<tenant>/v2.0
-				if rest, ok := strings.CutPrefix(p.Issuer, "https://login.microsoftonline.com/"); ok {
-					p.TenantID, _, _ = strings.Cut(rest, "/")
-				}
-			}
-			if p.Issuer == "" {
-				if p.TenantID == "" {
-					return nil, fmt.Errorf("provider %s: set PROWIKI_OIDC_%s_TENANT_ID or _ISSUER", id, strings.ToUpper(id))
-				}
-				p.Issuer = "https://login.microsoftonline.com/" + p.TenantID + "/v2.0"
-			}
-			p.Name = valueOr(p.Name, "Microsoft")
-		case "keycloak":
-			p.Name = valueOr(p.Name, "Keycloak")
-		case "generic":
-			p.Name = valueOr(p.Name, id)
-		default:
-			return nil, fmt.Errorf("provider %s: type must be entra, keycloak or generic", id)
-		}
-		if p.Issuer == "" || p.ClientID == "" || p.ClientSecret == "" {
-			return nil, fmt.Errorf("provider %s: issuer, client id and client secret are required", id)
+			GroupsClaim:  key("GROUPS_CLAIM"),
+			TenantID:     key("TENANT_ID"),
 		}
 		var err error
 		if p.GraphSync, err = parseBool(key("GRAPH_SYNC"), false); err != nil {
 			return nil, fmt.Errorf("PROWIKI_OIDC_%s_GRAPH_SYNC: %w", strings.ToUpper(id), err)
 		}
-		if p.GraphSync && (p.Type != "entra" || p.TenantID == "") {
-			return nil, fmt.Errorf("provider %s: GRAPH_SYNC needs an entra provider with a tenant id", id)
-		}
-		p.Scopes = []string{"openid", "profile", "email"}
 		if extra := key("SCOPES"); extra != "" {
 			p.Scopes = strings.Fields(strings.ReplaceAll(extra, ",", " "))
+		}
+		if p, err = NormalizeProvider(p); err != nil {
+			return nil, err
 		}
 		out = append(out, p)
 	}
 	return out, nil
+}
+
+// NormalizeProvider fills in defaults, such as the Entra issuer from the
+// tenant id, and checks that p is complete. The error is safe to show.
+func NormalizeProvider(p OIDCProvider) (OIDCProvider, error) {
+	p.ID = strings.TrimSpace(strings.ToLower(p.ID))
+	if !validIdentifier(p.ID) || len(p.ID) > 30 {
+		return p, fmt.Errorf("provider id %q must be lowercase letters, digits and underscores", p.ID)
+	}
+	p.Name, p.ClientID, p.TenantID = strings.TrimSpace(p.Name), strings.TrimSpace(p.ClientID), strings.TrimSpace(p.TenantID)
+	p.Issuer = strings.TrimRight(strings.TrimSpace(p.Issuer), "/")
+	p.GroupsClaim = valueOr(strings.TrimSpace(p.GroupsClaim), "groups")
+	switch p.Type {
+	case "entra":
+		if p.TenantID == "" {
+			// https://login.microsoftonline.com/<tenant>/v2.0
+			if rest, ok := strings.CutPrefix(p.Issuer, "https://login.microsoftonline.com/"); ok {
+				p.TenantID, _, _ = strings.Cut(rest, "/")
+			}
+		}
+		if p.Issuer == "" {
+			if p.TenantID == "" {
+				return p, fmt.Errorf("provider %s: set the Entra tenant id or the issuer", p.ID)
+			}
+			p.Issuer = "https://login.microsoftonline.com/" + p.TenantID + "/v2.0"
+		}
+		p.Name = valueOr(p.Name, "Microsoft")
+	case "keycloak":
+		p.Name = valueOr(p.Name, "Keycloak")
+	case "generic":
+		p.Name = valueOr(p.Name, p.ID)
+	default:
+		return p, fmt.Errorf("provider %s: type must be entra, keycloak or generic", p.ID)
+	}
+	if p.Issuer == "" || p.ClientID == "" || p.ClientSecret == "" {
+		return p, fmt.Errorf("provider %s: issuer, client id and client secret are required", p.ID)
+	}
+	if !strings.HasPrefix(p.Issuer, "https://") && !strings.HasPrefix(p.Issuer, "http://") {
+		return p, fmt.Errorf("provider %s: the issuer must be an http or https URL", p.ID)
+	}
+	if p.GraphSync && (p.Type != "entra" || p.TenantID == "") {
+		return p, fmt.Errorf("provider %s: Graph sync needs an entra provider with a tenant id", p.ID)
+	}
+	if len(p.Scopes) == 0 {
+		p.Scopes = []string{"openid", "profile", "email"}
+	}
+	return p, nil
 }
 
 func loadSMTP(c *Config, getenv func(string) string) error {
