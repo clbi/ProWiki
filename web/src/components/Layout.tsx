@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { Link, Outlet } from '@tanstack/react-router'
+import { Link, Outlet, useRouterState } from '@tanstack/react-router'
+import { useEffect, useState } from 'react'
 import {
   BookOpen,
   CalendarSync,
@@ -10,6 +11,8 @@ import {
   KeyRound,
   Lightbulb,
   LogOut,
+  Menu,
+  X,
   type LucideIcon,
   ShieldAlert,
   ShieldCheck,
@@ -18,6 +21,7 @@ import {
   Sparkles,
   Users,
 } from 'lucide-react'
+import clsx from 'clsx'
 import { request } from '../lib/api'
 import { Assistant } from './Assistant'
 import { NotificationBell } from './Notifications'
@@ -47,6 +51,18 @@ const nav: NavItem[] = [
 export function Layout() {
   const me = useMe()
   const qc = useQueryClient()
+  const pathname = useRouterState({ select: (s) => s.location.pathname })
+  // The mobile drawer remembers the path it was opened on, so it closes when the user navigates.
+  const [navOpenAt, setNavOpenAt] = useState<string | null>(null)
+  const navOpen = navOpenAt === pathname
+  const setNavOpen = (open: boolean) => setNavOpenAt(open ? pathname : null)
+
+  useEffect(() => {
+    if (!navOpen) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setNavOpenAt(null)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [navOpen])
 
   async function signOut() {
     await request('/auth/logout', { method: 'POST' })
@@ -56,10 +72,27 @@ export function Layout() {
 
   return (
     <div className="flex h-full">
-      <aside className="flex w-60 shrink-0 flex-col border-r border-slate-200 bg-white">
-        <div className="flex h-14 items-center gap-2 px-4 font-semibold">
+      {navOpen && (
+        <div className="fixed inset-0 z-30 bg-slate-900/40 lg:hidden" onClick={() => setNavOpen(false)} aria-hidden />
+      )}
+      <aside
+        id="main-nav"
+        className={clsx(
+          'fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 flex-col overflow-y-auto border-r border-slate-200 bg-white transition-transform lg:static lg:z-auto lg:w-60 lg:translate-x-0',
+          navOpen ? 'translate-x-0 shadow-xl' : '-translate-x-full',
+        )}
+      >
+        <div className="flex h-14 shrink-0 items-center gap-2 px-4 font-semibold">
           <img src="/favicon.svg" alt="" className="size-7" />
           ProWiki
+          <button
+            onClick={() => setNavOpen(false)}
+            className="ml-auto rounded-md p-2 text-slate-500 hover:bg-slate-100 lg:hidden"
+            title="Close menu"
+          >
+            <X className="size-5" aria-hidden />
+            <span className="sr-only">Close menu</span>
+          </button>
         </div>
         <nav className="flex-1 space-y-0.5 px-2 py-2" aria-label="Main">
           {nav.map(({ label, icon: Icon, to }) =>
@@ -117,12 +150,25 @@ export function Layout() {
         )}
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 items-center gap-4 border-b border-slate-200 bg-white px-6">
+        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-2 sm:gap-4 sm:px-6">
+          <button
+            onClick={() => setNavOpen(true)}
+            className="rounded-md p-2 text-slate-600 hover:bg-slate-100 lg:hidden"
+            aria-controls="main-nav"
+            aria-expanded={navOpen}
+            title="Menu"
+          >
+            <Menu className="size-5" aria-hidden />
+            <span className="sr-only">Open menu</span>
+          </button>
           <QuickSearch />
-          <div className="ml-auto flex items-center gap-1 text-sm">
+          <div className="ml-auto flex shrink-0 items-center gap-1 text-sm">
             <NotificationBell />
-            <Link to="/settings/account" title="Account" className="mr-2 rounded-md px-2 py-1 text-slate-700 hover:bg-slate-100" data-testid="current-user">
-              {me.user.displayName}
+            <Link to="/settings/account" title="Account" className="rounded-md px-2 py-1 text-slate-700 hover:bg-slate-100 sm:mr-2" data-testid="current-user">
+              <span className="hidden sm:inline">{me.user.displayName}</span>
+              <span className="inline-flex size-7 items-center justify-center rounded-full bg-brand-100 text-xs font-semibold text-brand-700 sm:hidden" aria-label={me.user.displayName}>
+                {initials(me.user.displayName)}
+              </span>
             </Link>
             <Link to="/settings/tokens" title="API tokens" className="rounded-md p-2 text-slate-500 hover:bg-slate-100">
               <KeyRound className="size-4" aria-hidden />
@@ -134,11 +180,16 @@ export function Layout() {
             </button>
           </div>
         </header>
-        <main className="flex-1 overflow-auto p-8">
+        <main className="flex-1 overflow-auto p-4 sm:p-6 lg:p-8">
           <Outlet />
         </main>
         <Assistant />
       </div>
     </div>
   )
+}
+
+function initials(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase() || '?'
 }

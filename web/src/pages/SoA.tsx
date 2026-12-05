@@ -63,7 +63,7 @@ export function SoA({ spaceKey, framework }: { spaceKey: string; framework: stri
             </div>
             <CoverageBar summary={soa.data.summary} />
           </div>
-          <div role="tablist" className="mt-4 flex gap-4 border-b border-slate-200 text-sm">
+          <div role="tablist" className="mt-4 flex gap-4 border-b border-slate-200 text-sm overflow-x-auto whitespace-nowrap">
             {(['', 'gap', 'partial', 'covered', 'not_applicable'] as const).map((c) => (
               <button
                 key={c}
@@ -79,8 +79,8 @@ export function SoA({ spaceKey, framework }: { spaceKey: string; framework: stri
           {bySection(soa.data.rows.filter((r) => !show || r.coverage === show)).map(([section, rows]) => (
             <section key={section} className="mt-5">
               {section && <h2 className="mb-2 text-sm font-semibold text-slate-700">{section}</h2>}
-              <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
-                <table className="w-full table-fixed text-sm">
+              <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+                <table className="w-full min-w-[44rem] table-fixed text-sm">
                   <colgroup>
                     <col className="w-24" />
                     <col />

@@ -17,7 +17,7 @@ export function Controls({ view }: { view: ControlsView }) {
     <div className="mx-auto max-w-6xl">
       <h1 className="text-2xl font-semibold tracking-tight">Controls and compliance</h1>
       <p className="mt-1 text-sm text-slate-500">Coverage of each framework by the controls in your management system spaces.</p>
-      <div role="tablist" className="mt-4 mb-4 flex gap-4 border-b border-slate-200 text-sm">
+      <div role="tablist" className="mt-4 mb-4 flex gap-4 border-b border-slate-200 text-sm overflow-x-auto whitespace-nowrap">
         {(
           [
             ['overview', 'Overview'],

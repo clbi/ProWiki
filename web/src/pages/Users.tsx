@@ -33,7 +33,7 @@ export function Users() {
       </div>
       <ErrorText error={users.error} />
       {users.data && (
-        <table className="mt-3 w-full overflow-hidden rounded-lg border border-slate-200 bg-white text-sm">
+        <div className="mt-3 overflow-x-auto"><table className="w-full overflow-hidden rounded-lg border border-slate-200 bg-white text-sm">
           <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
             <tr>
               <th className="px-3 py-2">User</th>
@@ -49,7 +49,7 @@ export function Users() {
               <UserRow key={u.id} user={u} localAccounts={users.data.localAccounts} emailEnabled={users.data.emailEnabled} onLink={setLink} />
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
       <Groups />
       {superadmin && <Provisioning />}

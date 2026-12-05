@@ -38,7 +38,7 @@ export function Recurring({ spaceKey }: { spaceKey: string }) {
 
   return (
     <div className="mx-auto max-w-5xl">
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-semibold tracking-tight">Recurring work</h1>
         <Link to="/wheel" search={{ space: spaceKey }} className="text-sm text-brand-700 hover:underline">
           Annual wheel
@@ -81,7 +81,7 @@ function RecurrenceRow({ spaceKey, r, canEdit, onEdit }: { spaceKey: string; r: 
   })
   return (
     <li className={clsx('flex flex-wrap items-start gap-4 p-4', !r.active && 'opacity-60')}>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-64 flex-1">
         <div className="flex items-center gap-2">
           {r.controlId ? <ShieldCheck className="size-4 text-teal-600" aria-label="Control test" /> : <Repeat className="size-4 text-slate-400" aria-hidden />}
           <span className="font-medium">{r.title}</span>

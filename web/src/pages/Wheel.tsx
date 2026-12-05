@@ -58,7 +58,7 @@ export function Wheel({ year, space, view }: { year: number; space: string; view
           ))}
         </Select>
       </div>
-      <div role="tablist" className="mt-4 flex gap-4 border-b border-slate-200 text-sm">
+      <div role="tablist" className="mt-4 flex gap-4 border-b border-slate-200 text-sm overflow-x-auto whitespace-nowrap">
         {(['wheel', 'calendar', 'list'] as const).map((v) => (
           <button
             key={v}
@@ -341,7 +341,7 @@ function worst(evs: WheelEvent[], today: string): EventState {
 
 function EventList({ events, today }: { events: WheelEvent[]; today: string }) {
   return (
-    <table className="mt-4 w-full rounded-lg border border-slate-200 bg-white text-sm">
+    <div className="mt-4 overflow-x-auto"><table className="w-full rounded-lg border border-slate-200 bg-white text-sm">
       <thead className="border-b border-slate-200 text-left text-xs text-slate-500">
         <tr>
           <th className="px-3 py-2 font-medium">Date</th>
@@ -373,6 +373,6 @@ function EventList({ events, today }: { events: WheelEvent[]; today: string }) {
           )
         })}
       </tbody>
-    </table>
+    </table></div>
   )
 }

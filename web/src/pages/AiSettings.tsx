@@ -319,7 +319,7 @@ function Runs() {
   return (
     <section className="mt-10">
       <h2 className="text-lg font-semibold">Recent assistant runs</h2>
-      <table className="mt-3 w-full overflow-hidden rounded-lg border border-slate-200 bg-white text-left text-sm">
+      <div className="mt-3 overflow-x-auto"><table className="w-full overflow-hidden rounded-lg border border-slate-200 bg-white text-left text-sm">
         <thead className="bg-slate-50 text-slate-600">
           <tr>
             <th className="px-3 py-2 font-medium">When</th>
@@ -360,7 +360,7 @@ function Runs() {
             </tr>
           )}
         </tbody>
-      </table>
+      </table></div>
     </section>
   )
 }

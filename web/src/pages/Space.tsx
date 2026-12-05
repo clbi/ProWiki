@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, Outlet, useLocation, useParams } from '@tanstack/react-router'
 import clsx from 'clsx'
-import { ChartGantt, ClipboardCheck, FileCheck2, KanbanSquare, LayoutDashboard, ListTodo, Repeat, Settings, ShieldCheck, Trash2, Users } from 'lucide-react'
+import { ChartGantt, ChevronDown, ClipboardCheck, FileCheck2, KanbanSquare, LayoutDashboard, ListTodo, Repeat, Settings, ShieldCheck, Trash2, Users } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { PageTree } from '../components/PageTree'
 import { Button, ErrorText, Input, Select } from '../components/ui'
@@ -15,18 +15,32 @@ export function SpaceLayout({ spaceKey }: { spaceKey: string }) {
   const space = useQuery(spaceQuery(spaceKey))
   const { pageId } = useParams({ strict: false })
   const path = useLocation({ select: (l) => l.pathname })
+  // On small screens the page tree folds away above the content.
+  const [treeOpenAt, setTreeOpenAt] = useState<string | null>(null)
+  const treeOpen = treeOpenAt === path
 
   if (space.isError) return <p className="text-slate-600">This space does not exist or you do not have access.</p>
   if (!space.data) return null
   const s = space.data
   return (
-    <div className="-m-8 flex min-h-[calc(100%+4rem)]">
-      <aside className="w-64 shrink-0 border-r border-slate-200 bg-white p-3">
-        <Link to="/spaces/$key" params={{ key: s.key }} className="mb-3 flex items-center gap-2 rounded-md px-1 py-1 hover:bg-slate-50">
-          <span className="rounded bg-brand-50 px-1.5 py-0.5 font-mono text-xs font-semibold text-brand-700">{s.key}</span>
-          <span className="truncate font-medium">{s.name}</span>
-        </Link>
-        <nav aria-label="Space" className="mb-4 space-y-0.5 text-sm">
+    <div className="-m-4 flex min-h-[calc(100%+2rem)] flex-col sm:-m-6 sm:min-h-[calc(100%+3rem)] lg:-m-8 lg:min-h-[calc(100%+4rem)] lg:flex-row">
+      <aside className="shrink-0 border-b border-slate-200 bg-white p-3 lg:w-64 lg:border-r lg:border-b-0">
+        <div className="mb-2 flex items-center gap-2 lg:mb-3">
+          <Link to="/spaces/$key" params={{ key: s.key }} className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 hover:bg-slate-50">
+            <span className="rounded bg-brand-50 px-1.5 py-0.5 font-mono text-xs font-semibold text-brand-700">{s.key}</span>
+            <span className="truncate font-medium">{s.name}</span>
+          </Link>
+          <button
+            type="button"
+            onClick={() => setTreeOpenAt(treeOpen ? null : path)}
+            aria-expanded={treeOpen}
+            aria-controls="space-pages"
+            className="flex shrink-0 items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-sm text-slate-700 hover:bg-slate-50 lg:hidden"
+          >
+            Pages <ChevronDown className={clsx('size-4 transition-transform', treeOpen && 'rotate-180')} aria-hidden />
+          </button>
+        </div>
+        <nav aria-label="Space" className="-mx-3 flex gap-1 overflow-x-auto px-3 text-sm whitespace-nowrap lg:mx-0 lg:mb-4 lg:block lg:space-y-0.5 lg:overflow-visible lg:px-0">
           {(
             [
               ['', 'Overview', LayoutDashboard],
@@ -50,16 +64,18 @@ export function SpaceLayout({ spaceKey }: { spaceKey: string }) {
               <Link
                 key={label}
                 to={href}
-                className={clsx('flex items-center gap-2 rounded-md px-2 py-1.5', active ? 'bg-brand-50 font-medium text-brand-700' : 'text-slate-700 hover:bg-slate-50')}
+                className={clsx('flex shrink-0 items-center gap-2 rounded-md px-2 py-1.5', active ? 'bg-brand-50 font-medium text-brand-700' : 'text-slate-700 hover:bg-slate-50')}
               >
                 <Icon className="size-4" aria-hidden /> {label}
               </Link>
             )
           })}
         </nav>
-        <PageTree spaceKey={s.key} canCreate={s.myRole === 'admin' || s.myRole === 'editor'} activeId={pageId} />
+        <div id="space-pages" className={clsx('mt-3 lg:mt-0 lg:block', !treeOpen && 'hidden')}>
+          <PageTree spaceKey={s.key} canCreate={s.myRole === 'admin' || s.myRole === 'editor'} activeId={pageId} />
+        </div>
       </aside>
-      <div className="min-w-0 flex-1 p-8">
+      <div className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
         <Outlet />
       </div>
     </div>
@@ -110,7 +126,8 @@ function Members({ spaceKey, canManage }: { spaceKey: string; canManage: boolean
         <Users className="size-5" aria-hidden /> Members
       </h2>
       <ErrorText error={setRole.error ?? remove.error} />
-      <table className="mt-3 w-full overflow-hidden rounded-lg border border-slate-200 bg-white text-left text-sm">
+      <div className="mt-3 overflow-x-auto">
+      <table className="w-full overflow-hidden rounded-lg border border-slate-200 bg-white text-left text-sm">
         <tbody>
           {members.data?.members.map((m) => (
             <tr key={m.principalType + m.principalId} className="border-t border-slate-100 first:border-0">
@@ -147,6 +164,7 @@ function Members({ spaceKey, canManage }: { spaceKey: string; canManage: boolean
           ))}
         </tbody>
       </table>
+      </div>
       {canManage && <AddMember onAdd={(m) => setRole.mutateAsync(m)} />}
     </section>
   )

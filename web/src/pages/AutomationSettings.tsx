@@ -102,7 +102,7 @@ export function AutomationRules({ spaceKey }: { spaceKey: string }) {
 
       <section>
         <h3 className="text-sm font-semibold">Recent runs</h3>
-        <table className="mt-2 w-full overflow-hidden rounded-lg border border-slate-200 bg-white text-left text-sm">
+        <div className="mt-2 overflow-x-auto"><table className="w-full overflow-hidden rounded-lg border border-slate-200 bg-white text-left text-sm">
           <tbody>
             {runs.data?.runs.map((r) => (
               <tr key={r.id} className="border-t border-slate-100 first:border-0">
@@ -130,7 +130,7 @@ export function AutomationRules({ spaceKey }: { spaceKey: string }) {
               </tr>
             )}
           </tbody>
-        </table>
+        </table></div>
       </section>
     </div>
   )
@@ -408,7 +408,7 @@ export function Deliveries({ base, queryKey: key }: { base: string; queryKey: st
   return (
     <div className="mt-4">
       <h4 className="text-xs font-semibold text-slate-500 uppercase">Recent deliveries</h4>
-      <table className="mt-1 w-full text-left">
+      <div className="mt-1 overflow-x-auto"><table className="w-full text-left">
         <tbody>
           {list.data?.deliveries.map((d) => (
             <tr key={d.id} className="border-t border-slate-100">
@@ -431,7 +431,7 @@ export function Deliveries({ base, queryKey: key }: { base: string; queryKey: st
             </tr>
           )}
         </tbody>
-      </table>
+      </table></div>
     </div>
   )
 }

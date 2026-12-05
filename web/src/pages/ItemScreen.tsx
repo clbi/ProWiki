@@ -625,7 +625,7 @@ function Activity({ itemKey, canEdit }: { itemKey: string; canEdit: boolean }) {
   const [tab, setTab] = useState<'comments' | 'history'>('comments')
   return (
     <section className="mt-8">
-      <div role="tablist" className="mb-3 flex gap-4 border-b border-slate-200 text-sm">
+      <div role="tablist" className="mb-3 flex gap-4 border-b border-slate-200 text-sm overflow-x-auto whitespace-nowrap">
         {(['comments', 'history'] as const).map((t) => (
           <button
             key={t}
@@ -680,7 +680,7 @@ function Comments({ itemKey, canEdit }: { itemKey: string; canEdit: boolean }) {
         <div key={c.id} className="flex gap-3">
           <Avatar user={c.author} size="md" />
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2 text-sm">
+            <div className="flex flex-wrap items-center gap-x-2 text-sm">
               <span className="font-medium">{c.author?.displayName ?? 'Automation'}</span>
               <span className="text-xs text-slate-500">{new Date(c.createdAt).toLocaleString()}</span>
               {c.updatedAt !== c.createdAt && <span className="text-xs text-slate-400">(edited)</span>}

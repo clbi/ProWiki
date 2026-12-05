@@ -46,7 +46,7 @@ export function Ideas({ space, view }: { space: string; view: IdeasView }) {
       <p className="mt-1 text-sm text-slate-500">Early-phase ideas, scored and screened before they become delivery work.</p>
       {space && <NewIdea spaceKey={space} />}
 
-      <div role="tablist" className="mt-4 mb-4 flex gap-4 border-b border-slate-200 text-sm">
+      <div role="tablist" className="mt-4 mb-4 flex gap-4 border-b border-slate-200 text-sm overflow-x-auto whitespace-nowrap">
         {views.map(([v, label]) => (
           <button
             key={v}

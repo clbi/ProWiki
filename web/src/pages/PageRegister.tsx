@@ -46,7 +46,7 @@ export function PageRegister({ spaceKey }: { spaceKey: string }) {
           </label>
         </div>
       </div>
-      <table className="mt-4 w-full overflow-hidden rounded-lg border border-slate-200 bg-white text-sm">
+      <div className="mt-4 overflow-x-auto"><table className="w-full overflow-hidden rounded-lg border border-slate-200 bg-white text-sm">
         <thead className="bg-slate-50 text-left text-xs text-slate-500 uppercase">
           <tr>
             <th className="px-4 py-2 font-semibold">Page</th>
@@ -86,7 +86,7 @@ export function PageRegister({ spaceKey }: { spaceKey: string }) {
             </tr>
           )}
         </tbody>
-      </table>
+      </table></div>
     </div>
   )
 }

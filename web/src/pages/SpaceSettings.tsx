@@ -29,7 +29,7 @@ export function SpaceSettings({ spaceKey }: { spaceKey: string }) {
   return (
     <div className="mx-auto max-w-5xl">
       <h1 className="text-2xl font-semibold tracking-tight">Space settings</h1>
-      <div role="tablist" className="mt-4 mb-6 flex gap-4 border-b border-slate-200 text-sm">
+      <div role="tablist" className="mt-4 mb-6 flex gap-4 border-b border-slate-200 text-sm overflow-x-auto whitespace-nowrap">
         {(
           [
             ['types', 'Item types'],
@@ -265,7 +265,7 @@ function TypeForm({
 
       <div>
         <h3 className="text-sm font-semibold">Custom fields</h3>
-        <table className="mt-2 w-full text-sm">
+        <div className="mt-2 overflow-x-auto"><table className="w-full text-sm">
           <thead className="text-left text-xs text-slate-500">
             <tr>
               <th className="py-1 pr-2 font-medium">Name</th>
@@ -367,7 +367,7 @@ function TypeForm({
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
         <Button
           variant="secondary"
           className="mt-2"
@@ -637,7 +637,7 @@ function WorkflowForm({ spaceKey, initial, onDone }: { spaceKey: string; initial
         </div>
         <details className="mt-3">
           <summary className="cursor-pointer text-sm text-slate-600">Conditions ({w.transitions.filter((t) => t.requiredRole || t.requiredFields.length || t.name).length} set)</summary>
-          <table className="mt-2 w-full text-sm">
+          <div className="mt-2 overflow-x-auto"><table className="w-full text-sm">
             <thead className="text-left text-xs text-slate-500">
               <tr>
                 <th className="py-1 font-medium">Transition</th>
@@ -673,7 +673,7 @@ function WorkflowForm({ spaceKey, initial, onDone }: { spaceKey: string; initial
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         </details>
       </div>
 
