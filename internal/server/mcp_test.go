@@ -180,7 +180,7 @@ func TestMCPServer(t *testing.T) {
 			Count int
 		}
 	}
-	if text, _ := call(t, s, "count_items", map[string]any{"space": "PROD", "by": "priority"}, &counted); counted.Total.Count != 1 || len(counted.Rows) != 1 || counted.Rows[0].Key != "high" {
+	if text, _ := call(t, s, "count_items", map[string]any{"space": "PROD", "query": "priority = high", "by": "priority"}, &counted); counted.Total.Count != 1 || len(counted.Rows) != 1 || counted.Rows[0].Key != "high" {
 		t.Fatalf("count: %s", text)
 	}
 	if text, isErr := call(t, s, "query_items", map[string]any{"query": "priority = = high"}, nil); !isErr {
