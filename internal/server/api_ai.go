@@ -38,7 +38,8 @@ func toolInfos(list []tools.Tool) []toolInfo {
 
 // handleMCPInfo tells a user how to connect an MCP client.
 func (a *api) handleMCPInfo(w http.ResponseWriter, r *http.Request) {
-	if _, ok := requireUser(w, r); !ok {
+	p, ok := requireUser(w, r)
+	if !ok {
 		return
 	}
 	s, err := settings.GetAI(r.Context(), a.pool)
@@ -48,9 +49,9 @@ func (a *api) handleMCPInfo(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
 		"enabled": s.MCPEnabled,
-		"write":   s.MCPWrite,
+		"write":   s.MCPWriteAllowed(p.GroupIDs),
 		"url":     a.baseURL + "/mcp",
-		"tools":   toolInfos(tools.Available(s.MCPWrite)),
+		"tools":   toolInfos(tools.Available(s.MCPWriteAllowed(p.GroupIDs))),
 	})
 }
 
@@ -154,6 +155,17 @@ func validateAISettings(s *settings.AI) error {
 	if s.AutoApply == nil {
 		s.AutoApply = []string{}
 	}
+	switch s.MCPWriteAccess {
+	case "":
+		s.MCPWriteAccess = settings.MCPWriteToEveryone
+	case settings.MCPWriteToEveryone, settings.MCPWriteToGroups:
+	default:
+		return fmt.Errorf("mcpWriteAccess must be %s or %s", settings.MCPWriteToEveryone, settings.MCPWriteToGroups)
+	}
+	if s.MCPWriteGroups == nil {
+		s.MCPWriteGroups = []string{}
+	}
+	s.MCPWriteGroups = slices.Compact(slices.Sorted(slices.Values(s.MCPWriteGroups)))
 	for _, n := range s.AutoApply {
 		if t, ok := tools.Get(n); !ok || !t.Write {
 			return fmt.Errorf("%q is not a tool that changes data", n)

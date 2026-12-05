@@ -33,7 +33,10 @@ and how many tokens were used.
 ## MCP for Copilot, Claude and others
 
 ProWiki runs an MCP server at `/mcp`, so tools like GitHub Copilot in VS Code and Claude can search and read
-ProWiki, and, if allowed, create and update items. Turn it on under **AI settings > MCP server**. People add the ProWiki URL to
+ProWiki, and, if allowed, change things: create and update items and pages, move items through the workflow, comment and link
+items. Turn it on under **AI settings > MCP server**, and choose there who may change data: every user, or only members of
+groups you pick, such as a "MCP writers" group you create under **Users**. Everyone else can only read, and
+nobody can change more through MCP than they can in the web UI. People add the ProWiki URL to
 their client, sign in in the browser and allow access, so the client sees exactly what that person may see.
 They can disconnect apps under **API tokens > Connected apps**. Clients without sign-in support use a personal
 API token instead. Setup for each client is in [Connecting AI assistants](../mcp.md).

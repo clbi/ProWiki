@@ -6,6 +6,10 @@ export type AISettings = {
   mcpEnabled: boolean
   /** Lets MCP clients use tools that change data */
   mcpWrite: boolean
+  /** Who may use the write tools: every user, or only members of mcpWriteGroups */
+  mcpWriteAccess: 'everyone' | 'groups'
+  /** Groups whose members may change data through MCP when mcpWriteAccess is groups */
+  mcpWriteGroups: string[]
   assistantEnabled: boolean
   provider: 'bedrock' | 'anthropic' | 'openai' | 'azure-openai'
   bedrockRegion: string

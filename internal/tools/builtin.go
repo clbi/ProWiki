@@ -144,6 +144,47 @@ var registry = []Tool{
 		}, "body"),
 		Run: addComment,
 	},
+	{
+		Name:  "link_items",
+		Title: "Link items",
+		Write: true,
+		Description: "Relates one item to another, such as a story that blocks another story, a control that mitigates a risk, " +
+			"or a task that is evidence for a control.",
+		Schema: object(map[string]any{
+			"key":    str("Item key the link goes out from."),
+			"type":   map[string]any{"type": "string", "enum": []string{"blocks", "relates_to", "duplicates", "mitigates", "implements", "evidence_for"}, "description": "How key relates to target."},
+			"target": str("Item key the link points to."),
+		}, "key", "type", "target"),
+		Run: linkItems,
+	},
+	{
+		Name:  "create_page",
+		Title: "Create page",
+		Write: true,
+		Description: "Creates a wiki page in a space, optionally under a parent page. The body is Markdown: headings, paragraphs, " +
+			"bullet lists, task lists (- [ ] item) and code fences.",
+		Schema: object(map[string]any{
+			"space":    str("Space key."),
+			"title":    str("Page title."),
+			"body":     str("Page text in Markdown."),
+			"parentId": str("Optional id of the parent page."),
+		}, "space", "title"),
+		Run: createPage,
+	},
+	{
+		Name:  "update_page",
+		Title: "Edit page",
+		Write: true,
+		Description: "Changes the title or text of a wiki page. mode replace (the default) replaces the whole text with body; append adds body " +
+			"at the end. Pages that require approval get a draft that waits for an approver instead of a new version.",
+		Schema: object(map[string]any{
+			"id":    str("Page id."),
+			"title": str("New title. Leave out to keep the title."),
+			"body":  str("Text in Markdown. Leave out to keep the text."),
+			"mode":  map[string]any{"type": "string", "enum": []string{"replace", "append"}, "description": "replace (default) or append."},
+		}, "id"),
+		Run: updatePage,
+	},
 }
 
 func listSpaces(ctx context.Context, env Env, args json.RawMessage) (any, error) {
@@ -532,6 +573,147 @@ func addComment(ctx context.Context, env Env, args json.RawMessage) (any, error)
 		_ = env.call(ctx, http.MethodGet, "/pages/"+esc(a.PageID), nil, &pg)
 	}
 	return map[string]any{"commented": true, "id": c["id"], "url": env.link(pagePath(pg.SpaceKey, a.PageID))}, nil
+}
+
+func linkItems(ctx context.Context, env Env, args json.RawMessage) (any, error) {
+	var a struct {
+		Key    string `json:"key"`
+		Type   string `json:"type"`
+		Target string `json:"target"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	for name, v := range map[string]string{"key": a.Key, "type": a.Type, "target": a.Target} {
+		if err := required(name, v); err != nil {
+			return nil, err
+		}
+	}
+	body := map[string]any{"type": a.Type, "target": strings.TrimSpace(a.Target)}
+	if err := env.call(ctx, http.MethodPost, "/items/"+esc(a.Key)+"/links", body, nil); err != nil {
+		return nil, err
+	}
+	return map[string]any{"linked": true, "key": a.Key, "type": a.Type, "target": a.Target, "url": env.link(itemPath(a.Key))}, nil
+}
+
+func createPage(ctx context.Context, env Env, args json.RawMessage) (any, error) {
+	var a struct {
+		Space    string `json:"space"`
+		Title    string `json:"title"`
+		Body     string `json:"body"`
+		ParentID string `json:"parentId"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	for name, v := range map[string]string{"space": a.Space, "title": a.Title} {
+		if err := required(name, v); err != nil {
+			return nil, err
+		}
+	}
+	space := strings.TrimSpace(a.Space)
+	body := map[string]any{"title": a.Title, "body": pages.DocFromMarkdown(a.Body, space)}
+	if p := strings.TrimSpace(a.ParentID); p != "" {
+		body["parentId"] = p
+	}
+	var pg struct {
+		ID      string `json:"id"`
+		Title   string `json:"title"`
+		Version int    `json:"version"`
+	}
+	if err := env.call(ctx, http.MethodPost, "/spaces/"+esc(space)+"/pages", body, &pg); err != nil {
+		return nil, err
+	}
+	return map[string]any{"created": true, "id": pg.ID, "title": pg.Title, "version": pg.Version, "url": env.link(pagePath(strings.ToUpper(space), pg.ID))}, nil
+}
+
+func updatePage(ctx context.Context, env Env, args json.RawMessage) (any, error) {
+	var a struct {
+		ID    string  `json:"id"`
+		Title *string `json:"title"`
+		Body  *string `json:"body"`
+		Mode  string  `json:"mode"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	if err := required("id", a.ID); err != nil {
+		return nil, err
+	}
+	if a.Title == nil && a.Body == nil {
+		return nil, argErr("pass title, body or both")
+	}
+	if a.Mode != "" && a.Mode != "replace" && a.Mode != "append" {
+		return nil, argErr("mode must be replace or append")
+	}
+	var pg struct {
+		Title    string          `json:"title"`
+		Version  int             `json:"version"`
+		Body     json.RawMessage `json:"body"`
+		SpaceKey string          `json:"spaceKey"`
+		CanEdit  bool            `json:"canEdit"`
+	}
+	if err := env.call(ctx, http.MethodGet, "/pages/"+esc(a.ID), nil, &pg); err != nil {
+		return nil, err
+	}
+	if !pg.CanEdit {
+		return nil, &Error{Status: http.StatusForbidden, Code: "forbidden", Message: "you cannot edit this page"}
+	}
+	edit := map[string]any{"title": pg.Title, "body": pg.Body, "baseVersion": pg.Version}
+	if a.Title != nil {
+		edit["title"] = *a.Title
+	}
+	if a.Body != nil {
+		doc := pages.DocFromMarkdown(*a.Body, pg.SpaceKey)
+		if a.Mode == "append" {
+			merged, err := appendDoc(pg.Body, doc)
+			if err != nil {
+				return nil, err
+			}
+			doc = merged
+		}
+		edit["body"] = doc
+	}
+	var out struct {
+		Version  int `json:"version"`
+		Approval struct {
+			Required bool `json:"required"`
+			Draft    *struct {
+				State string `json:"state"`
+			} `json:"draft"`
+		} `json:"approval"`
+	}
+	if err := env.call(ctx, http.MethodPut, "/pages/"+esc(a.ID), edit, &out); err != nil {
+		return nil, err
+	}
+	res := map[string]any{"id": a.ID, "url": env.link(pagePath(pg.SpaceKey, a.ID))}
+	if out.Approval.Required {
+		res["submittedForApproval"] = true
+		res["note"] = "The page requires approval, so the change waits as a draft until an approver accepts it."
+	} else {
+		res["updated"] = true
+		res["version"] = out.Version
+	}
+	return res, nil
+}
+
+// appendDoc adds the blocks of extra to the end of the page document doc.
+func appendDoc(doc, extra json.RawMessage) (json.RawMessage, error) {
+	var base, add struct {
+		Type    string            `json:"type"`
+		Content []json.RawMessage `json:"content"`
+	}
+	if len(doc) > 0 && string(doc) != "null" {
+		if err := json.Unmarshal(doc, &base); err != nil {
+			return nil, fmt.Errorf("page body: %w", err)
+		}
+	}
+	if err := json.Unmarshal(extra, &add); err != nil {
+		return nil, err
+	}
+	base.Type = "doc"
+	base.Content = append(base.Content, add.Content...)
+	return json.Marshal(base)
 }
 
 // itemResult turns the item a write returned into a short confirmation.
