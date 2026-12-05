@@ -302,8 +302,9 @@ Modeled after Confluence, with one model for pages and items.
   authorization flow later so clients such as VS Code Copilot can sign in
   through the IdP.
 - Tools: `search`, `get_page`, `get_item`, `query_items`, `create_item`,
-  `update_item`, `transition_item`, `add_comment`, `list_risks`,
-  `list_controls`. Write tools can be turned off by an admin.
+  `update_item`, `transition_item`, `add_comment`, `link_items`,
+  `create_page`, `update_page`, `list_risks`, `list_controls`. Write tools
+  can be turned off by an admin, or limited to members of chosen groups.
 - Resources: spaces, pages and items addressable by URI.
 - Same permission checks and audit logging as the REST API.
 

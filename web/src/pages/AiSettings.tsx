@@ -117,8 +117,9 @@ function SettingsForm({ initial }: { initial: SettingsView }) {
         </label>
         <label className="mt-1 flex items-center gap-2">
           <input type="checkbox" checked={s.mcpWrite} disabled={!s.mcpEnabled} onChange={(e) => setS({ ...s, mcpWrite: e.target.checked })} />
-          Allow tools that change data (create, update, move and comment)
+          Allow tools that change data (items, pages, comments, links and status changes)
         </label>
+        <McpWriteAccess s={s} setS={setS} />
       </section>
 
       <div className="flex items-center gap-3">
@@ -129,6 +130,48 @@ function SettingsForm({ initial }: { initial: SettingsView }) {
         <ErrorText error={save.error} />
       </div>
     </form>
+  )
+}
+
+type Group = { id: string; name: string }
+
+/** Who may change data through MCP: everyone, or members of chosen groups. */
+function McpWriteAccess({ s, setS }: { s: AiSettingsData; setS: (s: AiSettingsData) => void }) {
+  const groups = useQuery({ queryKey: ['groups'], queryFn: () => api<{ groups: Group[] }>('/groups') })
+  const off = !s.mcpEnabled || !s.mcpWrite
+  const access = s.mcpWriteAccess || 'everyone'
+  const selected = s.mcpWriteGroups ?? []
+  const list = groups.data?.groups ?? []
+  const toggle = (id: string, on: boolean) => setS({ ...s, mcpWriteGroups: on ? [...selected, id] : selected.filter((g) => g !== id) })
+  return (
+    <fieldset className="mt-3 ml-6" disabled={off}>
+      <legend className="font-medium">Who may change data through MCP</legend>
+      <p className="text-xs text-slate-500">Everyone is still limited by their own space and page permissions, and read-only tokens never get write tools.</p>
+      <label className="mt-2 flex items-center gap-2">
+        <input type="radio" name="mcpWriteAccess" checked={access === 'everyone'} onChange={() => setS({ ...s, mcpWriteAccess: 'everyone' })} />
+        Every user
+      </label>
+      <label className="mt-1 flex items-center gap-2">
+        <input type="radio" name="mcpWriteAccess" checked={access === 'groups'} onChange={() => setS({ ...s, mcpWriteAccess: 'groups' })} />
+        Only members of these groups
+      </label>
+      {access === 'groups' && (
+        <div className="mt-2 ml-6">
+          {groups.data && list.length === 0 && (
+            <p className="text-xs text-slate-500">There are no groups yet. Create one under Users, and add the people who may make changes.</p>
+          )}
+          <div className="flex flex-wrap gap-4">
+            {list.map((g) => (
+              <label key={g.id} className="flex items-center gap-2">
+                <input type="checkbox" checked={selected.includes(g.id)} onChange={(e) => toggle(g.id, e.target.checked)} />
+                {g.name}
+              </label>
+            ))}
+          </div>
+          {selected.length === 0 && <p className="mt-1 text-xs text-amber-700">No group is chosen, so nobody can change data through MCP.</p>}
+        </div>
+      )}
+    </fieldset>
   )
 }
 

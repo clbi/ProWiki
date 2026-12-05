@@ -3360,6 +3360,8 @@ components:
       properties:
         mcpEnabled: { type: boolean, description: Turns the MCP server at /mcp on }
         mcpWrite: { type: boolean, description: Lets MCP clients use tools that change data }
+        mcpWriteAccess: { type: string, enum: [everyone, groups], description: "Who may use the write tools: every user, or only members of mcpWriteGroups" }
+        mcpWriteGroups: { type: array, items: { type: string, format: uuid }, description: "Groups whose members may change data through MCP when mcpWriteAccess is groups" }
         assistantEnabled: { type: boolean }
         provider: { type: string, enum: [bedrock, anthropic, openai, azure-openai] }
         bedrockRegion: { type: string }
