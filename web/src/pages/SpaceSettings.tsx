@@ -140,6 +140,8 @@ function ItemTypes({ spaceKey }: { spaceKey: string }) {
     risk: false,
     milestone: false,
     dueInDays: 0,
+    reporting: false,
+    notifyGroupId: null,
   }
   const hasIdeas = types.data.some((t) => t.key === 'idea')
   return (
@@ -272,6 +274,7 @@ function TypeForm({
               <th className="py-1 pr-2 font-medium">Options</th>
               <th className="py-1 pr-2 font-medium">Required</th>
               <th className="py-1 pr-2 font-medium">Visible to</th>
+              {t.reporting && <th className="py-1 pr-2 font-medium">In report form</th>}
               <th />
             </tr>
           </thead>
@@ -351,6 +354,11 @@ function TypeForm({
                     ))}
                   </Select>
                 </td>
+                {t.reporting && (
+                  <td className="py-1 pr-2 text-center">
+                    <input type="checkbox" aria-label={`In report form (${f.name})`} checked={f.onReport} onChange={(e) => setField(i, { onReport: e.target.checked })} />
+                  </td>
+                )}
                 <td className="py-1 text-right">
                   <Button variant="danger" aria-label={`Remove field ${f.name}`} onClick={() => set({ fields: t.fields.filter((_, j) => j !== i) })}>
                     <Trash2 className="size-4" aria-hidden />
@@ -363,7 +371,7 @@ function TypeForm({
         <Button
           variant="secondary"
           className="mt-2"
-          onClick={() => set({ fields: [...t.fields, { id: '', key: '', name: '', type: 'text', options: [], required: false, group: '', createsType: '', createsTitle: '', restrictedGroups: [] }] })}
+          onClick={() => set({ fields: [...t.fields, { id: '', key: '', name: '', type: 'text', options: [], required: false, group: '', createsType: '', createsTitle: '', restrictedGroups: [], onReport: false }] })}
         >
           <Plus className="size-4" aria-hidden /> Add field
         </Button>
@@ -376,6 +384,22 @@ function TypeForm({
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={t.milestone} onChange={(e) => set({ milestone: e.target.checked })} />
         Milestone: items show as a diamond at their due date on the timeline
+      </label>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={t.reporting} onChange={(e) => set({ reporting: e.target.checked })} />
+        Reportable: every member can report these from Report an incident, without access to this space (choose the form's fields above)
+      </label>
+      <label className="flex flex-wrap items-center gap-2 text-sm">
+        Notify about new items
+        <Select aria-label="Notify group" value={t.notifyGroupId ?? ''} onChange={(e) => set({ notifyGroupId: e.target.value || null })}>
+          <option value="">{t.reporting ? 'Space admins' : 'Nobody extra'}</option>
+          {groups.data?.groups.map((g) => (
+            <option key={g.id} value={g.id}>
+              {g.name}
+            </option>
+          ))}
+        </Select>
+        <span className="text-xs text-slate-500">They are told at once and watch the item. Only members of this space are reached.</span>
       </label>
       {!isNew && <TypeRestrictions spaceKey={spaceKey} typeKey={initial.key} />}
       <ErrorText error={save.error ?? remove.error} />

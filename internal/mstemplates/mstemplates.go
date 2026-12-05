@@ -62,6 +62,7 @@ type ItemType struct {
 	Description string  `yaml:"description"`
 	Workflow    string  `yaml:"workflow"`
 	DueInDays   int     `yaml:"dueInDays"`
+	Reporting   bool    `yaml:"reporting"`
 	Fields      []Field `yaml:"fields"`
 }
 
@@ -74,6 +75,7 @@ type Field struct {
 	Required     bool     `yaml:"required"`
 	CreatesType  string   `yaml:"createsType"`
 	CreatesTitle string   `yaml:"createsTitle"`
+	OnReport     bool     `yaml:"onReport"`
 }
 
 // Page is a page a template creates, with its children. Body is the small
@@ -253,13 +255,14 @@ func Apply(ctx context.Context, tx pgx.Tx, t Template, spaceID, spaceKey, userID
 		if _, err := items.GetType(ctx, tx, spaceID, ty.Key); err == nil {
 			continue
 		}
-		it := items.ItemType{Key: ty.Key, Name: ty.Name, Color: ty.Color, Description: strings.TrimSpace(ty.Description), WorkflowID: process, DueInDays: ty.DueInDays}
+		it := items.ItemType{Key: ty.Key, Name: ty.Name, Color: ty.Color, Description: strings.TrimSpace(ty.Description), WorkflowID: process, DueInDays: ty.DueInDays,
+			Reporting: ty.Reporting}
 		if ty.Workflow != "" {
 			it.WorkflowID = wfIDs[ty.Workflow]
 		}
 		for _, f := range ty.Fields {
 			it.Fields = append(it.Fields, items.FieldDef{Key: f.Key, Name: f.Name, Type: f.Type, Options: f.Options, Required: f.Required,
-				CreatesType: f.CreatesType, CreatesTitle: f.CreatesTitle})
+				CreatesType: f.CreatesType, CreatesTitle: f.CreatesTitle, OnReport: f.OnReport})
 		}
 		if _, err := items.CreateType(ctx, tx, spaceID, it); err != nil {
 			return fmt.Errorf("item type %s: %w", ty.Key, err)
