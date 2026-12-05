@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import clsx from 'clsx'
-import { CalendarCheck, Plus, Shield, Trash2, User, X } from 'lucide-react'
+import { CalendarCheck, Plus, Shield, Tag, Trash2, User, X } from 'lucide-react'
 import { useState } from 'react'
 import { api, type Classification, type PageProperties as Props, type PageStatus, type PageView, type UserRef } from '../lib/api'
 import { classificationLabels, pageQuery, reviewState, statusLabels, templatesQuery, todayISO } from '../lib/pages'
 import { UserPicker } from './ItemBits'
+import { LabelEditor, LabelList } from './Labels'
 import { ApprovalSettings } from './PageApproval'
 import { Button, ErrorText, Input, Select } from './ui'
 
@@ -85,6 +86,44 @@ export function PropertiesBar({ page }: { page: PageView }) {
         </span>
       ))}
       <ErrorText error={review.error} />
+    </div>
+  )
+}
+
+/** The page's labels; editors can change them in place (not versioned). */
+export function PageLabels({ page }: { page: PageView }) {
+  const qc = useQueryClient()
+  const [editing, setEditing] = useState(false)
+  const save = useMutation({
+    mutationFn: (labels: string[]) => api<{ labels: string[] }>(`/pages/${page.id}/labels`, { method: 'PUT', body: JSON.stringify({ labels }) }),
+    onSuccess: ({ labels }) => {
+      qc.setQueryData(pageQuery(page.id).queryKey, (old) => (old ? { ...old, labels } : old))
+      qc.invalidateQueries({ queryKey: ['labels'] })
+    },
+  })
+  if (editing && page.canEdit) {
+    return (
+      <div className="mt-3 flex max-w-xl items-start gap-2" aria-label="Page labels">
+        <div className="flex-1">
+          <LabelEditor labels={page.labels} onChange={(l) => save.mutate(l)} disabled={save.isPending} />
+          <ErrorText error={save.error} />
+        </div>
+        <Button variant="secondary" onClick={() => setEditing(false)}>
+          Done
+        </Button>
+      </div>
+    )
+  }
+  if (page.labels.length === 0 && !page.canEdit) return null
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-slate-500" aria-label="Page labels">
+      <Tag className="size-3.5" aria-hidden />
+      <LabelList labels={page.labels} />
+      {page.canEdit && (
+        <button type="button" className="rounded px-1 text-slate-500 hover:bg-slate-100 hover:text-brand-700" onClick={() => setEditing(true)}>
+          {page.labels.length ? 'Edit labels' : 'Add labels'}
+        </button>
+      )}
     </div>
   )
 }

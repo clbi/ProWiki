@@ -24,7 +24,7 @@ func (a *api) graphSyncProviders() []string {
 }
 
 func (a *api) handleGraphSyncStatus(w http.ResponseWriter, r *http.Request) {
-	if _, ok := requireAdmin(w, r); !ok {
+	if _, ok := requireSuperadmin(w, r); !ok {
 		return
 	}
 	resp := map[string]any{"enabled": a.graphSync != nil, "providers": a.graphSyncProviders(), "status": nil}
@@ -42,7 +42,7 @@ func (a *api) handleGraphSyncStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) handleGraphSyncRun(w http.ResponseWriter, r *http.Request) {
-	if _, ok := requireAdmin(w, r); !ok {
+	if _, ok := requireSuperadmin(w, r); !ok {
 		return
 	}
 	if a.graphSync == nil {

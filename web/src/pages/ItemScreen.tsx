@@ -15,6 +15,7 @@ import { formatValue, itemQuery, itemTypesQuery, missingRequired, priorities } f
 import { useMe } from '../lib/session'
 import { ItemRestrictionsButton } from '../components/ItemRestrictions'
 import { ItemTracker } from '../components/ItemTracker'
+import { LabelEditor, LabelList } from '../components/Labels'
 
 const emptyDoc: Doc = { type: 'doc', content: [{ type: 'paragraph' }] }
 
@@ -159,13 +160,13 @@ export function ItemScreen({ spaceKey, itemKey }: { spaceKey: string; itemKey: s
             </span>
           </Row>
           <Row label="Labels">
-            <TextField
-              label="Labels"
-              value={item.labels.join(' ')}
-              canEdit={canEdit}
-              placeholder="space separated"
-              onSave={(v) => save({ labels: v.split(/[\s,]+/).filter(Boolean) })}
-            />
+            {canEdit ? (
+              <LabelEditor labels={item.labels} spaceKey={spaceKey} items onChange={(labels) => save({ labels })} />
+            ) : item.labels.length ? (
+              <LabelList labels={item.labels} spaceKey={spaceKey} items />
+            ) : (
+              '—'
+            )}
           </Row>
           <Row label="Parent">
             <TextField label="Parent" value={item.parentKey ?? ''} canEdit={canEdit} placeholder="e.g. PROD-1" onSave={(v) => save({ parent: v.trim().toUpperCase() || null })} />

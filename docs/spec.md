@@ -91,6 +91,8 @@ plus a Confluence space. Each space has:
 - Page properties (metadata such as owner, review date, classification,
   status) usable in queries and the annual wheel ("review this policy every
   12 months").
+- Labels: free-form lowercase tags, shared with items (autocomplete from
+  labels in use). Labels are metadata: changing them does not create a version.
 - Optional approval: a page can require approval to publish a new version
   (document control for ISO management systems).
 - Page-level restrictions, see section 6.
@@ -220,6 +222,12 @@ ISO 14001, ISO 22301, ISO 42001). Shipped templates:
 Structured registers (ROPA, assets, vendors) are item types with custom
 fields, so they get list views, history, permissions and links for free.
 
+**Reporting:** an item type can be reportable, such as security incidents
+(ISMS) and personal data breaches (PIMS). Every member, not guests, can
+report one in a simple form without access to the space, and follows the
+status of their own reports. The type's notify group (or the space admins)
+is told at once and watches the item.
+
 ## 6. Permissions
 
 Modeled after Confluence, with one model for pages and items.
@@ -302,9 +310,10 @@ Modeled after Confluence, with one model for pages and items.
 - Authentication with personal API tokens (bearer) first; OAuth 2.1
   authorization flow later so clients such as VS Code Copilot can sign in
   through the IdP.
-- Tools: `search`, `get_page`, `get_item`, `query_items`, `count_items`, `create_item`,
-  `update_item`, `transition_item`, `add_comment`, `list_risks`,
-  `list_controls`. Write tools can be turned off by an admin.
+- Tools: `search`, `get_page`, `get_item`, `query_items`, `count_items`,
+  `create_item`, `update_item`, `transition_item`, `add_comment`, `link_items`,
+  `create_page`, `update_page`, `list_risks`, `list_controls`. Write tools
+  can be turned off by an admin, or limited to members of chosen groups.
 - Resources: spaces, pages and items addressable by URI.
 - Same permission checks and audit logging as the REST API.
 
@@ -312,6 +321,8 @@ Modeled after Confluence, with one model for pages and items.
 
 - Full-text search across pages, items and comments using PostgreSQL full
   text search, filtered by permissions.
+- Filter search by label: every visible page and item with a label, with or
+  without search words.
 - Notifications: in-app inbox and email (SMTP), with per-user settings;
   daily digest option. Optional Teams/Slack webhooks later.
 

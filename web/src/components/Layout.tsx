@@ -13,6 +13,8 @@ import {
   type LucideIcon,
   ShieldAlert,
   ShieldCheck,
+  Settings2,
+  Siren,
   Sparkles,
   Users,
 } from 'lucide-react'
@@ -22,11 +24,12 @@ import { NotificationBell } from './Notifications'
 import { QuickSearch } from './SearchBits'
 import { useMe } from '../lib/session'
 
-type NavItem = { label: string; icon: LucideIcon; to?: string }
+type NavItem = { label: string; icon: LucideIcon; to?: string; superadmin?: boolean }
 
 const adminNav: NavItem[] = [
   { label: 'Users', icon: Users, to: '/settings/users' },
-  { label: 'AI settings', icon: Sparkles, to: '/settings/ai' },
+  { label: 'System settings', icon: Settings2, to: '/settings/system', superadmin: true },
+  { label: 'AI settings', icon: Sparkles, to: '/settings/ai', superadmin: true },
   { label: 'Import', icon: Import, to: '/settings/import' },
 ]
 
@@ -83,10 +86,23 @@ export function Layout() {
             ),
           )}
         </nav>
-        {me.user.globalRole === 'admin' && (
+        {me.user.globalRole !== 'guest' && (
+          <div className="px-2 pb-2">
+            <Link
+              to="/report"
+              className="flex items-center gap-2.5 rounded-md border border-red-200 bg-red-50 px-2.5 py-1.5 text-sm font-medium text-red-700 hover:bg-red-100"
+              activeProps={{ className: 'ring-2 ring-red-200' }}
+              title="Report a security incident or another problem"
+            >
+              <Siren className="size-4" aria-hidden />
+              Report an incident
+            </Link>
+          </div>
+        )}
+        {(me.user.globalRole === 'admin' || me.user.globalRole === 'superadmin') && (
           <nav className="space-y-0.5 border-t border-slate-200 px-2 py-2" aria-label="Administration">
             <p className="px-2.5 py-1 text-xs font-medium uppercase tracking-wide text-slate-400">Administration</p>
-            {adminNav.map(({ label, icon: Icon, to }) => (
+            {adminNav.filter((n) => !n.superadmin || me.user.globalRole === 'superadmin').map(({ label, icon: Icon, to }) => (
               <Link
                 key={label}
                 to={to}

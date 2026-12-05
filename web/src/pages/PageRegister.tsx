@@ -7,6 +7,7 @@ import { Select } from '../components/ui'
 import type { PageStatus } from '../lib/api'
 import { classificationLabels, pageRegisterQuery, statusLabels } from '../lib/pages'
 import { ExportLinks } from '../components/ExportLinks'
+import { LabelList } from '../components/Labels'
 
 /** Page register: every page the reader can see with owner, status, classification and review date. */
 export function PageRegister({ spaceKey }: { spaceKey: string }) {
@@ -63,6 +64,7 @@ export function PageRegister({ spaceKey }: { spaceKey: string }) {
                 <Link to="/spaces/$key/pages/$pageId" params={{ key: spaceKey, pageId: r.id }} className="font-medium text-slate-800 hover:text-brand-600 hover:underline">
                   {r.title}
                 </Link>
+                <LabelList labels={r.labels ?? []} className="ml-2" />
               </td>
               <td className="px-4 py-2">
                 <StatusPill status={r.status} />

@@ -1,0 +1,502 @@
+// Package sysconfig holds the system settings that superadmins change in the
+// app, such as email delivery and sign-in defaults. Each setting has a value
+// from the environment (or its default) and may be overridden in the
+// database. A setting whose environment variable is set is locked: the
+// environment always wins, so an installation configured with variables
+// behaves as before and cannot be changed from the UI. Passwords and API
+// keys are stored encrypted with PROWIKI_SECRET_KEY.
+package sysconfig
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/mail"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/clbi/prowiki/internal/audit"
+	"github.com/clbi/prowiki/internal/config"
+	"github.com/clbi/prowiki/internal/identity"
+	"github.com/clbi/prowiki/internal/notify"
+	"github.com/clbi/prowiki/internal/secretbox"
+)
+
+// Key is the app_settings key of the system settings.
+const Key = "system"
+
+// SMTP configures notification email. An empty Host turns email off.
+type SMTP struct {
+	Host     string `json:"host"`
+	Port     int    `json:"port"`
+	Username string `json:"username"`
+	Password string `json:"-"`
+	From     string `json:"from"`
+	// TLS is starttls, tls or none.
+	TLS string `json:"tls"`
+}
+
+// Values are the system settings in effect.
+type Values struct {
+	// DefaultRole is the global role of users created at first sign-in or
+	// by SCIM: member or guest.
+	DefaultRole string `json:"defaultRole"`
+	// MembersCanCreateSpaces lets users with the member role create spaces.
+	MembersCanCreateSpaces bool `json:"membersCanCreateSpaces"`
+	// SessionTTLMinutes is how long a browser session lasts without activity.
+	SessionTTLMinutes int `json:"sessionTtlMinutes"`
+	// AttachmentMaxMB is the largest accepted attachment.
+	AttachmentMaxMB int `json:"attachmentMaxMb"`
+	// DigestHour is the hour of day (server time zone) for daily digests.
+	DigestHour int  `json:"digestHour"`
+	SMTP       SMTP `json:"smtp"`
+
+	// API keys of the assistant's model providers.
+	AnthropicAPIKey   string `json:"-"`
+	OpenAIAPIKey      string `json:"-"`
+	AzureOpenAIAPIKey string `json:"-"`
+}
+
+// EmailEnabled reports whether notification email can be sent.
+func (v Values) EmailEnabled() bool { return v.SMTP.Host != "" }
+
+// SessionTTL is SessionTTLMinutes as a duration.
+func (v Values) SessionTTL() time.Duration { return time.Duration(v.SessionTTLMinutes) * time.Minute }
+
+// AttachmentMaxBytes is AttachmentMaxMB in bytes.
+func (v Values) AttachmentMaxBytes() int64 { return int64(v.AttachmentMaxMB) << 20 }
+
+// Setting names, as used in Patch, the API and Locked.
+const (
+	DefaultRole            = "defaultRole"
+	MembersCanCreateSpaces = "membersCanCreateSpaces"
+	SessionTTL             = "sessionTtlMinutes"
+	AttachmentMax          = "attachmentMaxMb"
+	DigestHour             = "digestHour"
+	Email                  = "smtp"
+	AnthropicAPIKey        = "anthropicApiKey"
+	OpenAIAPIKey           = "openaiApiKey"
+	AzureOpenAIAPIKey      = "azureOpenaiApiKey"
+)
+
+// envVars names the environment variables that lock each setting.
+var envVars = map[string][]string{
+	DefaultRole:            {"PROWIKI_DEFAULT_ROLE"},
+	MembersCanCreateSpaces: {"PROWIKI_MEMBERS_CAN_CREATE_SPACES"},
+	SessionTTL:             {"PROWIKI_SESSION_TTL"},
+	AttachmentMax:          {"PROWIKI_ATTACHMENT_MAX_MB"},
+	DigestHour:             {"PROWIKI_DIGEST_HOUR"},
+	Email:                  {"PROWIKI_SMTP_HOST"},
+	AnthropicAPIKey:        {"PROWIKI_ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY"},
+	OpenAIAPIKey:           {"PROWIKI_OPENAI_API_KEY", "OPENAI_API_KEY"},
+	AzureOpenAIAPIKey:      {"PROWIKI_AZURE_OPENAI_API_KEY", "AZURE_OPENAI_API_KEY"},
+}
+
+// EnvVar returns the main environment variable of a setting.
+func EnvVar(name string) string {
+	if v := envVars[name]; len(v) > 0 {
+		return v[0]
+	}
+	return ""
+}
+
+// stored is what the database holds: only the settings a superadmin has
+// set, and the sealed secrets.
+type stored struct {
+	DefaultRole            *string `json:"defaultRole,omitempty"`
+	MembersCanCreateSpaces *bool   `json:"membersCanCreateSpaces,omitempty"`
+	SessionTTLMinutes      *int    `json:"sessionTtlMinutes,omitempty"`
+	AttachmentMaxMB        *int    `json:"attachmentMaxMb,omitempty"`
+	DigestHour             *int    `json:"digestHour,omitempty"`
+	SMTP                   *SMTP   `json:"smtp,omitempty"`
+	// Secrets maps smtpPassword and the API key names to sealed values.
+	Secrets map[string][]byte `json:"secrets,omitempty"`
+}
+
+const smtpPassword = "smtpPassword"
+
+// Store keeps the settings in effect. It is safe for concurrent use.
+type Store struct {
+	db     identity.DB
+	box    secretbox.Box
+	log    *slog.Logger
+	env    Values
+	locked map[string]bool
+
+	mu     sync.Mutex // serializes Update and Load
+	cur    atomic.Pointer[Values]
+	stored stored
+}
+
+// New returns a store with the environment's values; call Load to apply
+// what is saved in the database.
+func New(cfg config.Config, getenv func(string) string, db identity.DB, log *slog.Logger) *Store {
+	s := &Store{db: db, box: secretbox.New(cfg.SecretKey), log: log, locked: map[string]bool{}, env: FromConfig(cfg)}
+	for name, vars := range envVars {
+		for _, v := range vars {
+			if strings.TrimSpace(getenv(v)) != "" {
+				s.locked[name] = true
+			}
+		}
+	}
+	v := s.env
+	s.cur.Store(&v)
+	return s
+}
+
+// Static returns a store that always has v, for tests and tools.
+func Static(v Values) *Store {
+	s := &Store{locked: map[string]bool{}, env: v}
+	s.cur.Store(&v)
+	return s
+}
+
+// FromConfig takes the values from the environment configuration.
+func FromConfig(cfg config.Config) Values {
+	return Values{
+		DefaultRole:            cfg.DefaultRole,
+		MembersCanCreateSpaces: cfg.MembersCanCreateSpaces,
+		SessionTTLMinutes:      int(cfg.SessionTTL / time.Minute),
+		AttachmentMaxMB:        int(cfg.AttachmentMaxBytes >> 20),
+		DigestHour:             cfg.DigestHour,
+		SMTP: SMTP{Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword,
+			From: cfg.SMTPFrom, TLS: cfg.SMTPTLS},
+		AnthropicAPIKey:   cfg.AnthropicAPIKey,
+		OpenAIAPIKey:      cfg.OpenAIAPIKey,
+		AzureOpenAIAPIKey: cfg.AzureOpenAIAPIKey,
+	}
+}
+
+// Current returns the settings in effect.
+func (s *Store) Current() Values { return *s.cur.Load() }
+
+// Locked reports whether an environment variable fixes the setting.
+func (s *Store) Locked(name string) bool { return s.locked[name] }
+
+// SecretsEnabled reports whether passwords and API keys can be saved.
+func (s *Store) SecretsEnabled() bool { return s.box.Enabled() }
+
+// Load reads the saved settings and puts them in effect.
+func (s *Store) Load(ctx context.Context) error {
+	if s.db == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, err := s.read(ctx, s.db)
+	if err != nil {
+		return err
+	}
+	return s.apply(st)
+}
+
+// Run reloads the settings every minute, so changes made on another
+// replica take effect here too.
+func (s *Store) Run(ctx context.Context) {
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if err := s.Load(ctx); err != nil && ctx.Err() == nil && s.log != nil {
+				s.log.Warn("could not reload system settings", "error", err)
+			}
+		}
+	}
+}
+
+func (s *Store) read(ctx context.Context, db identity.DB) (stored, error) {
+	var st stored
+	var raw []byte
+	err := db.QueryRow(ctx, `SELECT value FROM app_settings WHERE key = $1`, Key).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return st, nil
+	}
+	if err != nil {
+		return st, err
+	}
+	return st, json.Unmarshal(raw, &st)
+}
+
+// apply computes the values in effect from the environment and st.
+func (s *Store) apply(st stored) error {
+	v := s.env
+	set := func(name string, ok bool, fn func()) {
+		if ok && !s.locked[name] {
+			fn()
+		}
+	}
+	set(DefaultRole, st.DefaultRole != nil, func() { v.DefaultRole = *st.DefaultRole })
+	set(MembersCanCreateSpaces, st.MembersCanCreateSpaces != nil, func() { v.MembersCanCreateSpaces = *st.MembersCanCreateSpaces })
+	set(SessionTTL, st.SessionTTLMinutes != nil, func() { v.SessionTTLMinutes = *st.SessionTTLMinutes })
+	set(AttachmentMax, st.AttachmentMaxMB != nil, func() { v.AttachmentMaxMB = *st.AttachmentMaxMB })
+	set(DigestHour, st.DigestHour != nil, func() { v.DigestHour = *st.DigestHour })
+	var errs []error
+	open := func(name string) string {
+		sealed, ok := st.Secrets[name]
+		if !ok {
+			return ""
+		}
+		plain, err := s.box.Open(sealed, []byte(Key+":"+name))
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", name, err))
+			return ""
+		}
+		return string(plain)
+	}
+	set(Email, st.SMTP != nil, func() {
+		v.SMTP = *st.SMTP
+		v.SMTP.Password = open(smtpPassword)
+	})
+	set(AnthropicAPIKey, st.Secrets[AnthropicAPIKey] != nil, func() { v.AnthropicAPIKey = open(AnthropicAPIKey) })
+	set(OpenAIAPIKey, st.Secrets[OpenAIAPIKey] != nil, func() { v.OpenAIAPIKey = open(OpenAIAPIKey) })
+	set(AzureOpenAIAPIKey, st.Secrets[AzureOpenAIAPIKey] != nil, func() { v.AzureOpenAIAPIKey = open(AzureOpenAIAPIKey) })
+	s.stored = st
+	s.cur.Store(&v)
+	return errors.Join(errs...)
+}
+
+// SMTPPatch changes the email settings. A nil Password keeps the saved one
+// and an empty one removes it.
+type SMTPPatch struct {
+	Host     string  `json:"host"`
+	Port     int     `json:"port"`
+	Username string  `json:"username"`
+	Password *string `json:"password"`
+	From     string  `json:"from"`
+	TLS      string  `json:"tls"`
+}
+
+// Patch changes some settings; nil fields stay as they are. For the API
+// keys, an empty string removes the saved key.
+type Patch struct {
+	DefaultRole            *string    `json:"defaultRole"`
+	MembersCanCreateSpaces *bool      `json:"membersCanCreateSpaces"`
+	SessionTTLMinutes      *int       `json:"sessionTtlMinutes"`
+	AttachmentMaxMB        *int       `json:"attachmentMaxMb"`
+	DigestHour             *int       `json:"digestHour"`
+	SMTP                   *SMTPPatch `json:"smtp"`
+	AnthropicAPIKey        *string    `json:"anthropicApiKey"`
+	OpenAIAPIKey           *string    `json:"openaiApiKey"`
+	AzureOpenAIAPIKey      *string    `json:"azureOpenaiApiKey"`
+	// Reset lists settings to return to their default, such as smtp.
+	Reset []string `json:"reset"`
+}
+
+// ErrInvalid wraps validation errors; the message is safe to show.
+var ErrInvalid = errors.New("invalid settings")
+
+func invalid(format string, a ...any) error {
+	return fmt.Errorf("%w: "+format, append([]any{ErrInvalid}, a...)...)
+}
+
+// Update validates and saves p, records it in the audit log and puts it in
+// effect. ctx must carry the audit actor.
+func (s *Store) Update(ctx context.Context, db identity.DB, p Patch, userID string) (Values, error) {
+	if s.db == nil {
+		return Values{}, errors.New("sysconfig: static store")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, err := s.read(ctx, db)
+	if err != nil {
+		return Values{}, err
+	}
+	before := s.publicStored(st)
+	if err := s.patch(&st, p); err != nil {
+		return Values{}, err
+	}
+	raw, err := json.Marshal(st)
+	if err != nil {
+		return Values{}, err
+	}
+	if _, err := db.Exec(ctx, `
+		INSERT INTO app_settings (key, value, updated_by) VALUES ($1, $2, NULLIF($3, '')::uuid)
+		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+		Key, raw, userID); err != nil {
+		return Values{}, err
+	}
+	if err := audit.Record(ctx, db, audit.Entry{Action: "settings.update", ObjectType: "settings", ObjectID: Key,
+		Before: before, After: s.publicStored(st)}); err != nil {
+		return Values{}, err
+	}
+	if err := s.apply(st); err != nil {
+		return Values{}, err
+	}
+	return s.Current(), nil
+}
+
+// publicStored is st without secret values, for the audit log.
+func (s *Store) publicStored(st stored) map[string]any {
+	raw, _ := json.Marshal(st)
+	out := map[string]any{}
+	_ = json.Unmarshal(raw, &out)
+	if len(st.Secrets) > 0 {
+		names := map[string]bool{}
+		for k := range st.Secrets {
+			names[k] = true
+		}
+		out["secrets"] = names
+	}
+	return out
+}
+
+func (s *Store) patch(st *stored, p Patch) error {
+	check := func(name string, changed bool) error {
+		if changed && s.locked[name] {
+			return invalid("%s is set by the environment variable %s", name, EnvVar(name))
+		}
+		return nil
+	}
+	for _, name := range p.Reset {
+		if _, ok := envVars[name]; !ok {
+			return invalid("unknown setting %q", name)
+		}
+		switch name {
+		case DefaultRole:
+			st.DefaultRole = nil
+		case MembersCanCreateSpaces:
+			st.MembersCanCreateSpaces = nil
+		case SessionTTL:
+			st.SessionTTLMinutes = nil
+		case AttachmentMax:
+			st.AttachmentMaxMB = nil
+		case DigestHour:
+			st.DigestHour = nil
+		case Email:
+			st.SMTP = nil
+			delete(st.Secrets, smtpPassword)
+		default:
+			delete(st.Secrets, name)
+		}
+	}
+	if err := errors.Join(check(DefaultRole, p.DefaultRole != nil), check(MembersCanCreateSpaces, p.MembersCanCreateSpaces != nil),
+		check(SessionTTL, p.SessionTTLMinutes != nil), check(AttachmentMax, p.AttachmentMaxMB != nil), check(DigestHour, p.DigestHour != nil),
+		check(Email, p.SMTP != nil), check(AnthropicAPIKey, p.AnthropicAPIKey != nil), check(OpenAIAPIKey, p.OpenAIAPIKey != nil),
+		check(AzureOpenAIAPIKey, p.AzureOpenAIAPIKey != nil)); err != nil {
+		return err
+	}
+	if p.DefaultRole != nil {
+		if *p.DefaultRole != identity.RoleMember && *p.DefaultRole != identity.RoleGuest {
+			return invalid("the default role must be member or guest")
+		}
+		st.DefaultRole = p.DefaultRole
+	}
+	if p.MembersCanCreateSpaces != nil {
+		st.MembersCanCreateSpaces = p.MembersCanCreateSpaces
+	}
+	if p.SessionTTLMinutes != nil {
+		if n := *p.SessionTTLMinutes; n < 5 || n > 60*24*90 {
+			return invalid("sessions must last 5 minutes to 90 days")
+		}
+		st.SessionTTLMinutes = p.SessionTTLMinutes
+	}
+	if p.AttachmentMaxMB != nil {
+		if n := *p.AttachmentMaxMB; n < 1 || n > 5120 {
+			return invalid("the attachment limit must be 1 to 5120 MB")
+		}
+		st.AttachmentMaxMB = p.AttachmentMaxMB
+	}
+	if p.DigestHour != nil {
+		if n := *p.DigestHour; n < 0 || n > 23 {
+			return invalid("the digest hour must be 0 to 23")
+		}
+		st.DigestHour = p.DigestHour
+	}
+	if st.Secrets == nil {
+		st.Secrets = map[string][]byte{}
+	}
+	if p.SMTP != nil {
+		m, err := validSMTP(*p.SMTP)
+		if err != nil {
+			return err
+		}
+		st.SMTP = &m
+		if m.Host == "" {
+			delete(st.Secrets, smtpPassword)
+		} else if err := s.setSecret(st, smtpPassword, p.SMTP.Password); err != nil {
+			return err
+		}
+	}
+	for name, v := range map[string]*string{AnthropicAPIKey: p.AnthropicAPIKey, OpenAIAPIKey: p.OpenAIAPIKey, AzureOpenAIAPIKey: p.AzureOpenAIAPIKey} {
+		if v != nil {
+			trimmed := strings.TrimSpace(*v)
+			if err := s.setSecret(st, name, &trimmed); err != nil {
+				return err
+			}
+		}
+	}
+	if len(st.Secrets) == 0 {
+		st.Secrets = nil
+	}
+	return nil
+}
+
+func (s *Store) setSecret(st *stored, name string, v *string) error {
+	switch {
+	case v == nil:
+		return nil
+	case *v == "":
+		delete(st.Secrets, name)
+		return nil
+	case !s.box.Enabled():
+		return invalid("set PROWIKI_SECRET_KEY on the server to save passwords and API keys")
+	}
+	sealed, err := s.box.Seal([]byte(*v), []byte(Key+":"+name))
+	if err != nil {
+		return err
+	}
+	st.Secrets[name] = sealed
+	return nil
+}
+
+func validSMTP(p SMTPPatch) (SMTP, error) {
+	m := SMTP{Host: strings.TrimSpace(p.Host), Port: p.Port, Username: strings.TrimSpace(p.Username), From: strings.TrimSpace(p.From), TLS: p.TLS}
+	if m.Host == "" {
+		return SMTP{}, nil // email off
+	}
+	if strings.ContainsAny(m.Host, " /:") {
+		return m, invalid("enter the SMTP server's host name without a port or scheme")
+	}
+	if m.TLS == "" {
+		m.TLS = "starttls"
+	}
+	if m.TLS != "starttls" && m.TLS != "tls" && m.TLS != "none" {
+		return m, invalid("TLS must be starttls, tls or none")
+	}
+	if m.Port == 0 {
+		m.Port = 587
+		if m.TLS == "tls" {
+			m.Port = 465
+		}
+	}
+	if m.Port < 1 || m.Port > 65535 {
+		return m, invalid("the SMTP port must be 1 to 65535")
+	}
+	if _, err := mail.ParseAddress(m.From); err != nil {
+		return m, invalid("enter a valid sender address")
+	}
+	return m, nil
+}
+
+// Send delivers email with the SMTP settings in effect, or logs it when
+// email is off. Store is the mailer for notifications and password links.
+func (s *Store) Send(ctx context.Context, to, subject, body string) error {
+	m := s.Current().SMTP
+	if m.Host == "" {
+		if s.log != nil {
+			s.log.Debug("email not sent: SMTP is not configured", "to", to, "subject", subject)
+		}
+		return nil
+	}
+	return notify.SMTP{Config: notify.SMTPConfig{Host: m.Host, Port: m.Port, Username: m.Username, Password: m.Password, From: m.From, TLS: m.TLS}}.
+		Send(ctx, to, subject, body)
+}

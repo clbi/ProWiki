@@ -91,7 +91,7 @@ func (a *api) handleGetNotificationSettings(w http.ResponseWriter, r *http.Reque
 		a.fail(w, r, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, notificationSettings{Email: mode, EmailEnabled: a.emailEnabled})
+	httpx.WriteJSON(w, http.StatusOK, notificationSettings{Email: mode, EmailEnabled: a.emailEnabled()})
 }
 
 func (a *api) handleSetNotificationSettings(w http.ResponseWriter, r *http.Request) {
@@ -107,7 +107,7 @@ func (a *api) handleSetNotificationSettings(w http.ResponseWriter, r *http.Reque
 		a.fail(w, r, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, notificationSettings{Email: body.Email, EmailEnabled: a.emailEnabled})
+	httpx.WriteJSON(w, http.StatusOK, notificationSettings{Email: body.Email, EmailEnabled: a.emailEnabled()})
 }
 
 // handleWatchItem starts (PUT) or stops (DELETE) watching an item.

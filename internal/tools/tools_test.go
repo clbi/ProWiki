@@ -23,12 +23,12 @@ func TestRegistry(t *testing.T) {
 			writes++
 		}
 	}
-	for _, name := range []string{"search", "get_page", "get_item", "query_items", "count_items", "create_item", "update_item", "transition_item", "add_comment", "list_risks", "list_controls"} {
+	for _, name := range []string{"search", "get_page", "get_item", "query_items", "count_items", "create_item", "update_item", "transition_item", "add_comment", "list_risks", "list_controls", "link_items", "create_page", "update_page"} {
 		if !seen[name] {
 			t.Fatalf("missing tool %s", name)
 		}
 	}
-	if len(Available(false)) != len(All())-writes || writes != 4 {
+	if len(Available(false)) != len(All())-writes || writes != 7 {
 		t.Fatalf("read tools: %d of %d", len(Available(false)), len(All()))
 	}
 }
@@ -44,5 +44,15 @@ func TestPrune(t *testing.T) {
 func TestItemPath(t *testing.T) {
 	if p := itemPath("PROD-12"); p != "/spaces/PROD/items/PROD-12" {
 		t.Fatal(p)
+	}
+}
+
+func TestAppendDoc(t *testing.T) {
+	out, err := appendDoc(json.RawMessage(`{"type":"doc","content":[{"type":"paragraph"}]}`), json.RawMessage(`{"type":"doc","content":[{"type":"heading"}]}`))
+	if err != nil || string(out) != `{"type":"doc","content":[{"type":"paragraph"},{"type":"heading"}]}` {
+		t.Fatalf("%s %v", out, err)
+	}
+	if out, err := appendDoc(nil, json.RawMessage(`{"type":"doc","content":[{"type":"heading"}]}`)); err != nil || string(out) != `{"type":"doc","content":[{"type":"heading"}]}` {
+		t.Fatalf("empty: %s %v", out, err)
 	}
 }

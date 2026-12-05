@@ -72,6 +72,9 @@ authorization specification:
 | `update_item` | yes | Change fields of an item |
 | `transition_item` | yes | Move an item to another status |
 | `add_comment` | yes | Comment on an item or a page (Markdown) |
+| `link_items` | yes | Link two items (blocks, relates to, mitigates, implements, ...) |
+| `create_page` | yes | Create a wiki page, optionally under a parent (Markdown) |
+| `update_page` | yes | Change a page's title, or replace or append to its text (Markdown); pages that need approval get a draft |
 
 Resources: `prowiki://spaces`, `prowiki://pages/{id}` and `prowiki://items/{key}`.
 
@@ -81,7 +84,10 @@ Resources: `prowiki://spaces`, `prowiki://pages/{id}` and `prowiki://items/{key}
   permissions: tools call the same REST handlers as the web UI.
 - Read-only tokens and `mcp:read` sign-ins only get the tools that do not change data.
 - Admins can turn the MCP server off, or turn off the tools that change data,
-  under Settings > API tokens.
+  under **AI settings > MCP server**. They also choose who may change data
+  through MCP: every user, or only members of chosen groups (local, IdP or
+  SCIM groups). Everyone else gets only the read tools. This grant comes on
+  top of the user's own space and page permissions, never instead of them.
 - Every change is recorded in the audit log with source `mcp`.
 
 The tools live in one registry (`internal/tools`) that the in-app assistant

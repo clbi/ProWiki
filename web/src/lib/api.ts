@@ -53,6 +53,8 @@ export type {
   PasswordLink,
   Priority,
   RecurrenceInput,
+  Report,
+  ReportForm,
   RequirementRef,
   RestrictionPrincipal,
   Restrictions,
@@ -130,7 +132,7 @@ export type Doc = { type: 'doc'; content?: Record<string, unknown>[] }
 
 export type PendingApproval = { pageId: string; title: string; spaceKey: string; authorName: string; submittedAt: string }
 
-export type RegisterRow = PageProperties & { id: string; parentId: string | null; title: string; version: number; updatedAt: string }
+export type RegisterRow = PageProperties & { id: string; parentId: string | null; title: string; version: number; updatedAt: string; labels: string[] }
 
 export type StatusCategory = 'todo' | 'in_progress' | 'done'
 
@@ -183,6 +185,8 @@ export type SearchResult = {
   typeColor?: string
   statusName?: string
   statusCategory?: StatusCategory
+  /** Pages and items. */
+  labels?: string[]
   author?: string
 }
 

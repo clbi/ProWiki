@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 
@@ -22,6 +23,13 @@ type AI struct {
 	MCPEnabled bool `json:"mcpEnabled"`
 	// MCPWrite lets MCP clients use tools that change data.
 	MCPWrite bool `json:"mcpWrite"`
+	// MCPWriteAccess says who may use those tools when MCPWrite is on:
+	// everyone (limited as always by their own permissions), or only members
+	// of MCPWriteGroups.
+	MCPWriteAccess string `json:"mcpWriteAccess"`
+	// MCPWriteGroups are the groups whose members may change data through MCP
+	// when MCPWriteAccess is "groups".
+	MCPWriteGroups []string `json:"mcpWriteGroups"`
 
 	// AssistantEnabled turns the in-app assistant on.
 	AssistantEnabled bool `json:"assistantEnabled"`
@@ -48,7 +56,30 @@ type AI struct {
 // DefaultAI is used until an admin saves AI settings: MCP on, with write
 // tools, limited as always by each user's own permissions. The assistant is
 // off until an admin picks a model.
-var DefaultAI = AI{MCPEnabled: true, MCPWrite: true, Provider: "bedrock", AutoApply: []string{}}
+var DefaultAI = AI{MCPEnabled: true, MCPWrite: true, MCPWriteAccess: MCPWriteToEveryone, MCPWriteGroups: []string{}, Provider: "bedrock", AutoApply: []string{}}
+
+// Who may change data through MCP.
+const (
+	MCPWriteToEveryone = "everyone"
+	MCPWriteToGroups   = "groups"
+)
+
+// MCPWriteAllowed reports whether a user in the given groups may use MCP
+// tools that change data. Token and space permissions apply on top.
+func (a AI) MCPWriteAllowed(groupIDs []string) bool {
+	if !a.MCPEnabled || !a.MCPWrite {
+		return false
+	}
+	if a.MCPWriteAccess != MCPWriteToGroups {
+		return true
+	}
+	for _, g := range groupIDs {
+		if slices.Contains(a.MCPWriteGroups, g) {
+			return true
+		}
+	}
+	return false
+}
 
 // Model providers.
 const (

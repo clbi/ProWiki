@@ -38,7 +38,8 @@ func toolInfos(list []tools.Tool) []toolInfo {
 
 // handleMCPInfo tells a user how to connect an MCP client.
 func (a *api) handleMCPInfo(w http.ResponseWriter, r *http.Request) {
-	if _, ok := requireUser(w, r); !ok {
+	p, ok := requireUser(w, r)
+	if !ok {
 		return
 	}
 	s, err := settings.GetAI(r.Context(), a.pool)
@@ -48,9 +49,9 @@ func (a *api) handleMCPInfo(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
 		"enabled": s.MCPEnabled,
-		"write":   s.MCPWrite,
+		"write":   s.MCPWriteAllowed(p.GroupIDs),
 		"url":     a.baseURL + "/mcp",
-		"tools":   toolInfos(tools.Available(s.MCPWrite)),
+		"tools":   toolInfos(tools.Available(s.MCPWriteAllowed(p.GroupIDs))),
 	})
 }
 
@@ -70,7 +71,7 @@ type aiKeyStatus struct {
 
 func (a *api) aiSettingsView(s settings.AI) aiSettingsView {
 	return aiSettingsView{AI: s, WriteTools: writeToolInfos(), Keys: aiKeyStatus{
-		Anthropic: a.aiKeys.Anthropic != "", OpenAI: a.aiKeys.OpenAI != "", AzureOpenAI: a.aiKeys.AzureOpenAI != "",
+		Anthropic: a.aiKeys().Anthropic != "", OpenAI: a.aiKeys().OpenAI != "", AzureOpenAI: a.aiKeys().AzureOpenAI != "",
 	}}
 }
 
@@ -85,7 +86,7 @@ func writeToolInfos() []toolInfo {
 }
 
 func (a *api) handleGetAISettings(w http.ResponseWriter, r *http.Request) {
-	if _, ok := requireAdmin(w, r); !ok {
+	if _, ok := requireSuperadmin(w, r); !ok {
 		return
 	}
 	s, err := settings.GetAI(r.Context(), a.pool)
@@ -97,7 +98,7 @@ func (a *api) handleGetAISettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) handleSetAISettings(w http.ResponseWriter, r *http.Request) {
-	p, ok := requireAdmin(w, r)
+	p, ok := requireSuperadmin(w, r)
 	if !ok {
 		return
 	}
@@ -154,6 +155,17 @@ func validateAISettings(s *settings.AI) error {
 	if s.AutoApply == nil {
 		s.AutoApply = []string{}
 	}
+	switch s.MCPWriteAccess {
+	case "":
+		s.MCPWriteAccess = settings.MCPWriteToEveryone
+	case settings.MCPWriteToEveryone, settings.MCPWriteToGroups:
+	default:
+		return fmt.Errorf("mcpWriteAccess must be %s or %s", settings.MCPWriteToEveryone, settings.MCPWriteToGroups)
+	}
+	if s.MCPWriteGroups == nil {
+		s.MCPWriteGroups = []string{}
+	}
+	s.MCPWriteGroups = slices.Compact(slices.Sorted(slices.Values(s.MCPWriteGroups)))
 	for _, n := range s.AutoApply {
 		if t, ok := tools.Get(n); !ok || !t.Write {
 			return fmt.Errorf("%q is not a tool that changes data", n)

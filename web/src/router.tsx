@@ -25,9 +25,11 @@ import { Spaces } from './pages/Spaces'
 import { OAuthAuthorize } from './pages/OAuthAuthorize'
 import { Tokens } from './pages/Tokens'
 import { AiSettings } from './pages/AiSettings'
+import { SystemSettings } from './pages/SystemSettings'
 import { AccountSettings, ForgotPassword, SetPassword } from './pages/Password'
 import { Users } from './pages/Users'
 import { Import } from './pages/Import'
+import { Report } from './pages/Report'
 import { meQuery } from './lib/session'
 import { spaceQuery } from './lib/spaces'
 
@@ -188,14 +190,15 @@ const settingsRoute = createRoute({
 const searchRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/search',
-  validateSearch: (s: Record<string, unknown>): { q?: string; kind?: SearchKind; space?: string } => ({
+  validateSearch: (s: Record<string, unknown>): { q?: string; kind?: SearchKind; space?: string; label?: string } => ({
     q: typeof s.q === 'string' ? s.q : undefined,
+    label: typeof s.label === 'string' && s.label ? s.label : undefined,
     kind: s.kind === 'page' || s.kind === 'item' || s.kind === 'comment' ? s.kind : undefined,
     space: typeof s.space === 'string' && s.space ? s.space : undefined,
   }),
   component: function SearchRoute() {
-    const { q, kind, space } = searchRoute.useSearch()
-    return <SearchPage key={`${q}|${kind}|${space}`} q={q ?? ''} kind={kind} space={space} />
+    const { q, kind, space, label } = searchRoute.useSearch()
+    return <SearchPage key={`${q}|${kind}|${space}|${label}`} q={q ?? ''} kind={kind} space={space} label={label} />
   },
 })
 const ideasRoute = createRoute({
@@ -275,13 +278,23 @@ const timelineRoute = createRoute({
   },
 })
 const aiSettingsRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/ai', component: AiSettings })
+const systemSettingsRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/system', component: SystemSettings })
 const usersRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/users', component: Users })
 const importRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/import', component: Import })
 const accountRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/account', component: AccountSettings })
 const tokensRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/tokens', component: Tokens })
+const reportRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/report',
+  validateSearch: (s: Record<string, unknown>): { form?: string } => ({ form: typeof s.form === 'string' ? s.form : undefined }),
+  component: function ReportRoute() {
+    const { form } = reportRoute.useSearch()
+    return <Report form={form} />
+  },
+})
 const notificationSettingsRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/notifications', component: NotificationSettings })
 
-export const routeTree = rootRoute.addChildren([loginRoute, setPasswordRoute, forgotPasswordRoute, oauthAuthorizeRoute, appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, risksRoute, controlsRoute, wheelRoute, timelineRoute, searchRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, registerRoute, spaceControlsRoute, soaRoute, recurringRoute, spaceTimelineRoute, settingsRoute]), tokensRoute, aiSettingsRoute, notificationSettingsRoute, usersRoute, importRoute, accountRoute])])
+export const routeTree = rootRoute.addChildren([loginRoute, setPasswordRoute, forgotPasswordRoute, oauthAuthorizeRoute, appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, risksRoute, controlsRoute, wheelRoute, timelineRoute, searchRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, registerRoute, spaceControlsRoute, soaRoute, recurringRoute, spaceTimelineRoute, settingsRoute]), tokensRoute, aiSettingsRoute, systemSettingsRoute, notificationSettingsRoute, usersRoute, importRoute, accountRoute, reportRoute])])
 
 export function createAppRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient } })

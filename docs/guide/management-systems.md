@@ -22,6 +22,21 @@ Registers are item types with their own fields and workflows. Types can set a du
 personal data breach is due in 3 days, matching the 72 hours to notify the authority, and a data subject
 request in 30 days.
 
+## Reporting incidents
+
+Everyone needs to be able to report a security incident at once, also people with no access to the ISMS.
+**Report an incident** at the bottom of the left menu opens a short form for any member (not guests): what
+happened, details, and the fields the type asks for, such as incident type, severity and affected systems.
+The report becomes an item in the space that handles it, with the reporter set. Under **My reports** the
+reporter follows its status, without seeing anything else in the space.
+
+In ISMS spaces, security incidents are reportable, and in PIMS spaces personal data breaches are. Any item
+type can be made reportable in **Space settings › Item types**: tick **Reportable**, choose which fields go in
+the report form (**In report form**), and choose a group under **Notify about new items**, such as your
+security team. The group's members are told about every new item at once, by notification and email, and
+start watching it. Without a group, the space admins are told. Only people who can see the space are
+reached, so give the group access to it.
+
 ## Recurring work
 
 **Recurring work** in the space menu holds activities that repeat: an access review every quarter, a

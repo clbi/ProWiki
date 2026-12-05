@@ -27,6 +27,12 @@ Every push to `main` publishes `ghcr.io/clbi/prowiki:main`, and every tag
 `vX.Y.Z` publishes `ghcr.io/clbi/prowiki:X.Y.Z` and `:latest`. Pin a version
 in production.
 
+Every build also makes SBOMs (software bills of materials), in SPDX and
+CycloneDX JSON: one for the image and one for the source (Go modules and npm
+packages). Download them as the `sbom-…` artifact of the workflow run. Images
+in GHCR also carry an SPDX SBOM and build provenance as attestations; read them
+with `docker buildx imagetools inspect ghcr.io/clbi/prowiki:main --format '{{ json .SBOM }}'`.
+
 New GitHub packages are private. Either make the package public under the
 package's settings on GitHub, or sign in before pulling with
 `docker login ghcr.io` and a token that has `read:packages`.
@@ -294,21 +300,46 @@ recurrences and digests wait; set `min_machines_running = 1` to keep it on.
   link expires, restart ProWiki to get a new one. The link is not logged again
   once the admin has a password.
 - **Entra ID or Keycloak:** sign in with the account whose email matches
-  `PROWIKI_BOOTSTRAP_ADMIN_EMAIL`; it gets the admin role.
+  `PROWIKI_BOOTSTRAP_ADMIN_EMAIL`; it gets the superadmin role.
 
-Then, as admin:
+Then, as superadmin:
 
 1. Invite users or let them sign in through your identity provider. Change
-   roles under **Administration > Users**: admins manage everything, members
-   can create spaces, guests only see spaces they are added to.
+   roles under **Administration > Users**: superadmins also change system
+   settings, admins manage every space, users and groups, members can create
+   spaces, guests only see spaces they are added to.
 2. Create a space. Pick the ISMS or PIMS template for a management system.
-3. Set `PROWIKI_DEFAULT_ROLE=guest` if users who sign in through the identity
-   provider should not see anything until they are added to a space.
+3. Under **Administration > System settings**, set the role of new users to
+   guest if users who sign in through the identity provider should not see
+   anything until they are added to a space.
+
+### System settings in the app
+
+Superadmins change these under **Administration > System settings** (and API
+keys under **AI settings**), without a restart:
+
+| Setting | Environment variable |
+| --- | --- |
+| Role of new users | `PROWIKI_DEFAULT_ROLE` |
+| Members can create spaces | `PROWIKI_MEMBERS_CAN_CREATE_SPACES` |
+| Session length | `PROWIKI_SESSION_TTL` |
+| Largest attachment | `PROWIKI_ATTACHMENT_MAX_MB` |
+| Daily digest hour | `PROWIKI_DIGEST_HOUR` |
+| Email (SMTP) | `PROWIKI_SMTP_*` (locked when `PROWIKI_SMTP_HOST` is set) |
+| Claude API, OpenAI and Azure OpenAI keys | `PROWIKI_ANTHROPIC_API_KEY`, `PROWIKI_OPENAI_API_KEY`, `PROWIKI_AZURE_OPENAI_API_KEY` |
+
+The environment variable always wins: when it is set, the setting is shown as
+locked in the app. Remove the variable to manage the setting in ProWiki.
+Passwords and API keys are stored encrypted with `PROWIKI_SECRET_KEY`, which
+must be set to save them. With several replicas, a change reaches the others
+within a minute.
 
 ## 6. Optional: email
 
 Email is used for notifications, daily digests, invites and password resets.
 Without it, the in-app inbox still works and admins copy invite links by hand.
+Set it up under **Administration > System settings**, where you can also send
+a test email, or with environment variables:
 
 ```sh
 PROWIKI_SMTP_HOST=smtp.example.com
@@ -379,8 +410,9 @@ Nothing is sent to an AI model until an admin turns it on under
 
 ### Assistant (Claude API, OpenAI, Azure OpenAI or a compatible server)
 
-Set the API key as an environment variable, then choose the provider under
-**Administration > AI settings**:
+Choose the provider under **Administration > AI settings** and paste its API
+key there (saved encrypted, needs `PROWIKI_SECRET_KEY`), or set the key as an
+environment variable:
 
 | Provider | Key variable | Settings |
 |---|---|---|
@@ -390,7 +422,7 @@ Set the API key as an environment variable, then choose the provider under
 | Azure OpenAI | `PROWIKI_AZURE_OPENAI_API_KEY` | Resource endpoint, such as `https://my-resource.openai.azure.com`, and the deployment name |
 
 Azure OpenAI is called through its v1 API (`/openai/v1`), so no API version
-is needed. Keys are never stored in the database, and the settings page shows
+is needed. Keys are never shown again once saved; the settings page shows
 whether each one is set. The model must support tool (function) calling.
 
 Every assistant run is listed on the AI settings page, and every change it
@@ -425,6 +457,6 @@ personal API token under **API tokens** and connect their client to
   - Secrets come from your platform's secret store, not from the image or a
     committed file.
   - `PROWIKI_SECRET_KEY` is a long random value (for example
-    `openssl rand -base64 32`), set only if you use issue sync. It encrypts
-    the stored GitLab, GitHub and Azure DevOps tokens; back it up, because
-    tokens can't be read without it.
+    `openssl rand -base64 32`). It encrypts the stored GitLab, GitHub and
+    Azure DevOps tokens and the passwords and API keys saved under System
+    settings; back it up, because they can't be read without it.

@@ -58,6 +58,7 @@ describe('missingRequired', () => {
     createsType: '',
     createsTitle: '',
     restrictedGroups: [],
+    onReport: false,
   })
   it('lists required fields without a value', () => {
     const fields = [field('role', true), field('purpose', true), field('notes', false), field('ok', true)]

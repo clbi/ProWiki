@@ -569,6 +569,7 @@ paths:
                 parentId: { type: [string, "null"], format: uuid }
                 body: { $ref: "#/components/schemas/Document" }
                 templateId: { type: string, description: "Start from a template: its title, body and properties" }
+                labels: { type: array, items: { type: string }, maxItems: 20, description: "Lowercase single words" }
       responses:
         "201":
           description: Created
@@ -990,6 +991,34 @@ paths:
               schema: { $ref: "#/components/schemas/PageProperties" }
         "400": { $ref: "#/components/responses/Error" }
 
+  /pages/{id}/labels:
+    parameters:
+      - $ref: "#/components/parameters/PageId"
+    put:
+      operationId: setPageLabels
+      summary: Replace the page's labels (editors). Not versioned; audited.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [labels]
+              properties:
+                labels: { type: array, items: { type: string }, maxItems: 20, description: "Single words up to 50 characters; stored lowercase and sorted" }
+      responses:
+        "200":
+          description: The cleaned labels
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [labels]
+                properties:
+                  labels: { type: array, items: { type: string } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
   /pages/{id}/review:
     parameters:
       - $ref: "#/components/parameters/PageId"
@@ -1030,6 +1059,7 @@ paths:
                             title: { type: string }
                             version: { type: integer }
                             updatedAt: { type: string, format: date-time }
+                            labels: { type: array, items: { type: string } }
 
   /spaces/{key}/workflows:
     parameters:
@@ -1420,8 +1450,10 @@ paths:
       summary: |
         Full-text search over pages, items and comments the caller can see (page restrictions apply).
         Every word matches as a prefix; title matches rank first, and an exact item key comes first.
+        With label, only pages and items with that label are returned and q may be empty.
       parameters:
-        - { name: q, in: query, required: true, schema: { type: string, maxLength: 200 } }
+        - { name: q, in: query, schema: { type: string, maxLength: 200 }, description: "Required unless label is set" }
+        - { name: label, in: query, schema: { type: string }, description: Only pages and items with this label }
         - { name: kind, in: query, schema: { type: string }, description: "Comma separated: page, item, comment" }
         - { name: space, in: query, schema: { type: string }, description: Limit to one space key }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
@@ -1454,8 +1486,79 @@ paths:
                         typeColor: { type: string }
                         statusName: { type: string }
                         statusCategory: { type: string }
+                        labels: { type: array, items: { type: string }, description: Pages and items }
                         author: { type: string }
         "400": { $ref: "#/components/responses/Error" }
+
+  /labels:
+    get:
+      operationId: listLabels
+      summary: Labels in use on pages and items the caller can see, most used first (for autocomplete)
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 50 }, description: Label prefix }
+        - { name: space, in: query, schema: { type: string }, description: Limit to one space key }
+      responses:
+        "200":
+          description: Up to 50 labels
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [labels]
+                properties:
+                  labels:
+                    type: array
+                    items:
+                      type: object
+                      required: [label, count]
+                      properties:
+                        label: { type: string }
+                        count: { type: integer, description: Visible pages and items with the label }
+
+  /reports/forms:
+    get:
+      operationId: listReportForms
+      summary: Types any member can report, such as security incidents, with the fields their forms ask for
+      responses:
+        "200":
+          description: Report forms
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  forms: { type: array, items: { $ref: "#/components/schemas/ReportForm" } }
+
+  /reports:
+    get:
+      operationId: listMyReports
+      summary: The caller's own reports with their status, newest first
+      responses:
+        "200":
+          description: Reports
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reports: { type: array, items: { $ref: "#/components/schemas/Report" } }
+    post:
+      operationId: createReport
+      summary: Report an item of a reportable type, without access to its space
+      description: |
+        Members and admins (not guests) may report. Only the fields of the type's report form may be set.
+        The type's notify group, or the space admins when it has none, are told and start watching the item.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewReport" }
+      responses:
+        "201":
+          description: Reported
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Report" }
 
   /notifications:
     get:
@@ -2826,7 +2929,7 @@ paths:
   /admin/ai-settings:
     get:
       operationId: getAISettings
-      summary: AI and MCP settings (admins)
+      summary: AI and MCP settings (superadmins)
       responses:
         "200":
           description: Settings
@@ -2835,7 +2938,7 @@ paths:
               schema: { $ref: "#/components/schemas/AISettings" }
     put:
       operationId: setAISettings
-      summary: Change AI and MCP settings (admins)
+      summary: Change AI and MCP settings (superadmins)
       requestBody:
         content:
           application/json:
@@ -2846,6 +2949,53 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AISettings" }
+
+  /admin/system-settings:
+    get:
+      operationId: getSystemSettings
+      summary: System settings (superadmins)
+      description: >
+        Settings that otherwise need environment variables. A setting whose environment variable is set is
+        listed in locked and cannot be changed here. Passwords and API keys are never returned.
+      responses:
+        "200":
+          description: Settings in effect
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SystemSettings" }
+    put:
+      operationId: setSystemSettings
+      summary: Change system settings (superadmins)
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SystemSettingsPatch" }
+      responses:
+        "200":
+          description: Settings in effect
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SystemSettings" }
+  /admin/system-settings/test-email:
+    post:
+      operationId: sendTestEmail
+      summary: Send a test email with the SMTP settings in effect (superadmins)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                to: { type: string, description: Address; the caller's own by default }
+      responses:
+        "200":
+          description: Sent
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  to: { type: string }
 
   /admin/users:
     get:
@@ -2876,7 +3026,7 @@ paths:
               properties:
                 email: { type: string }
                 displayName: { type: string }
-                globalRole: { type: string, enum: [admin, member, guest] }
+                globalRole: { type: string, enum: [superadmin, admin, member, guest] }
                 sendEmail: { type: boolean, description: Email the invite when SMTP is configured. Default true. }
       responses:
         "201":
@@ -2902,7 +3052,7 @@ paths:
               type: object
               properties:
                 displayName: { type: string }
-                globalRole: { type: string, enum: [admin, member, guest] }
+                globalRole: { type: string, enum: [superadmin, admin, member, guest] }
                 status: { type: string, enum: [active, disabled] }
       responses:
         "200":
@@ -3414,11 +3564,65 @@ components:
         scope: { type: string, description: "mcp:read, optionally with mcp:write" }
         createdAt: { type: string, format: date-time }
         lastUsedAt: { type: string, format: date-time }
+    SystemSettings:
+      type: object
+      properties:
+        defaultRole: { type: string, enum: [member, guest], description: Global role of new users }
+        membersCanCreateSpaces: { type: boolean }
+        sessionTtlMinutes: { type: integer }
+        attachmentMaxMb: { type: integer }
+        digestHour: { type: integer, description: Hour of day (server time zone) for daily digests }
+        smtp:
+          type: object
+          properties:
+            host: { type: string, description: Empty when email is off }
+            port: { type: integer }
+            username: { type: string }
+            from: { type: string }
+            tls: { type: string, enum: [starttls, tls, none] }
+            passwordSet: { type: boolean }
+        apiKeys:
+          type: object
+          description: Which model provider API keys are set
+          properties:
+            anthropicApiKey: { type: boolean }
+            openaiApiKey: { type: boolean }
+            azureOpenaiApiKey: { type: boolean }
+        locked:
+          type: object
+          additionalProperties: { type: string }
+          description: Settings fixed by an environment variable, mapped to the variable's name
+        secretsEnabled: { type: boolean, description: False when PROWIKI_SECRET_KEY is not set, so passwords and keys cannot be saved }
+    SystemSettingsPatch:
+      type: object
+      description: Only the given settings change.
+      properties:
+        defaultRole: { type: string, enum: [member, guest] }
+        membersCanCreateSpaces: { type: boolean }
+        sessionTtlMinutes: { type: integer, description: 5 minutes to 90 days }
+        attachmentMaxMb: { type: integer, description: 1 to 5120 }
+        digestHour: { type: integer, description: 0 to 23 }
+        smtp:
+          type: object
+          description: An empty host turns email off
+          properties:
+            host: { type: string }
+            port: { type: integer, description: Defaults to 587, or 465 with tls }
+            username: { type: string }
+            password: { type: string, nullable: true, description: Leave out to keep the saved password; empty removes it }
+            from: { type: string }
+            tls: { type: string, enum: [starttls, tls, none] }
+        anthropicApiKey: { type: string, description: Empty removes the saved key }
+        openaiApiKey: { type: string }
+        azureOpenaiApiKey: { type: string }
+        reset: { type: array, items: { type: string }, description: "Settings to return to their environment value, such as smtp" }
     AISettings:
       type: object
       properties:
         mcpEnabled: { type: boolean, description: Turns the MCP server at /mcp on }
         mcpWrite: { type: boolean, description: Lets MCP clients use tools that change data }
+        mcpWriteAccess: { type: string, enum: [everyone, groups], description: "Who may use the write tools: every user, or only members of mcpWriteGroups" }
+        mcpWriteGroups: { type: array, items: { type: string, format: uuid }, description: "Groups whose members may change data through MCP when mcpWriteAccess is groups" }
         assistantEnabled: { type: boolean }
         provider: { type: string, enum: [bedrock, anthropic, openai, azure-openai] }
         bedrockRegion: { type: string }
@@ -3630,7 +3834,7 @@ components:
         id: { type: string, format: uuid }
         email: { type: string }
         displayName: { type: string }
-        globalRole: { type: string, enum: [admin, member, guest] }
+        globalRole: { type: string, enum: [superadmin, admin, member, guest] }
         status: { type: string, enum: [active, disabled] }
         createdAt: { type: string, format: date-time }
         lastLoginAt: { type: string, format: date-time, x-optional: true }
@@ -3768,7 +3972,7 @@ components:
 
     Page:
       type: object
-      required: [id, spaceId, parentId, position, title, body, version, createdAt, updatedAt]
+      required: [id, spaceId, parentId, position, title, body, version, labels, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid }
         spaceId: { type: string, format: uuid }
@@ -3777,6 +3981,7 @@ components:
         title: { type: string }
         body: { $ref: "#/components/schemas/Document" }
         version: { type: integer }
+        labels: { type: array, items: { type: string } }
         createdBy: { type: string, format: uuid, x-optional: true }
         updatedBy: { type: string, format: uuid, x-optional: true }
         createdAt: { type: string, format: date-time }
@@ -3908,6 +4113,7 @@ components:
         createsType: { type: string, description: "yes_no fields: answering yes creates a linked item of this type" }
         restrictedGroups: { type: array, items: { type: string, format: uuid }, description: Groups that may see and change the value; empty means everyone }
         createsTitle: { type: string, description: "Title template for that item; {{title}} and {{key}} expand" }
+        onReport: { type: boolean, description: Asked for in the report form of a reportable type }
 
     Scoring:
       type: object
@@ -3950,6 +4156,45 @@ components:
         risk: { type: boolean, description: Items get risk scoring and appear in the risk register }
         milestone: { type: boolean, description: Items show as a point at their due date on the timeline }
         dueInDays: { type: integer, minimum: 0, maximum: 365, description: "New items without a due date get one this many days out (0 = none)" }
+        reporting: { type: boolean, description: Every member may report items of this type from the report form, without access to the space }
+        notifyGroupId:
+          type: [string, "null"]
+          format: uuid
+          description: Members of this group are told about new items and watch them; without one, space admins are told about reports
+
+    ReportForm:
+      type: object
+      properties:
+        spaceKey: { type: string }
+        spaceName: { type: string }
+        typeKey: { type: string }
+        typeName: { type: string }
+        description: { type: string }
+        color: { type: string }
+        fields: { type: array, items: { $ref: "#/components/schemas/FieldDef" } }
+
+    NewReport:
+      type: object
+      required: [spaceKey, type, title]
+      properties:
+        spaceKey: { type: string }
+        type: { type: string, description: Item type key }
+        title: { type: string, maxLength: 300 }
+        description: { type: string, description: Plain text }
+        fields: { type: object, additionalProperties: true, description: Values of the form's fields by key }
+
+    Report:
+      type: object
+      properties:
+        key: { type: string, example: ISMS-12 }
+        title: { type: string }
+        spaceName: { type: string }
+        typeName: { type: string }
+        typeColor: { type: string }
+        statusName: { type: string }
+        statusCategory: { type: string, enum: [todo, in_progress, done] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
 
     Priority:
       type: string

@@ -38,7 +38,10 @@ type Query struct {
 	Text     string
 	Kinds    []string // empty means all
 	SpaceKey string   // empty means all visible spaces
-	Limit    int
+	// Label limits results to pages and items with this label. With a
+	// label, Text may be empty; comments are left out.
+	Label string
+	Limit int
 }
 
 // Result is one hit.
@@ -59,6 +62,8 @@ type Result struct {
 	TypeColor      string `json:"typeColor,omitempty"`
 	StatusName     string `json:"statusName,omitempty"`
 	StatusCategory string `json:"statusCategory,omitempty"`
+	// Pages and items.
+	Labels []string `json:"labels,omitempty"`
 	// Comments.
 	Author string `json:"author,omitempty"`
 }
@@ -83,10 +88,12 @@ const headlineOpts = `'StartSel=' || chr(2) || ', StopSel=' || chr(3) || ', MaxW
 
 // Search runs the query for the principal. Results are ordered by
 // relevance; title matches rank above body matches, and an exact item key
-// (PROD-12) comes first.
+// (PROD-12) comes first. A label-only search lists the most recently
+// updated pages and items with the label.
 func Search(ctx context.Context, db identity.DB, p auth.Principal, q Query) ([]Result, error) {
 	tsq := TSQuery(q.Text)
-	if tsq == "" {
+	q.Label = strings.ToLower(strings.TrimSpace(q.Label))
+	if tsq == "" && q.Label == "" {
 		return []Result{}, nil
 	}
 	if q.Limit <= 0 || q.Limit > 100 {
@@ -108,7 +115,7 @@ func Search(ctx context.Context, db identity.DB, p auth.Principal, q Query) ([]R
 		}
 		out = append(out, r...)
 	}
-	if want(KindComment) {
+	if want(KindComment) && q.Label == "" {
 		r, err := searchComments(ctx, db, p, tsq, q)
 		if err != nil {
 			return nil, err
@@ -157,35 +164,64 @@ func itemScope(p auth.Principal, q Query, args []any) (string, []any) {
 	return filter, args
 }
 
-func searchItems(ctx context.Context, db identity.DB, p auth.Principal, tsq, raw string, q Query) ([]Result, error) {
-	args := []any{tsq}
-	exact := "''"
-	if m := keyPattern.FindStringSubmatch(raw); m != nil {
-		args = append(args, strings.ToUpper(m[1])+"-"+m[2])
-		exact = "$2"
+// arg appends v to args and returns its placeholder.
+func arg(args *[]any, v any) string {
+	*args = append(*args, v)
+	return "$" + strconv.Itoa(len(*args))
+}
+
+// textMatch returns the SQL condition, rank and snippet for full-text
+// search over doc (with title ranked higher), or neutral values when the
+// query has no text (a label-only search).
+func textMatch(args *[]any, tsq, doc, title, snippetCol string) (cond, rank, snippet string) {
+	if tsq == "" {
+		return "true", "0", "left(" + snippetCol + ", 200)"
 	}
+	t := arg(args, tsq)
+	q := "to_tsquery('simple', " + t + ")"
+	cond = "to_tsvector('simple', " + doc + ") @@ " + q
+	rank = "ts_rank(to_tsvector('simple', " + doc + "), " + q + ")"
+	if title != "" {
+		rank += " + CASE WHEN to_tsvector('simple', " + title + ") @@ " + q + " THEN 1 ELSE 0 END"
+	}
+	snippet = "ts_headline('simple', " + snippetCol + ", " + q + ", " + headlineOpts + ")"
+	return cond, rank, snippet
+}
+
+// labelMatch returns the condition for a label filter on column col.
+func labelMatch(args *[]any, label, col string) string {
+	if label == "" {
+		return "true"
+	}
+	return arg(args, label) + " = ANY(" + col + ")"
+}
+
+func searchItems(ctx context.Context, db identity.DB, p auth.Principal, tsq, raw string, q Query) ([]Result, error) {
+	args := []any{}
+	cond, rank, snippet := textMatch(&args, tsq, "i.title || ' ' || i.description_text", "i.title", "description_text")
+	if m := keyPattern.FindStringSubmatch(raw); m != nil {
+		exact := arg(&args, strings.ToUpper(m[1])+"-"+m[2])
+		rank += " + CASE WHEN s.key || '-' || i.number = " + exact + " THEN 100 ELSE 0 END"
+		cond = "(" + cond + " OR s.key || '-' || i.number = " + exact + ")"
+	}
+	labels := labelMatch(&args, q.Label, "i.labels")
 	filter, args := itemScope(p, q, args)
 	args = append(args, q.Limit)
 	rows, err := db.Query(ctx, `
 		WITH hits AS (
 			SELECT i.id, s.key || '-' || i.number AS key, i.title, i.description_text, s.key AS space_key, s.name AS space_name,
-				t.name AS type_name, t.color, st.name AS status_name, st.category, i.updated_at,
-				ts_rank(to_tsvector('simple', i.title || ' ' || i.description_text), to_tsquery('simple', $1))
-				+ CASE WHEN to_tsvector('simple', i.title) @@ to_tsquery('simple', $1) THEN 1 ELSE 0 END
-				+ CASE WHEN s.key || '-' || i.number = `+exact+` THEN 100 ELSE 0 END AS rank
+				t.name AS type_name, t.color, st.name AS status_name, st.category, i.updated_at, i.labels,
+				`+rank+` AS rank
 			FROM items i
 			JOIN spaces s ON s.id = i.space_id
 			JOIN item_types t ON t.id = i.type_id
 			JOIN statuses st ON st.id = i.status_id
-			WHERE i.deleted_at IS NULL AND `+filter+` AND (
-				to_tsvector('simple', i.title || ' ' || i.description_text) @@ to_tsquery('simple', $1)
-				OR s.key || '-' || i.number = `+exact+`)
+			WHERE i.deleted_at IS NULL AND `+filter+` AND `+cond+` AND `+labels+`
 			ORDER BY rank DESC, i.updated_at DESC
 			LIMIT $`+strconv.Itoa(len(args))+`
 		)
-		SELECT id, key, title, CASE WHEN description_text = '' THEN '' ELSE
-				ts_headline('simple', description_text, to_tsquery('simple', $1), `+headlineOpts+`) END,
-			space_key, space_name, type_name, color, status_name, category, updated_at, rank
+		SELECT id, key, title, CASE WHEN description_text = '' THEN '' ELSE `+snippet+` END,
+			space_key, space_name, type_name, color, status_name, category, updated_at, rank, labels
 		FROM hits`, args...)
 	if err != nil {
 		return nil, err
@@ -193,36 +229,36 @@ func searchItems(ctx context.Context, db identity.DB, p auth.Principal, tsq, raw
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Result, error) {
 		x := Result{Kind: KindItem}
 		err := r.Scan(&x.ID, &x.ItemKey, &x.Title, &x.Snippet, &x.SpaceKey, &x.SpaceName, &x.TypeName, &x.TypeColor,
-			&x.StatusName, &x.StatusCategory, &x.UpdatedAt, &x.Rank)
+			&x.StatusName, &x.StatusCategory, &x.UpdatedAt, &x.Rank, &x.Labels)
 		x.Snippet = trimSnippet(x.Snippet)
 		return x, err
 	})
 }
 
 func searchPages(ctx context.Context, db identity.DB, p auth.Principal, tsq string, q Query) ([]Result, error) {
-	filter, args := scope(p, q, []any{tsq})
+	args := []any{}
+	cond, rank, snippet := textMatch(&args, tsq, "pg.title || ' ' || pg.body_text", "pg.title", "body_text")
+	labels := labelMatch(&args, q.Label, "pg.labels")
+	filter, args := scope(p, q, args)
 	// Fetch extra candidates: some may be hidden by page restrictions.
 	args = append(args, q.Limit*3)
 	rows, err := db.Query(ctx, `
 		WITH hits AS (
-			SELECT pg.id, pg.title, pg.body_text, s.key AS space_key, s.name AS space_name, pg.updated_at,
-				ts_rank(to_tsvector('simple', pg.title || ' ' || pg.body_text), to_tsquery('simple', $1))
-				+ CASE WHEN to_tsvector('simple', pg.title) @@ to_tsquery('simple', $1) THEN 1 ELSE 0 END AS rank
+			SELECT pg.id, pg.title, pg.body_text, s.key AS space_key, s.name AS space_name, pg.updated_at, pg.labels,
+				`+rank+` AS rank
 			FROM pages pg JOIN spaces s ON s.id = pg.space_id
-			WHERE pg.deleted_at IS NULL AND `+filter+`
-				AND to_tsvector('simple', pg.title || ' ' || pg.body_text) @@ to_tsquery('simple', $1)
+			WHERE pg.deleted_at IS NULL AND `+filter+` AND `+cond+` AND `+labels+`
 			ORDER BY rank DESC, pg.updated_at DESC
 			LIMIT $`+strconv.Itoa(len(args))+`
 		)
-		SELECT id, title, ts_headline('simple', body_text, to_tsquery('simple', $1), `+headlineOpts+`),
-			space_key, space_name, updated_at, rank
+		SELECT id, title, `+snippet+`, space_key, space_name, updated_at, rank, labels
 		FROM hits`, args...)
 	if err != nil {
 		return nil, err
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Result, error) {
 		x := Result{Kind: KindPage}
-		err := r.Scan(&x.ID, &x.Title, &x.Snippet, &x.SpaceKey, &x.SpaceName, &x.UpdatedAt, &x.Rank)
+		err := r.Scan(&x.ID, &x.Title, &x.Snippet, &x.SpaceKey, &x.SpaceName, &x.UpdatedAt, &x.Rank, &x.Labels)
 		x.PageID = x.ID
 		x.Snippet = trimSnippet(x.Snippet)
 		return x, err

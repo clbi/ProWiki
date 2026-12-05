@@ -3,6 +3,7 @@ import { type FormEvent, useState } from 'react'
 import { Button, ErrorText, Input } from '../components/ui'
 import { api } from '../lib/api'
 import type { AISettings } from '../lib/api.gen'
+import { useSaveSystemSettings, useSystemSettings } from '../lib/systemSettings'
 
 export type AiSettingsData = Omit<AISettings, 'keys'>
 type Provider = AISettings['provider']
@@ -117,8 +118,9 @@ function SettingsForm({ initial }: { initial: SettingsView }) {
         </label>
         <label className="mt-1 flex items-center gap-2">
           <input type="checkbox" checked={s.mcpWrite} disabled={!s.mcpEnabled} onChange={(e) => setS({ ...s, mcpWrite: e.target.checked })} />
-          Allow tools that change data (create, update, move and comment)
+          Allow tools that change data (items, pages, comments, links and status changes)
         </label>
+        <McpWriteAccess s={s} setS={setS} />
       </section>
 
       <div className="flex items-center gap-3">
@@ -129,6 +131,48 @@ function SettingsForm({ initial }: { initial: SettingsView }) {
         <ErrorText error={save.error} />
       </div>
     </form>
+  )
+}
+
+type Group = { id: string; name: string }
+
+/** Who may change data through MCP: everyone, or members of chosen groups. */
+function McpWriteAccess({ s, setS }: { s: AiSettingsData; setS: (s: AiSettingsData) => void }) {
+  const groups = useQuery({ queryKey: ['groups'], queryFn: () => api<{ groups: Group[] }>('/groups') })
+  const off = !s.mcpEnabled || !s.mcpWrite
+  const access = s.mcpWriteAccess || 'everyone'
+  const selected = s.mcpWriteGroups ?? []
+  const list = groups.data?.groups ?? []
+  const toggle = (id: string, on: boolean) => setS({ ...s, mcpWriteGroups: on ? [...selected, id] : selected.filter((g) => g !== id) })
+  return (
+    <fieldset className="mt-3 ml-6" disabled={off}>
+      <legend className="font-medium">Who may change data through MCP</legend>
+      <p className="text-xs text-slate-500">Everyone is still limited by their own space and page permissions, and read-only tokens never get write tools.</p>
+      <label className="mt-2 flex items-center gap-2">
+        <input type="radio" name="mcpWriteAccess" checked={access === 'everyone'} onChange={() => setS({ ...s, mcpWriteAccess: 'everyone' })} />
+        Every user
+      </label>
+      <label className="mt-1 flex items-center gap-2">
+        <input type="radio" name="mcpWriteAccess" checked={access === 'groups'} onChange={() => setS({ ...s, mcpWriteAccess: 'groups' })} />
+        Only members of these groups
+      </label>
+      {access === 'groups' && (
+        <div className="mt-2 ml-6">
+          {groups.data && list.length === 0 && (
+            <p className="text-xs text-slate-500">There are no groups yet. Create one under Users, and add the people who may make changes.</p>
+          )}
+          <div className="flex flex-wrap gap-4">
+            {list.map((g) => (
+              <label key={g.id} className="flex items-center gap-2">
+                <input type="checkbox" checked={selected.includes(g.id)} onChange={(e) => toggle(g.id, e.target.checked)} />
+                {g.name}
+              </label>
+            ))}
+          </div>
+          {selected.length === 0 && <p className="mt-1 text-xs text-amber-700">No group is chosen, so nobody can change data through MCP.</p>}
+        </div>
+      )}
+    </fieldset>
   )
 }
 
@@ -166,7 +210,7 @@ function ProviderFields({ s, setS, keys }: FieldsProps) {
       modelHint: 'claude-opus-5-5',
       url: 'Gateway URL (optional)',
       urlHint: 'https://api.anthropic.com',
-      env: 'PROWIKI_ANTHROPIC_API_KEY',
+      keyName: 'anthropicApiKey' as const,
       hasKey: keys?.anthropic,
     },
     openai: {
@@ -174,7 +218,7 @@ function ProviderFields({ s, setS, keys }: FieldsProps) {
       modelHint: 'gpt-5',
       url: 'Server URL (optional, for OpenAI-compatible servers)',
       urlHint: 'https://api.openai.com/v1',
-      env: 'PROWIKI_OPENAI_API_KEY',
+      keyName: 'openaiApiKey' as const,
       hasKey: keys?.openai,
     },
     'azure-openai': {
@@ -182,7 +226,7 @@ function ProviderFields({ s, setS, keys }: FieldsProps) {
       modelHint: 'gpt-5-prod',
       url: 'Resource endpoint',
       urlHint: 'https://my-resource.openai.azure.com',
-      env: 'PROWIKI_AZURE_OPENAI_API_KEY',
+      keyName: 'azureOpenaiApiKey' as const,
       hasKey: keys?.azureOpenai,
     },
   }[s.provider]
@@ -199,18 +243,73 @@ function ProviderFields({ s, setS, keys }: FieldsProps) {
           <Input value={s.baseUrl} onChange={(e) => setS({ ...s, baseUrl: e.target.value })} placeholder={info.urlHint} className="mt-1 w-full" />
         </label>
       </div>
-      <p className="mt-2 text-xs text-slate-500">
-        The API key comes from the server environment variable <code>{info.env}</code> and is never stored in ProWiki.{' '}
-        {info.hasKey ? (
+      <ApiKeyField name={info.keyName} hasKey={info.hasKey} keyOptional={keyOptional} />
+      <p className="mt-2 text-xs text-slate-500">The model must support tool use.</p>
+    </>
+  )
+}
+
+/** The provider's API key, saved encrypted in the system settings unless an environment variable sets it. */
+function ApiKeyField({ name, hasKey, keyOptional }: { name: 'anthropicApiKey' | 'openaiApiKey' | 'azureOpenaiApiKey'; hasKey?: boolean; keyOptional: boolean }) {
+  const system = useSystemSettings()
+  const save = useSaveSystemSettings()
+  const qc = useQueryClient()
+  const [key, setKey] = useState('')
+  const env = system.data?.locked[name]
+  const set = system.data ? system.data.apiKeys[name] : hasKey
+  function store(value: string) {
+    save.mutate(
+      { [name]: value },
+      {
+        onSuccess: () => {
+          setKey('')
+          qc.invalidateQueries({ queryKey: ['ai-settings'] })
+        },
+      },
+    )
+  }
+  return (
+    <div className="mt-3">
+      <span className="font-medium">API key</span>
+      {env ? (
+        <p className="mt-1 text-sm text-slate-600">
+          Set by the server environment variable <code>{env}</code>.
+        </p>
+      ) : (
+        <div className="mt-1 flex flex-wrap items-center gap-2">
+          <Input
+            type="password"
+            value={key}
+            onChange={(e) => setKey(e.target.value)}
+            placeholder={set ? '••••••••' : 'Paste the API key'}
+            autoComplete="off"
+            aria-label="API key"
+            disabled={system.data && !system.data.secretsEnabled}
+            className="w-80"
+          />
+          <Button type="button" variant="secondary" disabled={!key || save.isPending} onClick={() => store(key)}>
+            {set ? 'Replace key' : 'Save key'}
+          </Button>
+          {set && (
+            <Button type="button" variant="danger" disabled={save.isPending} onClick={() => store('')}>
+              Remove key
+            </Button>
+          )}
+        </div>
+      )}
+      <p className="mt-1 text-xs text-slate-500">
+        {set ? (
           <span className="text-green-700">A key is set.</span>
         ) : keyOptional ? (
           <span>No key is set, which is fine for servers that do not need one.</span>
         ) : (
           <span className="text-amber-700">No key is set yet.</span>
         )}{' '}
-        The model must support tool use.
+        {!env && system.data?.secretsEnabled && 'Keys are stored encrypted and never shown again.'}
+        {!env && system.data && !system.data.secretsEnabled && 'Set PROWIKI_SECRET_KEY on the server to save keys here.'}
       </p>
-    </>
+      <ErrorText error={save.error} />
+    </div>
   )
 }
 

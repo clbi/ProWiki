@@ -16,12 +16,14 @@ export function Users() {
   const [q, setQ] = useState('')
   const users = useQuery({ queryKey: ['admin-users', q], queryFn: () => api<UsersView>(`/admin/users?q=${encodeURIComponent(q)}`) })
   const [link, setLink] = useState<{ email: string } & PasswordLink>()
+  const superadmin = useMe().user.globalRole === 'superadmin'
 
   return (
     <div className="mx-auto max-w-5xl">
       <h1 className="text-2xl font-semibold tracking-tight">Users</h1>
       <p className="mt-2 text-slate-600">
-        Admins manage every space and the settings of ProWiki. Members can create spaces. Guests only see spaces they are added to. Disabling a user signs
+        Superadmins also change system settings, such as sign-in, email and AI, and grant the superadmin role. Admins manage every space, users and
+        groups. Members can create spaces. Guests only see spaces they are added to. Disabling a user signs
         them out at once.
       </p>
       {users.data?.localAccounts && <InviteForm emailEnabled={users.data.emailEnabled} onLink={setLink} />}
@@ -50,8 +52,8 @@ export function Users() {
         </table>
       )}
       <Groups />
-      <Provisioning />
-      <GraphSyncPanel />
+      {superadmin && <Provisioning />}
+      {superadmin && <GraphSyncPanel />}
     </div>
   )
 }
@@ -274,6 +276,8 @@ function UserRow({
   const me = useMe()
   const qc = useQueryClient()
   const self = me.user.id === user.id
+  const superadmin = me.user.globalRole === 'superadmin'
+  const locked = self || (user.globalRole === 'superadmin' && !superadmin)
   const update = useMutation({
     mutationFn: (patch: Partial<Pick<User, 'globalRole' | 'status'>>) =>
       api<{ user: User }>(`/admin/users/${user.id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
@@ -297,9 +301,10 @@ function UserRow({
         <Select
           aria-label={`Role for ${user.email}`}
           value={user.globalRole}
-          disabled={self || update.isPending}
+          disabled={locked || update.isPending}
           onChange={(e) => update.mutate({ globalRole: e.target.value as User['globalRole'] })}
         >
+          {(superadmin || user.globalRole === 'superadmin') && <option value="superadmin">Superadmin</option>}
           <option value="admin">Admin</option>
           <option value="member">Member</option>
           <option value="guest">Guest</option>
@@ -309,7 +314,7 @@ function UserRow({
         <Button
           type="button"
           variant="secondary"
-          disabled={self || update.isPending}
+          disabled={locked || update.isPending}
           onClick={() => update.mutate({ status: user.status === 'active' ? 'disabled' : 'active' })}
         >
           {user.status === 'active' ? 'Disable' : 'Enable'}
@@ -317,7 +322,7 @@ function UserRow({
       </td>
       {localAccounts && (
         <td className="px-3 py-2 text-right">
-          {canHavePassword && user.status === 'active' && (
+          {canHavePassword && user.status === 'active' && !(user.globalRole === 'superadmin' && !superadmin) && (
             <Button type="button" variant="secondary" disabled={reset.isPending} onClick={() => reset.mutate()}>
               {user.hasPassword ? 'Reset password' : 'New invite link'}
             </Button>
@@ -333,6 +338,7 @@ function InviteForm({ emailEnabled, onLink }: { emailEnabled: boolean; onLink: (
   const [email, setEmail] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [globalRole, setRole] = useState<User['globalRole']>('member')
+  const superadmin = useMe().user.globalRole === 'superadmin'
   const invite = useMutation({
     mutationFn: () =>
       api<{ user: User; invite: PasswordLink }>('/admin/users', { method: 'POST', body: JSON.stringify({ email, displayName, globalRole, sendEmail: emailEnabled }) }),
@@ -370,6 +376,7 @@ function InviteForm({ emailEnabled, onLink }: { emailEnabled: boolean; onLink: (
             <option value="member">Member</option>
             <option value="guest">Guest</option>
             <option value="admin">Admin</option>
+            {superadmin && <option value="superadmin">Superadmin</option>}
           </Select>
         </label>
         <Button type="submit" disabled={invite.isPending}>

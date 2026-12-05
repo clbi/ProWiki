@@ -6,6 +6,10 @@ export type AISettings = {
   mcpEnabled: boolean
   /** Lets MCP clients use tools that change data */
   mcpWrite: boolean
+  /** Who may use the write tools: every user, or only members of mcpWriteGroups */
+  mcpWriteAccess: 'everyone' | 'groups'
+  /** Groups whose members may change data through MCP when mcpWriteAccess is groups */
+  mcpWriteGroups: string[]
   assistantEnabled: boolean
   provider: 'bedrock' | 'anthropic' | 'openai' | 'azure-openai'
   bedrockRegion: string
@@ -194,6 +198,8 @@ export type FieldDef = {
   restrictedGroups: string[]
   /** Title template for that item; {{title}} and {{key}} expand */
   createsTitle: string
+  /** Asked for in the report form of a reportable type */
+  onReport: boolean
 }
 
 export type FrameworkImport = {
@@ -404,6 +410,10 @@ export type ItemType = {
   milestone: boolean
   /** New items without a due date get one this many days out (0 = none) */
   dueInDays: number
+  /** Every member may report items of this type from the report form */
+  reporting: boolean
+  /** Members of this group are told about new items and watch them; without one, space admins are told about reports */
+  notifyGroupId: string | null
 }
 
 export type ItemView = {
@@ -460,6 +470,17 @@ export type NewItem = {
   estimate?: number | null
   /** Parent item key */
   parent?: string | null
+  fields?: Record<string, unknown>
+}
+
+export type NewReport = {
+  spaceKey: string
+  /** Item type key */
+  type: string
+  title: string
+  /** Plain text */
+  description?: string
+  /** Values of the form's fields by key */
   fields?: Record<string, unknown>
 }
 
@@ -533,6 +554,7 @@ export type Page = {
   title: string
   body: Document
   version: number
+  labels: string[]
   createdBy?: string
   updatedBy?: string
   createdAt: string
@@ -678,6 +700,28 @@ export type RecurrenceInput = {
   ownerId?: string | null
   priority?: string
   active?: boolean
+}
+
+export type Report = {
+  key: string
+  title: string
+  spaceName: string
+  typeName: string
+  typeColor: string
+  statusName: string
+  statusCategory: 'todo' | 'in_progress' | 'done'
+  createdAt: string
+  updatedAt: string
+}
+
+export type ReportForm = {
+  spaceKey: string
+  spaceName: string
+  typeKey: string
+  typeName: string
+  description: string
+  color: string
+  fields: FieldDef[]
 }
 
 export type RequirementRef = {
@@ -844,6 +888,64 @@ export type Status = {
   wipLimit: number | null
 }
 
+export type SystemSettings = {
+  /** Global role of new users */
+  defaultRole: 'member' | 'guest'
+  membersCanCreateSpaces: boolean
+  sessionTtlMinutes: number
+  attachmentMaxMb: number
+  /** Hour of day (server time zone) for daily digests */
+  digestHour: number
+  smtp: {
+    /** Empty when email is off */
+    host: string
+    port: number
+    username: string
+    from: string
+    tls: 'starttls' | 'tls' | 'none'
+    passwordSet: boolean
+  }
+  /** Which model provider API keys are set */
+  apiKeys: {
+    anthropicApiKey: boolean
+    openaiApiKey: boolean
+    azureOpenaiApiKey: boolean
+  }
+  /** Settings fixed by an environment variable, mapped to the variable's name */
+  locked: Record<string, string>
+  /** False when PROWIKI_SECRET_KEY is not set */
+  secretsEnabled: boolean
+}
+
+/** Only the given settings change. */
+export type SystemSettingsPatch = {
+  defaultRole: 'member' | 'guest'
+  membersCanCreateSpaces: boolean
+  /** 5 minutes to 90 days */
+  sessionTtlMinutes: number
+  /** 1 to 5120 */
+  attachmentMaxMb: number
+  /** 0 to 23 */
+  digestHour: number
+  /** An empty host turns email off */
+  smtp: {
+    host: string
+    /** Defaults to 587 */
+    port: number
+    username: string
+    /** Leave out to keep the saved password; empty removes it */
+    password: string | null
+    from: string
+    tls: 'starttls' | 'tls' | 'none'
+  }
+  /** Empty removes the saved key */
+  anthropicApiKey: string
+  openaiApiKey: string
+  azureOpenaiApiKey: string
+  /** Settings to return to their environment value, such as smtp */
+  reset: string[]
+}
+
 export type TemplateProperties = {
   status: PageStatus
   classification: Classification
@@ -911,7 +1013,7 @@ export type User = {
   id: string
   email: string
   displayName: string
-  globalRole: 'admin' | 'member' | 'guest'
+  globalRole: 'superadmin' | 'admin' | 'member' | 'guest'
   status: 'active' | 'disabled'
   createdAt: string
   lastLoginAt?: string

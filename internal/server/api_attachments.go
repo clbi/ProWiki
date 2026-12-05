@@ -87,10 +87,7 @@ func (a *api) listAttachments(w http.ResponseWriter, r *http.Request, o attachme
 
 // upload stores every "file" part of a multipart body.
 func (a *api) upload(w http.ResponseWriter, r *http.Request, p auth.Principal, o attachments.Owner) {
-	limit := a.attachments.MaxSize
-	if limit <= 0 {
-		limit = 25 << 20
-	}
+	limit := a.attachmentLimit()
 	r.Body = http.MaxBytesReader(w, r.Body, 10*limit+1<<20)
 	mr, err := r.MultipartReader()
 	if err != nil {
@@ -123,7 +120,9 @@ func (a *api) upload(w http.ResponseWriter, r *http.Request, p auth.Principal, o
 		}
 		var att attachments.Attachment
 		if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) (err error) {
-			att, err = a.attachments.Create(r.Context(), tx, o, p.User.ID, part.FileName(), part.Header.Get("Content-Type"), data)
+			svc := a.attachments
+			svc.MaxSize = limit
+			att, err = svc.Create(r.Context(), tx, o, p.User.ID, part.FileName(), part.Header.Get("Content-Type"), data)
 			return err
 		}); err != nil {
 			a.uploadError(w, r, err)
@@ -138,11 +137,19 @@ func (a *api) upload(w http.ResponseWriter, r *http.Request, p auth.Principal, o
 	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"attachments": created})
 }
 
+// attachmentLimit is the largest accepted attachment in bytes.
+func (a *api) attachmentLimit() int64 {
+	if n := a.sys.Current().AttachmentMaxBytes(); n > 0 {
+		return n
+	}
+	return 25 << 20
+}
+
 func (a *api) uploadError(w http.ResponseWriter, r *http.Request, err error) {
 	var maxErr *http.MaxBytesError
 	if errors.Is(err, attachments.ErrTooLarge) || errors.As(err, &maxErr) {
 		httpx.WriteError(w, http.StatusRequestEntityTooLarge, "too_large",
-			fmt.Sprintf("files can be at most %d MB", a.attachments.MaxSize>>20))
+			fmt.Sprintf("files can be at most %d MB", a.attachmentLimit()>>20))
 		return
 	}
 	a.fail(w, r, err)
