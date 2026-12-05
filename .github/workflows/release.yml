@@ -48,6 +48,7 @@ jobs:
           sbom: true
           provenance: mode=max
       # Downloadable SBOMs of the pushed image and of the source.
+      - run: mkdir -p sbom
       - name: SBOM for the image (SPDX)
         uses: anchore/sbom-action@v0
         with:

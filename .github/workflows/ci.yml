@@ -78,6 +78,7 @@ jobs:
         run: docker run --rm prowiki:ci version
       # SBOMs for every build: the image (Go binary and base) and the source
       # (Go modules and npm packages, which the image's binary cannot show).
+      - run: mkdir -p sbom
       - name: SBOM for the image (SPDX)
         uses: anchore/sbom-action@v0
         with:
