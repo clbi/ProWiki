@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -94,6 +95,33 @@ func TestSpaceTemplates(t *testing.T) {
 	}
 	if code := dpo.do("POST", "/api/v1/spaces/PIMS/items", `{"type":"ropa","title":"Payroll"}`, &quick); code != 201 || quick.Key == "" {
 		t.Fatalf("quick-create ropa: %d %+v", code, quick)
+	}
+	// Every type with required fields, in both spaces, can be created with
+	// just a title.
+	withRequired := map[string]bool{}
+	for _, space := range []string{"PIMS", "ISMS"} {
+		var its struct {
+			ItemTypes []struct {
+				Key    string
+				Fields []struct{ Required bool }
+			}
+		}
+		dpo.do("GET", "/api/v1/spaces/"+space+"/item-types", "", &its)
+		for _, ty := range its.ItemTypes {
+			if !slices.ContainsFunc(ty.Fields, func(f struct{ Required bool }) bool { return f.Required }) {
+				continue
+			}
+			withRequired[ty.Key] = true
+			var e map[string]any
+			if code := dpo.do("POST", "/api/v1/spaces/"+space+"/items", `{"type":"`+ty.Key+`","title":"Quick `+ty.Key+`"}`, &e); code != 201 {
+				t.Fatalf("quick-create %s in %s: %d %v", ty.Key, space, code, e)
+			}
+		}
+	}
+	for _, k := range []string{"ropa", "breach", "vendor", "dsr", "nonconformity"} {
+		if !withRequired[k] {
+			t.Fatalf("%s has no required fields: %v", k, withRequired)
+		}
 	}
 	if code := dpo.do("PATCH", "/api/v1/items/"+quick.Key, `{"fields":{"role":"Controller"}}`, nil); code != 200 {
 		t.Fatalf("fill in one required field: %d", code)
