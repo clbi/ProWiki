@@ -44,7 +44,7 @@ first. Milestones match section 13 of the [spec](spec.md).
 | P-18 | GitLab integration | Connection per space, webhook endpoint with secret, delivery log and replay, key parsing, default rules, GitLab panel on item | P-17 |
 | P-19 | Generic webhooks | Inbound with JSON mapping; outbound signed events with retries | P-17 |
 | P-20 | Discovery | Idea type and workflow, scoring models (RICE, ICE, custom), compliance screening checklist, promote to epic, portfolio views | P-10, P-12 |
-| P-21 | Embeds in pages | Embed item, item query list and board in a page | P-11, P-02 |
+| P-21 | Embeds in pages | Embed item, item query list (choosable columns), board and charts (bar, donut, table, number, created vs resolved; counted server-side with permissions) in a page | P-11, P-02 |
 
 ## M3 GRC and AI
 

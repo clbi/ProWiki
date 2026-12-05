@@ -41,8 +41,31 @@ The toolbar has headings, bold, italic, links, lists, checklists, quotes, code b
   listed under **Attachments** below the page.
 - **Embed item**, **Embed item list** and **Embed board**: live views of work items inside the page. An
   item list runs a [query](work.md#the-query-language), so a page such as "Stories in review" stays current
-  by itself.
+  by itself. Choose which columns the list shows (type, key, status, priority, assignee, due date, labels,
+  estimate, updated).
+- **Embed chart**: a chart of every item a query matches, counted by the server, so it covers thousands of
+  items. See [Charts](#charts) below.
 - Type `@` to mention a person; they get a notification.
+
+## Charts
+
+**Embed chart** turns a query into numbers on the page, much like the Jira gadgets in Confluence:
+
+- **Bar chart**: items per status, type, priority, assignee, reporter, label, parent, space, a custom field
+  or a month (created, resolved or due). Add **Split by** to stack a second grouping, such as status by type.
+- **Donut chart**: share per group; the smallest groups fold into "Other".
+- **Table**: the groups with counts and shares, or with **Split by** a two-dimensional table with totals.
+- **Single number**: how many items match, for example open high-priority bugs.
+- **Created vs resolved**: two lines per day, week, month or quarter, to see whether the backlog grows.
+
+**Measure** counts items, or sums their estimates or a number field such as story points
+(`story_points`). Leave **Space** empty to count across every space you can see. Click a group's name to
+open the matching items.
+
+Charts are counted with the reader's permissions: restricted items are left out and restricted fields count
+as empty, so two people can see different numbers on the same page.
+
+![A page with charts](../images/guide/page-charts.png)
 
 ## Comments
 

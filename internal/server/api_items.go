@@ -34,6 +34,8 @@ func (a *api) itemRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/spaces/{key}/items", a.handleQueryItems)
 	mux.HandleFunc("POST /api/v1/spaces/{key}/items", a.handleCreateItem)
 	mux.HandleFunc("GET /api/v1/items", a.handleQueryItems)
+	mux.HandleFunc("GET /api/v1/items/stats", a.handleItemStats)
+	mux.HandleFunc("GET /api/v1/spaces/{key}/items/stats", a.handleItemStats)
 	mux.HandleFunc("GET /api/v1/items/{item}", a.handleGetItem)
 	mux.HandleFunc("PATCH /api/v1/items/{item}", a.handleUpdateItem)
 	mux.HandleFunc("DELETE /api/v1/items/{item}", a.handleDeleteItem)
@@ -224,7 +226,56 @@ func (a *api) handleQueryItems(w http.ResponseWriter, r *http.Request) {
 // space named by the path or the space parameter, or in all spaces. extra is
 // an SQL condition on i (items) that takes no arguments.
 func (a *api) queryItems(w http.ResponseWriter, r *http.Request, extra string, limit int) (auth.Principal, []items.Item, bool, bool) {
-	var p auth.Principal
+	if v := r.URL.Query().Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			httpx.WriteError(w, http.StatusBadRequest, "invalid", "limit must be a positive number")
+			return auth.Principal{}, nil, false, false
+		}
+		limit = min(n, maxItemLimit)
+	}
+	sc, ok := a.itemScope(w, r, extra)
+	if !ok {
+		return sc.p, nil, false, false
+	}
+	order := sc.orderBy
+	if order == "" {
+		order = "i.updated_at DESC"
+	}
+	rows, err := a.pool.Query(r.Context(), items.SelectSQL(false)+" WHERE "+sc.where+" ORDER BY "+order+
+		", i.id LIMIT "+strconv.Itoa(limit+1), sc.args...)
+	if err != nil {
+		a.fail(w, r, err)
+		return sc.p, nil, false, false
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (items.Item, error) { return items.ScanItem(r) })
+	if err != nil {
+		a.fail(w, r, err)
+		return sc.p, nil, false, false
+	}
+	truncated := len(list) > limit
+	if truncated {
+		list = list[:limit]
+	}
+	stripHidden(sc.hidden, list)
+	return sc.p, list, truncated, true
+}
+
+// itemScope is the compiled q parameter together with the permission
+// filter: where selects exactly the items the caller may see that match.
+type itemScope struct {
+	p       auth.Principal
+	where   string // SQL condition on the aliases of items.SelectSQL
+	args    []any
+	orderBy string // from ORDER BY in the query; may be empty
+	hidden  map[string]map[string]bool
+}
+
+// itemScope resolves the space (path key or space parameter, else all
+// spaces), the caller and the q parameter. On failure it has written the
+// response.
+func (a *api) itemScope(w http.ResponseWriter, r *http.Request, extra string) (itemScope, bool) {
+	var sc itemScope
 	var spaceID string
 	if r.PathValue("key") != "" || r.URL.Query().Get("space") != "" {
 		if r.PathValue("key") == "" {
@@ -232,25 +283,16 @@ func (a *api) queryItems(w http.ResponseWriter, r *http.Request, extra string, l
 		}
 		pr, sp, _, ok := a.loadSpace(w, r, authz.ViewSpace)
 		if !ok {
-			return p, nil, false, false
+			return sc, false
 		}
-		p, spaceID = pr, sp.ID
+		sc.p, spaceID = pr, sp.ID
 	} else {
 		var ok bool
-		if p, ok = requireUser(w, r); !ok {
-			return p, nil, false, false
+		if sc.p, ok = requireUser(w, r); !ok {
+			return sc, false
 		}
 	}
-	if v := r.URL.Query().Get("limit"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 {
-			httpx.WriteError(w, http.StatusBadRequest, "invalid", "limit must be a positive number")
-			return p, nil, false, false
-		}
-		limit = min(n, maxItemLimit)
-	}
-
-	filter, args := authz.ItemFilter(p, "i", "s", 0)
+	filter, args := authz.ItemFilter(sc.p, "i", "s", 0)
 	where := "i.deleted_at IS NULL AND " + filter
 	if spaceID != "" {
 		args = append(args, spaceID)
@@ -259,43 +301,26 @@ func (a *api) queryItems(w http.ResponseWriter, r *http.Request, extra string, l
 	if extra != "" {
 		where += " AND (" + extra + ")"
 	}
-	hidden, err := authz.HiddenFields(r.Context(), a.pool, p)
+	hidden, err := authz.HiddenFields(r.Context(), a.pool, sc.p)
 	if err != nil {
 		a.fail(w, r, err)
-		return p, nil, false, false
+		return sc, false
 	}
-	q, err := query.Compile(r.URL.Query().Get("q"), query.Env{UserID: p.User.ID, Now: time.Now(), ArgOffset: len(args), HiddenFields: byFieldKey(hidden)})
+	q, err := query.Compile(r.URL.Query().Get("q"), query.Env{UserID: sc.p.User.ID, Now: time.Now(), ArgOffset: len(args), HiddenFields: byFieldKey(hidden)})
 	if err != nil {
 		var qe *query.Error
 		if errors.As(err, &qe) {
 			httpx.WriteError(w, http.StatusBadRequest, "invalid_query", qe.Error())
-			return p, nil, false, false
+			return sc, false
 		}
 		a.fail(w, r, err)
-		return p, nil, false, false
+		return sc, false
 	}
-	args = append(args, q.Args...)
-	order := q.OrderBy
-	if order == "" {
-		order = "i.updated_at DESC"
-	}
-	rows, err := a.pool.Query(r.Context(), items.SelectSQL(false)+" WHERE "+where+" AND ("+q.Where+") ORDER BY "+order+
-		", i.id LIMIT "+strconv.Itoa(limit+1), args...)
-	if err != nil {
-		a.fail(w, r, err)
-		return p, nil, false, false
-	}
-	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (items.Item, error) { return items.ScanItem(r) })
-	if err != nil {
-		a.fail(w, r, err)
-		return p, nil, false, false
-	}
-	truncated := len(list) > limit
-	if truncated {
-		list = list[:limit]
-	}
-	stripHidden(hidden, list)
-	return p, list, truncated, true
+	sc.where = where + " AND (" + q.Where + ")"
+	sc.args = append(args, q.Args...)
+	sc.orderBy = q.OrderBy
+	sc.hidden = hidden
+	return sc, true
 }
 
 // byFieldKey turns authz.HiddenFields (type id to field keys) into field key

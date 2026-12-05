@@ -31,6 +31,7 @@ import {
   Strikethrough,
   Table,
   TableProperties,
+  ChartBar,
   Undo,
 } from 'lucide-react'
 import type { Attachment, Doc } from '../lib/api'
@@ -289,6 +290,7 @@ function Toolbar({ editor, onFiles }: { editor: Editor; onFiles?: (files: File[]
       { label: 'Embed item', icon: SquareStack, run: () => embed('itemEmbed') },
       { label: 'Embed item list', icon: TableProperties, run: () => embed('itemList') },
       { label: 'Embed board', icon: Columns3, run: () => embed('boardEmbed') },
+      { label: 'Embed chart', icon: ChartBar, run: () => embed('itemChart') },
       ...(onFiles ? [{ label: 'Attach image or file', icon: Paperclip, run: () => document.getElementById(fileInputId)?.click() }] : []),
     ],
     [

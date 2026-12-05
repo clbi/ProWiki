@@ -2,9 +2,9 @@ import { mergeAttributes, Node } from '@tiptap/core'
 import { type ReactNodeViewProps, ReactNodeViewRenderer } from '@tiptap/react'
 import type { ComponentType } from 'react'
 import type { EmbedKind } from '../lib/embeds'
-import { BoardEmbedView, ItemEmbedView, ItemListView } from './EmbedViews'
+import { BoardEmbedView, ItemChartView, ItemEmbedView, ItemListView } from './EmbedViews'
 
-/** TipTap nodes for embeds of items, item lists and boards in pages (P-21). */
+/** TipTap nodes for embeds of items, item lists, boards and charts in pages (P-21). */
 function makeNode(name: EmbedKind, attrs: Record<string, unknown>, View: ComponentType<ReactNodeViewProps>) {
   return Node.create({
     name,
@@ -34,8 +34,14 @@ function makeNode(name: EmbedKind, attrs: Record<string, unknown>, View: Compone
 }
 
 export const ItemEmbed = makeNode('itemEmbed', { key: '' }, ItemEmbedView)
-export const ItemListEmbed = makeNode('itemList', { space: '', query: '', limit: 20 }, ItemListView)
+export const ItemListEmbed = makeNode('itemList', { space: '', query: '', limit: 20, columns: '' }, ItemListView)
 export const BoardEmbed = makeNode('boardEmbed', { space: '', query: '' }, BoardEmbedView)
 
-export const embedExtensions = [ItemEmbed, ItemListEmbed, BoardEmbed]
+export const ItemChartEmbed = makeNode(
+  'itemChart',
+  { space: '', query: '', chart: 'bar', by: 'status', split: '', measure: 'count', interval: 'week', periods: 12, title: '' },
+  ItemChartView,
+)
+
+export const embedExtensions = [ItemEmbed, ItemListEmbed, BoardEmbed, ItemChartEmbed]
 
