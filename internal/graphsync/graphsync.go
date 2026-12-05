@@ -45,6 +45,9 @@ type Syncer struct {
 	Pool      *pgxpool.Pool
 	Log       *slog.Logger
 	Providers []Provider
+	// ProvidersFunc, when set, returns the providers in effect instead, so
+	// providers added in the app are synced too.
+	ProvidersFunc func() []Provider
 	// HTTP defaults to a client with a 30 second timeout.
 	HTTP *http.Client
 	// LoginURL and GraphURL can point at a test server.
@@ -84,8 +87,19 @@ func (s *Syncer) Enabled(id string) bool {
 	return ok
 }
 
+// List returns the providers that sync with Graph.
+func (s *Syncer) List() []Provider {
+	if s == nil {
+		return nil
+	}
+	if s.ProvidersFunc != nil {
+		return s.ProvidersFunc()
+	}
+	return s.Providers
+}
+
 func (s *Syncer) provider(id string) (Provider, bool) {
-	for _, p := range s.Providers {
+	for _, p := range s.List() {
 		if p.ID == id {
 			return p, true
 		}
@@ -237,7 +251,7 @@ func (s *Syncer) Sync(ctx context.Context) Status {
 	start := time.Now()
 	st := Status{RanAt: start.UTC(), OK: true}
 	var problems []string
-	for _, p := range s.Providers {
+	for _, p := range s.List() {
 		if err := s.syncProvider(ctx, p, &st); err != nil {
 			problems = append(problems, p.ID+": "+err.Error())
 		}

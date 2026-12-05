@@ -57,10 +57,33 @@ type Values struct {
 	DigestHour int  `json:"digestHour"`
 	SMTP       SMTP `json:"smtp"`
 
+	// LocalAccounts allows email and password sign-in.
+	LocalAccounts bool `json:"localAccounts"`
+	// Providers are the OIDC identity providers, from the environment first.
+	Providers []Provider `json:"-"`
+
 	// API keys of the assistant's model providers.
 	AnthropicAPIKey   string `json:"-"`
 	OpenAIAPIKey      string `json:"-"`
 	AzureOpenAIAPIKey string `json:"-"`
+}
+
+// Provider is an OIDC identity provider and where it is configured.
+type Provider struct {
+	config.OIDCProvider
+	// FromEnv marks providers set with PROWIKI_OIDC_* variables, which
+	// cannot be changed in the app.
+	FromEnv bool
+}
+
+// Provider returns the provider with the id.
+func (v Values) Provider(id string) (Provider, bool) {
+	for _, p := range v.Providers {
+		if p.ID == id {
+			return p, true
+		}
+	}
+	return Provider{}, false
 }
 
 // EmailEnabled reports whether notification email can be sent.
@@ -79,6 +102,7 @@ const (
 	SessionTTL             = "sessionTtlMinutes"
 	AttachmentMax          = "attachmentMaxMb"
 	DigestHour             = "digestHour"
+	LocalAccounts          = "localAccounts"
 	Email                  = "smtp"
 	AnthropicAPIKey        = "anthropicApiKey"
 	OpenAIAPIKey           = "openaiApiKey"
@@ -92,6 +116,7 @@ var envVars = map[string][]string{
 	SessionTTL:             {"PROWIKI_SESSION_TTL"},
 	AttachmentMax:          {"PROWIKI_ATTACHMENT_MAX_MB"},
 	DigestHour:             {"PROWIKI_DIGEST_HOUR"},
+	LocalAccounts:          {"PROWIKI_LOCAL_ACCOUNTS"},
 	Email:                  {"PROWIKI_SMTP_HOST"},
 	AnthropicAPIKey:        {"PROWIKI_ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY"},
 	OpenAIAPIKey:           {"PROWIKI_OPENAI_API_KEY", "OPENAI_API_KEY"},
@@ -115,11 +140,39 @@ type stored struct {
 	AttachmentMaxMB        *int    `json:"attachmentMaxMb,omitempty"`
 	DigestHour             *int    `json:"digestHour,omitempty"`
 	SMTP                   *SMTP   `json:"smtp,omitempty"`
+	LocalAccounts          *bool   `json:"localAccounts,omitempty"`
+	// Providers are the identity providers added in the app; their client
+	// secrets are in Secrets under "oidc:<id>".
+	Providers []storedProvider `json:"providers,omitempty"`
 	// Secrets maps smtpPassword and the API key names to sealed values.
 	Secrets map[string][]byte `json:"secrets,omitempty"`
 }
 
 const smtpPassword = "smtpPassword"
+
+func providerSecret(id string) string { return "oidc:" + id }
+
+type storedProvider struct {
+	ID          string   `json:"id"`
+	Type        string   `json:"type"`
+	Name        string   `json:"name"`
+	Issuer      string   `json:"issuer"`
+	ClientID    string   `json:"clientId"`
+	GroupsClaim string   `json:"groupsClaim"`
+	Scopes      []string `json:"scopes"`
+	TenantID    string   `json:"tenantId,omitempty"`
+	GraphSync   bool     `json:"graphSync,omitempty"`
+}
+
+func (p storedProvider) config(secret string) config.OIDCProvider {
+	return config.OIDCProvider{ID: p.ID, Type: p.Type, Name: p.Name, Issuer: p.Issuer, ClientID: p.ClientID, ClientSecret: secret,
+		GroupsClaim: p.GroupsClaim, Scopes: p.Scopes, TenantID: p.TenantID, GraphSync: p.GraphSync}
+}
+
+func storeProvider(c config.OIDCProvider) storedProvider {
+	return storedProvider{ID: c.ID, Type: c.Type, Name: c.Name, Issuer: c.Issuer, ClientID: c.ClientID, GroupsClaim: c.GroupsClaim,
+		Scopes: c.Scopes, TenantID: c.TenantID, GraphSync: c.GraphSync}
+}
 
 // Store keeps the settings in effect. It is safe for concurrent use.
 type Store struct {
@@ -165,12 +218,22 @@ func FromConfig(cfg config.Config) Values {
 		SessionTTLMinutes:      int(cfg.SessionTTL / time.Minute),
 		AttachmentMaxMB:        int(cfg.AttachmentMaxBytes >> 20),
 		DigestHour:             cfg.DigestHour,
+		LocalAccounts:          cfg.LocalAccounts,
+		Providers:              envProviders(cfg.OIDCProviders),
 		SMTP: SMTP{Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword,
 			From: cfg.SMTPFrom, TLS: cfg.SMTPTLS},
 		AnthropicAPIKey:   cfg.AnthropicAPIKey,
 		OpenAIAPIKey:      cfg.OpenAIAPIKey,
 		AzureOpenAIAPIKey: cfg.AzureOpenAIAPIKey,
 	}
+}
+
+func envProviders(list []config.OIDCProvider) []Provider {
+	out := make([]Provider, 0, len(list))
+	for _, p := range list {
+		out = append(out, Provider{OIDCProvider: p, FromEnv: true})
+	}
+	return out
 }
 
 // Current returns the settings in effect.
@@ -256,6 +319,21 @@ func (s *Store) apply(st stored) error {
 		v.SMTP = *st.SMTP
 		v.SMTP.Password = open(smtpPassword)
 	})
+	v.Providers = append([]Provider(nil), s.env.Providers...)
+	for _, sp := range st.Providers {
+		if _, taken := s.env.Provider(sp.ID); taken {
+			continue // the environment wins
+		}
+		v.Providers = append(v.Providers, Provider{OIDCProvider: sp.config(open(providerSecret(sp.ID)))})
+	}
+	switch {
+	case s.locked[LocalAccounts]:
+	case st.LocalAccounts != nil:
+		v.LocalAccounts = *st.LocalAccounts
+	default:
+		// As with the environment: on when there is no identity provider.
+		v.LocalAccounts = len(v.Providers) == 0
+	}
 	set(AnthropicAPIKey, st.Secrets[AnthropicAPIKey] != nil, func() { v.AnthropicAPIKey = open(AnthropicAPIKey) })
 	set(OpenAIAPIKey, st.Secrets[OpenAIAPIKey] != nil, func() { v.OpenAIAPIKey = open(OpenAIAPIKey) })
 	set(AzureOpenAIAPIKey, st.Secrets[AzureOpenAIAPIKey] != nil, func() { v.AzureOpenAIAPIKey = open(AzureOpenAIAPIKey) })
@@ -283,6 +361,7 @@ type Patch struct {
 	SessionTTLMinutes      *int       `json:"sessionTtlMinutes"`
 	AttachmentMaxMB        *int       `json:"attachmentMaxMb"`
 	DigestHour             *int       `json:"digestHour"`
+	LocalAccounts          *bool      `json:"localAccounts"`
 	SMTP                   *SMTPPatch `json:"smtp"`
 	AnthropicAPIKey        *string    `json:"anthropicApiKey"`
 	OpenAIAPIKey           *string    `json:"openaiApiKey"`
@@ -301,6 +380,107 @@ func invalid(format string, a ...any) error {
 // Update validates and saves p, records it in the audit log and puts it in
 // effect. ctx must carry the audit actor.
 func (s *Store) Update(ctx context.Context, db identity.DB, p Patch, userID string) (Values, error) {
+	return s.mutate(ctx, db, userID, func(st *stored) error { return s.patch(st, p) })
+}
+
+// ProviderInput adds or changes an identity provider in the app. A nil
+// ClientSecret keeps the saved one.
+type ProviderInput struct {
+	ID           string   `json:"id"`
+	Type         string   `json:"type"`
+	Name         string   `json:"name"`
+	Issuer       string   `json:"issuer"`
+	TenantID     string   `json:"tenantId"`
+	ClientID     string   `json:"clientId"`
+	ClientSecret *string  `json:"clientSecret"`
+	GroupsClaim  string   `json:"groupsClaim"`
+	Scopes       []string `json:"scopes"`
+	GraphSync    bool     `json:"graphSync"`
+}
+
+// SaveProvider adds or replaces an identity provider set in the app.
+func (s *Store) SaveProvider(ctx context.Context, db identity.DB, in ProviderInput, userID string) (Values, error) {
+	return s.mutate(ctx, db, userID, func(st *stored) error {
+		in.ID = strings.TrimSpace(strings.ToLower(in.ID))
+		if _, ok := s.env.Provider(in.ID); ok {
+			return invalid("the provider %s is set by environment variables", in.ID)
+		}
+		c := config.OIDCProvider{ID: in.ID, Type: in.Type, Name: in.Name, Issuer: in.Issuer, TenantID: in.TenantID, ClientID: in.ClientID,
+			GroupsClaim: in.GroupsClaim, GraphSync: in.GraphSync}
+		for _, sc := range in.Scopes {
+			if sc = strings.TrimSpace(sc); sc != "" {
+				c.Scopes = append(c.Scopes, sc)
+			}
+		}
+		idx := -1
+		for i, sp := range st.Providers {
+			if sp.ID == in.ID {
+				idx = i
+			}
+		}
+		switch {
+		case in.ClientSecret != nil:
+			c.ClientSecret = strings.TrimSpace(*in.ClientSecret)
+		case idx >= 0:
+			if cur, ok := s.Current().Provider(in.ID); ok {
+				c.ClientSecret = cur.ClientSecret
+			}
+		}
+		c, err := config.NormalizeProvider(c)
+		if err != nil {
+			return invalid("%s", err.Error())
+		}
+		if st.Secrets == nil {
+			st.Secrets = map[string][]byte{}
+		}
+		if err := s.setSecret(st, providerSecret(c.ID), &c.ClientSecret); err != nil {
+			return err
+		}
+		// Adding the first provider must not turn password sign-in off by
+		// default, or the superadmin could lock themselves out.
+		if st.LocalAccounts == nil && !s.locked[LocalAccounts] {
+			on := s.Current().LocalAccounts
+			st.LocalAccounts = &on
+		}
+		if idx >= 0 {
+			st.Providers[idx] = storeProvider(c)
+		} else {
+			st.Providers = append(st.Providers, storeProvider(c))
+		}
+		return nil
+	})
+}
+
+// DeleteProvider removes an identity provider set in the app.
+func (s *Store) DeleteProvider(ctx context.Context, db identity.DB, id, userID string) (Values, error) {
+	return s.mutate(ctx, db, userID, func(st *stored) error {
+		if _, ok := s.env.Provider(id); ok {
+			return invalid("the provider %s is set by environment variables", id)
+		}
+		out := st.Providers[:0]
+		found := false
+		for _, sp := range st.Providers {
+			if sp.ID == id {
+				found = true
+				continue
+			}
+			out = append(out, sp)
+		}
+		if !found {
+			return ErrNotFound
+		}
+		st.Providers = out
+		delete(st.Secrets, providerSecret(id))
+		return nil
+	})
+}
+
+// ErrNotFound is returned for an unknown identity provider.
+var ErrNotFound = errors.New("not found")
+
+// mutate changes the saved settings with fn, checks that someone can still
+// sign in, saves, audits and applies them.
+func (s *Store) mutate(ctx context.Context, db identity.DB, userID string, fn func(*stored) error) (Values, error) {
 	if s.db == nil {
 		return Values{}, errors.New("sysconfig: static store")
 	}
@@ -311,24 +491,38 @@ func (s *Store) Update(ctx context.Context, db identity.DB, p Patch, userID stri
 		return Values{}, err
 	}
 	before := s.publicStored(st)
-	if err := s.patch(&st, p); err != nil {
+	if err := fn(&st); err != nil {
 		return Values{}, err
+	}
+	if len(st.Secrets) == 0 {
+		st.Secrets = nil
+	}
+	if len(st.Providers) == 0 {
+		st.Providers = nil
+	}
+	prev := s.stored
+	if err := s.apply(st); err != nil && s.log != nil {
+		// A secret saved under another PROWIKI_SECRET_KEY cannot be read;
+		// that must not block fixing the settings.
+		s.log.Warn("could not decrypt a saved secret", "error", err)
+	}
+	if v := s.Current(); !v.LocalAccounts && len(v.Providers) == 0 {
+		_ = s.apply(prev)
+		return Values{}, invalid("add an identity provider before turning password sign-in off, so people can still sign in")
 	}
 	raw, err := json.Marshal(st)
+	if err == nil {
+		_, err = db.Exec(ctx, `
+			INSERT INTO app_settings (key, value, updated_by) VALUES ($1, $2, NULLIF($3, '')::uuid)
+			ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+			Key, raw, userID)
+	}
+	if err == nil {
+		err = audit.Record(ctx, db, audit.Entry{Action: "settings.update", ObjectType: "settings", ObjectID: Key,
+			Before: before, After: s.publicStored(st)})
+	}
 	if err != nil {
-		return Values{}, err
-	}
-	if _, err := db.Exec(ctx, `
-		INSERT INTO app_settings (key, value, updated_by) VALUES ($1, $2, NULLIF($3, '')::uuid)
-		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()`,
-		Key, raw, userID); err != nil {
-		return Values{}, err
-	}
-	if err := audit.Record(ctx, db, audit.Entry{Action: "settings.update", ObjectType: "settings", ObjectID: Key,
-		Before: before, After: s.publicStored(st)}); err != nil {
-		return Values{}, err
-	}
-	if err := s.apply(st); err != nil {
+		_ = s.apply(prev)
 		return Values{}, err
 	}
 	return s.Current(), nil
@@ -371,6 +565,8 @@ func (s *Store) patch(st *stored, p Patch) error {
 			st.AttachmentMaxMB = nil
 		case DigestHour:
 			st.DigestHour = nil
+		case LocalAccounts:
+			st.LocalAccounts = nil
 		case Email:
 			st.SMTP = nil
 			delete(st.Secrets, smtpPassword)
@@ -380,6 +576,7 @@ func (s *Store) patch(st *stored, p Patch) error {
 	}
 	if err := errors.Join(check(DefaultRole, p.DefaultRole != nil), check(MembersCanCreateSpaces, p.MembersCanCreateSpaces != nil),
 		check(SessionTTL, p.SessionTTLMinutes != nil), check(AttachmentMax, p.AttachmentMaxMB != nil), check(DigestHour, p.DigestHour != nil),
+		check(LocalAccounts, p.LocalAccounts != nil),
 		check(Email, p.SMTP != nil), check(AnthropicAPIKey, p.AnthropicAPIKey != nil), check(OpenAIAPIKey, p.OpenAIAPIKey != nil),
 		check(AzureOpenAIAPIKey, p.AzureOpenAIAPIKey != nil)); err != nil {
 		return err
@@ -411,6 +608,9 @@ func (s *Store) patch(st *stored, p Patch) error {
 		}
 		st.DigestHour = p.DigestHour
 	}
+	if p.LocalAccounts != nil {
+		st.LocalAccounts = p.LocalAccounts
+	}
 	if st.Secrets == nil {
 		st.Secrets = map[string][]byte{}
 	}
@@ -433,9 +633,6 @@ func (s *Store) patch(st *stored, p Patch) error {
 				return err
 			}
 		}
-	}
-	if len(st.Secrets) == 0 {
-		st.Secrets = nil
 	}
 	return nil
 }
