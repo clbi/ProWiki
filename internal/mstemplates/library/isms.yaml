@@ -46,11 +46,14 @@ types:
   name: Security incident
   color: red
   workflow: Incident
+  reporting: true
   description: An information security event or incident (ISO 27001 A.5.24 to A.5.28).
   fields:
-  - { key: severity, name: Severity, type: select, options: [Low, Medium, High, Critical], required: true }
-  - { key: detected_on, name: Detected on, type: date }
-  - { key: personal_data, name: "Personal data involved?", type: yes_no }
+  - { key: incident_type, name: Incident type, type: select, options: [Phishing, Malware, Lost or stolen device, Unauthorised access, Data leak, Service outage, Physical, Other], onReport: true }
+  - { key: severity, name: Severity, type: select, options: [Low, Medium, High, Critical], required: true, onReport: true }
+  - { key: detected_on, name: Detected on, type: date, onReport: true }
+  - { key: affected_assets, name: Affected systems or assets, type: text, onReport: true }
+  - { key: personal_data, name: "Personal data involved?", type: yes_no, onReport: true }
   - { key: lessons_learned, name: Lessons learned, type: text }
 
 pages:
@@ -199,7 +202,7 @@ pages:
       reviewMonths: 12
       body: |
         ## Report
-        Anyone who suspects an incident reports it as a security incident item.
+        Anyone who suspects an incident reports it at once with Report an incident in the menu, even without access to this space. The space admins, or the notify group set on the Security incident type, are told right away. Reporters follow their reports' status under My reports.
         ## Handle
         - Triage: assess severity and whether personal data is involved
         - Contain: limit the impact and preserve evidence

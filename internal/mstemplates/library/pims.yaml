@@ -95,11 +95,12 @@ types:
   color: red
   workflow: Breach
   dueInDays: 3
+  reporting: true
   description: A personal data breach (GDPR Art. 33 and 34). The supervisory authority must be notified within 72 hours of becoming aware unless the breach is unlikely to result in a risk, so new breaches are due in 3 days.
   fields:
-  - { key: aware_on, name: Became aware on, type: date, required: true }
-  - { key: records_affected, name: Records affected, type: number }
-  - { key: data_categories, name: Data categories, type: text }
+  - { key: aware_on, name: Became aware on, type: date, required: true, onReport: true }
+  - { key: records_affected, name: Records affected, type: number, onReport: true }
+  - { key: data_categories, name: Data categories, type: text, onReport: true }
   - { key: risk_to_individuals, name: Risk to individuals, type: select, options: [Unlikely, Risk, High risk] }
   - { key: authority_notified_on, name: Authority notified on, type: date }
   - { key: individuals_notified, name: "Individuals notified?", type: yes_no }
@@ -209,7 +210,7 @@ pages:
       ## Deadline
       Notify the supervisory authority without undue delay and within 72 hours of becoming aware, unless the breach is unlikely to result in a risk to individuals. Tell affected individuals without undue delay when the risk is high.
       ## Steps
-      - Log the breach at once as a personal data breach item
+      - Log the breach at once as a personal data breach item. Anyone can report one with Report an incident in the menu
       - Assess the risk to individuals
       - Notify the authority and, if needed, the individuals
       - Contain, recover and record lessons learned

@@ -219,6 +219,12 @@ ISO 14001, ISO 22301, ISO 42001). Shipped templates:
 Structured registers (ROPA, assets, vendors) are item types with custom
 fields, so they get list views, history, permissions and links for free.
 
+**Reporting:** an item type can be reportable, such as security incidents
+(ISMS) and personal data breaches (PIMS). Every member, not guests, can
+report one in a simple form without access to the space, and follows the
+status of their own reports. The type's notify group (or the space admins)
+is told at once and watches the item.
+
 ## 6. Permissions
 
 Modeled after Confluence, with one model for pages and items.

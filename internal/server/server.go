@@ -145,6 +145,7 @@ func New(d Deps) http.Handler {
 		a.collab = &collab.Hub{Log: d.Log}
 		a.collabRoutes(mux)
 		a.itemRoutes(mux)
+		a.reportRoutes(mux)
 		a.automationRoutes(mux)
 		a.discoveryRoutes(mux)
 		a.searchRoutes(mux)
