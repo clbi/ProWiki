@@ -253,6 +253,28 @@ conflict message.
 Use the image, set the environment variables as secrets, expose port 8080 and
 use `/readyz` as the health check.
 
+### Fly.io
+
+The repository has a `fly.toml` for a small demo: one machine in Stockholm
+(`arn`) that runs `ghcr.io/clbi/prowiki:main`, stops when idle and starts on
+the next request. Change `app` and `PROWIKI_BASE_URL` to your own app name,
+then:
+
+```sh
+fly apps create prowiki-demo
+fly secrets set --app prowiki-demo \
+  PROWIKI_DATABASE_URL='postgres://prowiki:...@db.<ref>.supabase.co:5432/postgres?sslmode=require' \
+  PROWIKI_SECRET_KEY="$(openssl rand -base64 32)" \
+  PROWIKI_BOOTSTRAP_ADMIN_EMAIL=you@example.com
+fly deploy --ha=false
+fly logs   # the one-time admin link is logged at first start
+```
+
+Fly machines reach Supabase's direct connection over IPv6. Keep a single
+machine (`--ha=false`, `fly scale count 1`) unless you set up sticky sessions
+for live co-editing. While the machine is stopped, background jobs such as
+recurrences and digests wait; set `min_machines_running = 1` to keep it on.
+
 ## 5. First sign-in
 
 - **Local accounts:** on first start, ProWiki creates the bootstrap admin and
