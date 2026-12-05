@@ -92,6 +92,34 @@ func riskType() ItemType {
 		Description: "A risk with likelihood, impact, treatment and residual score. Shows in the risk register."}
 }
 
+// supportWorkflow is for support tickets. A ticket waiting on the customer
+// opens again when the customer answers (package support).
+func supportWorkflow() Workflow {
+	return Workflow{
+		Name: "Support",
+		Statuses: []Status{
+			{Name: "New", Category: CategoryTodo},
+			{Name: "Open", Category: CategoryInProgress},
+			{Name: "Waiting on customer", Category: CategoryInProgress},
+			{Name: "Resolved", Category: CategoryDone},
+			{Name: "Closed", Category: CategoryDone},
+		},
+		Transitions: anyTo("New", "Open", "Waiting on customer", "Resolved", "Closed"),
+	}
+}
+
+// TicketType is the item type of support tickets. Mail that comes in fills
+// in the requester fields; replies go to requester_email.
+func TicketType() ItemType {
+	return ItemType{Key: "ticket", Name: "Ticket", Color: "sky",
+		Description: "A support question. Email to a connected mailbox becomes a ticket, and replies are sent from the ticket.",
+		Fields: []FieldDef{
+			{Key: "requester_email", Name: "Requester email", Type: "text"},
+			{Key: "requester_name", Name: "Requester name", Type: "text"},
+			{Key: "channel", Name: "Channel", Type: "select", Options: []string{"Email", "Phone", "Web", "Other"}},
+		}}
+}
+
 func simpleWorkflow() Workflow {
 	return Workflow{
 		Name:        "Simple",
@@ -142,6 +170,9 @@ func SeedDefaults(ctx context.Context, db identity.DB, spaceID, spaceType string
 				{Key: "test_notes", Name: "Test notes", Type: "text"},
 			}},
 		}
+	case "support":
+		wf = supportWorkflow()
+		types = []ItemType{TicketType()}
 	default:
 		wf = simpleWorkflow()
 		types = []ItemType{{Key: "task", Name: "Task", Color: "sky"}}
@@ -156,8 +187,18 @@ func SeedDefaults(ctx context.Context, db identity.DB, spaceID, spaceType string
 			return fmt.Errorf("seed item type %s: %w", t.Key, err)
 		}
 	}
-	if spaceType == "product" {
+	switch spaceType {
+	case "product":
 		return SeedDiscovery(ctx, db, spaceID)
+	case "support":
+		// Internal follow-up work, such as a bug to fix, has its own flow.
+		w, err := CreateWorkflow(ctx, db, spaceID, simpleWorkflow())
+		if err != nil {
+			return fmt.Errorf("seed task workflow: %w", err)
+		}
+		if _, err := CreateType(ctx, db, spaceID, ItemType{Key: "task", Name: "Task", Color: "slate", WorkflowID: w.ID}); err != nil {
+			return fmt.Errorf("seed item type task: %w", err)
+		}
 	}
 	return nil
 }

@@ -15,6 +15,7 @@ import { formatValue, itemQuery, itemTypesQuery, missingRequired, priorities } f
 import { useMe } from '../lib/session'
 import { ItemRestrictionsButton } from '../components/ItemRestrictions'
 import { ItemTracker } from '../components/ItemTracker'
+import { SupportConversation } from '../components/SupportConversation'
 import { LabelEditor, LabelList } from '../components/Labels'
 
 const emptyDoc: Doc = { type: 'doc', content: [{ type: 'paragraph' }] }
@@ -90,6 +91,15 @@ export function ItemScreen({ spaceKey, itemKey }: { spaceKey: string; itemKey: s
             onSave={(description) => patch.mutateAsync({ description })}
           />
         </Section>
+        {view.data.support && (
+          <SupportConversation
+            itemKey={item.key}
+            spaceKey={spaceKey}
+            statuses={view.data.statuses.map((s) => s.name)}
+            currentStatus={item.statusName}
+            onChanged={() => qc.invalidateQueries({ queryKey: itemQuery(itemKey).queryKey })}
+          />
+        )}
         {view.data.risk && <RiskAssessment view={view.data} />}
         {view.data.controls.length > 0 && <LinkedControls view={view.data} />}
         <Attachments owner={`/items/${item.key}`} canEdit={canEdit} className="mt-6" />

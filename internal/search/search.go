@@ -42,6 +42,10 @@ type Query struct {
 	// label, Text may be empty; comments are left out.
 	Label string
 	Limit int
+	// Any matches results with any of the words instead of all of them,
+	// ranked by how well they match. It is for finding related content,
+	// such as FAQ articles for a support ticket.
+	Any bool
 }
 
 // Result is one hit.
@@ -77,11 +81,15 @@ var (
 // start of a word in the text ("pay swi" finds "Pay with Swish"). It
 // returns "" when the input has no words.
 func TSQuery(text string) string {
+	return tsQuery(text, " & ")
+}
+
+func tsQuery(text, op string) string {
 	words := wordPattern.FindAllString(strings.ToLower(text), 8)
 	for i, w := range words {
 		words[i] = w + ":*"
 	}
-	return strings.Join(words, " & ")
+	return strings.Join(words, op)
 }
 
 const headlineOpts = `'StartSel=' || chr(2) || ', StopSel=' || chr(3) || ', MaxWords=30, MinWords=12, MaxFragments=2, FragmentDelimiter=" … "'`
@@ -92,6 +100,9 @@ const headlineOpts = `'StartSel=' || chr(2) || ', StopSel=' || chr(3) || ', MaxW
 // updated pages and items with the label.
 func Search(ctx context.Context, db identity.DB, p auth.Principal, q Query) ([]Result, error) {
 	tsq := TSQuery(q.Text)
+	if q.Any {
+		tsq = tsQuery(q.Text, " | ")
+	}
 	q.Label = strings.ToLower(strings.TrimSpace(q.Label))
 	if tsq == "" && q.Label == "" {
 		return []Result{}, nil

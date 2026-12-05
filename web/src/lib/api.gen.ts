@@ -165,6 +165,23 @@ export type ControlRef = {
 
 export type ControlStatus = 'planned' | 'in_progress' | 'implemented' | 'not_applicable'
 
+export type Conversation = {
+  messages: SupportMessage[]
+  defaults: {
+    to: string[]
+    cc: string[]
+    mailboxId: string
+  }
+  mailboxes: {
+    id: string
+    name: string
+    address: string
+  }[]
+  canReply: boolean
+  /** Whether AI can draft replies here */
+  aiDrafts: boolean
+}
+
 /** Rich text document (TipTap/ProseMirror JSON) with type "doc". At most 1 MiB. */
 export type Document = {
   type: 'doc'
@@ -181,6 +198,12 @@ export type ExternalLink = {
   title: string
   state: string
   updatedAt: string
+}
+
+export type FAQInput = {
+  title: string
+  question: string
+  answer: string
 }
 
 export type FieldDef = {
@@ -475,6 +498,66 @@ export type ItemView = {
   controls: ControlRef[]
   /** The item or its type has view restrictions */
   restricted: boolean
+  /** A support ticket; the item shows its email conversation */
+  support?: boolean
+}
+
+export type Mailbox = {
+  id: string
+  spaceId: string
+  kind: 'imap' | 'graph'
+  name: string
+  address: string
+  config: MailboxConfig
+  itemType: string
+  signature: string
+  enabled: boolean
+  lastPolledAt: string | null
+  lastError: string
+  createdAt: string
+  /** Tickets with mail through this mailbox */
+  tickets: number
+}
+
+export type MailboxConfig = {
+  imapHost: string
+  /** 0 for the default: 993 with tls, 143 with starttls */
+  imapPort: number
+  /** none only when private addresses are allowed (test servers) */
+  imapTls: '' | 'tls' | 'starttls' | 'none'
+  /** IMAP and SMTP user; empty means the address */
+  username: string
+  /** Folder to read; empty means INBOX */
+  folder: string
+  smtpHost: string
+  /** 0 for the default: 587 with starttls, 465 with tls */
+  smtpPort: number
+  smtpTls: '' | 'tls' | 'starttls' | 'none'
+  /** Empty means the IMAP user */
+  smtpUsername: string
+  /** Entra directory (tenant) id */
+  tenantId: string
+  /** Entra application (client) id with Mail.ReadWrite and Mail.Send application permissions */
+  clientId: string
+}
+
+export type MailboxInput = {
+  /** Ignored on update */
+  kind: 'imap' | 'graph'
+  /** Sender name on replies; empty means the address */
+  name: string
+  address: string
+  config: MailboxConfig
+  /** IMAP password (and SMTP unless smtpPassword is set); empty on update keeps it */
+  password?: string
+  smtpPassword?: string
+  /** Entra client secret; empty on update keeps it */
+  clientSecret?: string
+  /** Item type of new tickets; default ticket */
+  itemType?: string
+  /** Added below every reply */
+  signature?: string
+  enabled?: boolean
 }
 
 export type Member = {
@@ -743,6 +826,17 @@ export type RecurrenceInput = {
   active?: boolean
 }
 
+export type ReplyInput = {
+  to: string[]
+  cc?: string[]
+  /** Plain text; the mailbox signature is added */
+  body: string
+  /** Empty means the mailbox the ticket's mail came to */
+  mailboxId?: string
+  /** Move the ticket after replying, such as to Waiting on customer */
+  status?: string
+}
+
 export type Report = {
   key: string
   title: string
@@ -932,7 +1026,7 @@ export type Space = {
 
 export type SpaceRole = 'viewer' | 'editor' | 'admin'
 
-export type SpaceType = 'product' | 'management-system' | 'team' | 'general'
+export type SpaceType = 'product' | 'management-system' | 'team' | 'general' | 'support'
 
 export type Status = {
   /** Omit for a new status */
@@ -941,6 +1035,49 @@ export type Status = {
   category: 'todo' | 'in_progress' | 'done'
   position: number
   wipLimit: number | null
+}
+
+export type SupportMessage = {
+  id: string
+  direction: 'in' | 'out'
+  from: string
+  fromName: string
+  to: string[]
+  cc: string[]
+  subject: string
+  /** The new text of the email */
+  body: string
+  /** The earlier conversation the email quotes */
+  quoted: string
+  /** An automatic message */
+  auto: boolean
+  author: {
+    id: string
+    displayName: string
+  } | null
+  status: 'received' | 'queued' | 'sent' | 'failed'
+  error: string
+  /** Address of the mailbox */
+  mailbox: string
+  createdAt: string
+  sentAt: string | null
+}
+
+export type SupportSuggestions = {
+  articles: {
+    pageId: string
+    title: string
+    snippet: string
+    /** The article as Markdown */
+    text: string
+  }[]
+  tickets: {
+    key: string
+    title: string
+    statusName: string
+    /** The last reply sent on that ticket */
+    answer: string
+  }[]
 }
 
 export type SystemSettings = {

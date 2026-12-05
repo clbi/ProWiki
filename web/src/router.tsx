@@ -13,6 +13,7 @@ import { NotificationSettings } from './pages/NotificationSettings'
 import type { SearchKind } from './lib/api'
 import { SpaceSettings } from './pages/SpaceSettings'
 import { PageRegister } from './pages/PageRegister'
+import { SupportFAQ } from './pages/SupportFAQ'
 import { Risks, type RisksView } from './pages/Risks'
 import { Controls, type ControlsView } from './pages/Controls'
 import { SpaceControls } from './pages/SpaceControls'
@@ -151,6 +152,14 @@ const registerRoute = createRoute({
   component: function RegisterRoute() {
     const { key } = spaceRoute.useParams()
     return <PageRegister spaceKey={key} />
+  },
+})
+const faqRoute = createRoute({
+  getParentRoute: () => spaceRoute,
+  path: 'faq',
+  component: function FAQRoute() {
+    const { key } = spaceRoute.useParams()
+    return <SupportFAQ spaceKey={key} />
   },
 })
 const spaceControlsRoute = createRoute({
@@ -294,7 +303,7 @@ const reportRoute = createRoute({
 })
 const notificationSettingsRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/notifications', component: NotificationSettings })
 
-export const routeTree = rootRoute.addChildren([loginRoute, setPasswordRoute, forgotPasswordRoute, oauthAuthorizeRoute, appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, risksRoute, controlsRoute, wheelRoute, timelineRoute, searchRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, registerRoute, spaceControlsRoute, soaRoute, recurringRoute, spaceTimelineRoute, settingsRoute]), tokensRoute, aiSettingsRoute, systemSettingsRoute, notificationSettingsRoute, usersRoute, importRoute, accountRoute, reportRoute])])
+export const routeTree = rootRoute.addChildren([loginRoute, setPasswordRoute, forgotPasswordRoute, oauthAuthorizeRoute, appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, risksRoute, controlsRoute, wheelRoute, timelineRoute, searchRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, registerRoute, faqRoute, spaceControlsRoute, soaRoute, recurringRoute, spaceTimelineRoute, settingsRoute]), tokensRoute, aiSettingsRoute, systemSettingsRoute, notificationSettingsRoute, usersRoute, importRoute, accountRoute, reportRoute])])
 
 export function createAppRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient } })

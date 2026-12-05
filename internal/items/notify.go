@@ -147,3 +147,10 @@ func onComment(ctx context.Context, db identity.DB, it Item, authorID string, bo
 	}
 	return notify.Send(ctx, db, t, notify.KindComment, authorID, strings.TrimSpace(text), rest)
 }
+
+// NotifyWatchers tells everyone watching the item, plus any extra
+// recipients, about something that happened to it, such as an email from
+// a customer on a support ticket.
+func NotifyWatchers(ctx context.Context, db identity.DB, it Item, kind, body string, extra ...string) error {
+	return notifyWatchers(ctx, db, it, kind, body, extra...)
+}
