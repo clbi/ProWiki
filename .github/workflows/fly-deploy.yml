@@ -1,0 +1,76 @@
+name: Deploy demo to Fly.io
+
+# Deploys the demo in fly.toml after each new image from main, or on demand.
+# Needs repository secrets FLY_API_TOKEN (a Fly org token) and
+# PROWIKI_DATABASE_URL. Skips quietly when FLY_API_TOKEN is not set.
+# Never print secrets or the bootstrap admin link here: Actions logs are public.
+
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["Release image"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fly-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      DATABASE_URL: ${{ secrets.PROWIKI_DATABASE_URL }}
+      FLY_ORG: claes-birgersson
+    steps:
+      - name: Check secrets
+        id: check
+        run: |
+          if [ -z "$FLY_API_TOKEN" ]; then
+            echo "FLY_API_TOKEN is not set; skipping deploy."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          elif [ -z "$DATABASE_URL" ]; then
+            echo "::error::PROWIKI_DATABASE_URL is not set."
+            exit 1
+          fi
+      - if: steps.check.outputs.skip != 'true'
+        uses: actions/checkout@v4
+      - if: steps.check.outputs.skip != 'true'
+        uses: superfly/flyctl-actions/setup-flyctl@master
+      - name: Create app if missing
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          APP=$(sed -n 's/^app = "\(.*\)"/\1/p' fly.toml)
+          echo "APP=$APP" >> "$GITHUB_ENV"
+          if ! flyctl status --app "$APP" > /dev/null 2>&1; then
+            flyctl apps create "$APP" --org "$FLY_ORG"
+          fi
+      - name: Stage secrets
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          set +x
+          args=("PROWIKI_DATABASE_URL=$DATABASE_URL")
+          # Generate the encryption key once; changing it later breaks stored tokens.
+          if ! flyctl secrets list --app "$APP" | grep -qw PROWIKI_SECRET_KEY; then
+            key=$(openssl rand -base64 32)
+            echo "::add-mask::$key"
+            args+=("PROWIKI_SECRET_KEY=$key")
+          fi
+          flyctl secrets set --app "$APP" --stage "${args[@]}" > /dev/null
+      - name: Deploy
+        if: steps.check.outputs.skip != 'true'
+        run: flyctl deploy --app "$APP" --ha=false --wait-timeout 300
+      - name: Check health
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          for i in $(seq 1 20); do
+            if curl -fsS "https://$APP.fly.dev/readyz"; then exit 0; fi
+            sleep 6
+          done
+          echo "::error::https://$APP.fly.dev/readyz did not answer"
+          exit 1
