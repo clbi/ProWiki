@@ -57,6 +57,18 @@ func missingRequired(defs []FieldDef, values map[string]any) []string {
 	return missing
 }
 
+// clearedRequired returns the names of required fields that had a value
+// before and have none after.
+func clearedRequired(defs []FieldDef, before, after map[string]any) []string {
+	var cleared []string
+	for _, d := range defs {
+		if d.Required && before[d.Key] != nil && after[d.Key] == nil {
+			cleared = append(cleared, d.Name)
+		}
+	}
+	return cleared
+}
+
 func parseFieldValue(ctx context.Context, db identity.DB, d FieldDef, raw json.RawMessage) (any, error) {
 	bad := func(want string) error {
 		return fmt.Errorf("%w: field %q needs %s", identity.ErrInvalid, d.Name, want)

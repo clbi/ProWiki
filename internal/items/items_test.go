@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -36,10 +37,6 @@ func setup(t *testing.T, typ string) (*pgxpool.Pool, spaces.Space, identity.User
 
 func TestSeedAndRequiredFields(t *testing.T) {
 	pool, s, u := setup(t, "management-system")
-	_, err := items.Create(ctx, pool, s.ID, u.ID, items.New{Type: "nonconformity", Title: "Missing log review"})
-	if !errors.Is(err, identity.ErrInvalid) {
-		t.Fatalf("required severity: %v", err)
-	}
 	it, err := items.Create(ctx, pool, s.ID, u.ID, items.New{Type: "nonconformity", Title: "Missing log review",
 		Fields: map[string]json.RawMessage{"severity": json.RawMessage(`"Minor"`)}})
 	if err != nil || it.Key != "ISMS-1" || it.StatusName != "Open" {
@@ -60,6 +57,41 @@ func TestSeedAndRequiredFields(t *testing.T) {
 	_, err = items.Update(ctx, pool, it.ID, items.Patch{"fields": json.RawMessage(`{"severity":null}`)})
 	if !errors.Is(err, identity.ErrInvalid) {
 		t.Fatalf("clear required: %v", err)
+	}
+}
+
+// Required fields do not block creating an item with just a type and a
+// title; they are enforced when the item moves to a done status.
+func TestCreateWithoutRequiredFields(t *testing.T) {
+	pool, s, u := setup(t, "management-system")
+	it, err := items.Create(ctx, pool, s.ID, u.ID, items.New{Type: "nonconformity", Title: "Missing log review"})
+	if err != nil {
+		t.Fatalf("create without required field: %v", err)
+	}
+	if it.Fields["severity"] != nil {
+		t.Fatalf("severity: %v", it.Fields["severity"])
+	}
+	// Other edits still work while a required field is empty.
+	if it, err = items.Update(ctx, pool, it.ID, items.Patch{"title": json.RawMessage(`"Missing log reviews"`)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := items.Move(ctx, pool, it.ID, "Review", authz.RoleEditor); err != nil {
+		t.Fatalf("move to a status that is not done: %v", err)
+	}
+	if _, err := items.Move(ctx, pool, it.ID, "Closed", authz.RoleEditor); err == nil || !errors.Is(err, identity.ErrInvalid) ||
+		!strings.Contains(err.Error(), "Severity") {
+		t.Fatalf("close without severity: %v", err)
+	}
+	if _, err := items.Update(ctx, pool, it.ID, items.Patch{"fields": json.RawMessage(`{"severity":"Minor"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	it, err = items.Move(ctx, pool, it.ID, "Closed", authz.RoleEditor)
+	if err != nil || it.StatusCategory != items.CategoryDone {
+		t.Fatalf("close: %v %+v", err, it)
+	}
+	// Creating an item straight into a done status still needs its required fields.
+	if _, err := items.Create(ctx, pool, s.ID, u.ID, items.New{Type: "nonconformity", Title: "Old", Status: "Closed"}); !errors.Is(err, identity.ErrInvalid) {
+		t.Fatalf("create closed without severity: %v", err)
 	}
 }
 

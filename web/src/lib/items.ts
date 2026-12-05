@@ -1,5 +1,5 @@
 import { queryOptions } from '@tanstack/react-query'
-import { api, type Item, type ItemType, type ItemView, type Priority, type StatusCategory, type Workflow } from './api'
+import { api, type FieldDef, type Item, type ItemType, type ItemView, type Priority, type StatusCategory, type Workflow } from './api'
 
 export const itemTypesQuery = (spaceKey: string) =>
   queryOptions({
@@ -105,6 +105,11 @@ export function withOrder(q: string, field: string, desc: boolean): string {
 export function currentOrder(q: string): { field: string; desc: boolean } | null {
   const m = /\border\s+by\s+([\w.]+)(\s+(asc|desc))?/i.exec(q)
   return m ? { field: m[1].toLowerCase(), desc: (m[3] ?? '').toLowerCase() === 'desc' } : null
+}
+
+/** Required fields of the item's type that have no value yet. */
+export function missingRequired(fields: FieldDef[], values: Item['fields']): FieldDef[] {
+  return fields.filter((f) => f.required && (values?.[f.key] === null || values?.[f.key] === undefined))
 }
 
 export function formatValue(v: unknown): string {

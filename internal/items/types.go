@@ -17,12 +17,14 @@ var FieldTypes = []string{"text", "number", "select", "multi_select", "user", "d
 
 // FieldDef defines a custom field on an item type.
 type FieldDef struct {
-	ID       string   `json:"id"`
-	Key      string   `json:"key"`
-	Name     string   `json:"name"`
-	Type     string   `json:"type"`
-	Options  []string `json:"options"`
-	Required bool     `json:"required"`
+	ID      string   `json:"id"`
+	Key     string   `json:"key"`
+	Name    string   `json:"name"`
+	Type    string   `json:"type"`
+	Options []string `json:"options"`
+	// Required fields may be empty while an item is open, but must be
+	// filled in before it moves to a done status, and cannot be cleared.
+	Required bool `json:"required"`
 	// Group is "" or "screening" (shown as a checklist on the item).
 	Group string `json:"group"`
 	// CreatesType: answering a yes_no field "yes" creates a linked item of

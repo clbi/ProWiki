@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { Item, Workflow } from './api'
-import { boardColumns, currentOrder, groupByColumn, withOrder } from './items'
+import type { FieldDef, Item, Workflow } from './api'
+import { boardColumns, currentOrder, groupByColumn, missingRequired, withOrder } from './items'
 
 const wf = (id: string, statuses: [string, Workflow['statuses'][number]['category'], number?][]): Workflow => ({
   id,
@@ -43,5 +43,24 @@ describe('order helpers', () => {
     expect(withOrder('', 'updated', true)).toBe('ORDER BY updated DESC')
     expect(currentOrder('x = 1 ORDER BY due desc')).toEqual({ field: 'due', desc: true })
     expect(currentOrder('x = 1')).toBeNull()
+  })
+})
+
+describe('missingRequired', () => {
+  const field = (key: string, required: boolean): FieldDef => ({
+    id: key,
+    key,
+    name: key.toUpperCase(),
+    type: 'text',
+    options: [],
+    required,
+    group: '',
+    createsType: '',
+    createsTitle: '',
+    restrictedGroups: [],
+  })
+  it('lists required fields without a value', () => {
+    const fields = [field('role', true), field('purpose', true), field('notes', false), field('ok', true)]
+    expect(missingRequired(fields, { purpose: null, ok: false }).map((f) => f.key)).toEqual(['role', 'purpose'])
   })
 })

@@ -247,8 +247,13 @@ func Create(ctx context.Context, db identity.DB, spaceID, reporterID string, n N
 	if err != nil {
 		return Item{}, err
 	}
-	if missing := missingRequired(typ.Fields, fields); len(missing) > 0 {
-		return Item{}, fmt.Errorf("%w: fill in %s", identity.ErrInvalid, strings.Join(missing, ", "))
+	// Required fields may be filled in after the item is created, so a
+	// quick create with just a type and a title works. They are enforced
+	// when the item reaches a done status, here and in Move.
+	if status.Category == CategoryDone {
+		if missing := missingRequired(typ.Fields, fields); len(missing) > 0 {
+			return Item{}, fmt.Errorf("%w: fill in %s before moving to %s", identity.ErrInvalid, strings.Join(missing, ", "), status.Name)
+		}
 	}
 	var parentID *string
 	if n.Parent != nil && *n.Parent != "" {
@@ -481,7 +486,7 @@ func Update(ctx context.Context, db identity.DB, id string, patch Patch) (Item, 
 				}
 			}
 			if changed {
-				if missing := missingRequired(typ.Fields, fields); len(missing) > 0 {
+				if missing := clearedRequired(typ.Fields, before.Fields, fields); len(missing) > 0 {
 					return Item{}, fmt.Errorf("%w: %s is required", identity.ErrInvalid, strings.Join(missing, ", "))
 				}
 				set("fields", fields)
@@ -564,7 +569,19 @@ func Move(ctx context.Context, db identity.DB, id, toStatus string, role authz.R
 			return Item{}, fmt.Errorf("%w: only space %ss can move items to %s", identity.ErrInvalid, *tr.RequiredRole, to.Name)
 		}
 	}
-	if missing := missingForTransition(it, tr.RequiredFields); len(missing) > 0 {
+	missing := missingForTransition(it, tr.RequiredFields)
+	if to.Category == CategoryDone {
+		typ, err := GetType(ctx, db, it.SpaceID, it.TypeID)
+		if err != nil {
+			return Item{}, err
+		}
+		for _, d := range typ.Fields {
+			if d.Required && it.Fields[d.Key] == nil && !slices.Contains(tr.RequiredFields, d.Key) {
+				missing = append(missing, d.Name)
+			}
+		}
+	}
+	if len(missing) > 0 {
 		return Item{}, fmt.Errorf("%w: fill in %s before moving to %s", identity.ErrInvalid, strings.Join(missing, ", "), to.Name)
 	}
 	_, err = db.Exec(ctx, `UPDATE items SET status_id = $2, version = version + 1, updated_at = now(),

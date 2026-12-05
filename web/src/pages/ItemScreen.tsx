@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import clsx from 'clsx'
-import { ArrowUpRight, CircleCheck, Eye, EyeOff, CircleDashed, CircleX, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, Link2, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { ArrowUpRight, CircleAlert, CircleCheck, Eye, EyeOff, CircleDashed, CircleX, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, Link2, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { type FormEvent, type ReactNode, useState } from 'react'
 import { Attachments } from '../components/Attachments'
 import { DocEditor, DocView } from '../components/Editor'
@@ -11,7 +11,7 @@ import { Avatar, CreateItem, PriorityIcon, StatusPill, TypeIcon, UserPicker } fr
 import { Button, ErrorText, Input, Select } from '../components/ui'
 import { useUploader } from '../lib/attachments'
 import { api, type Comment, type Doc, type ExternalLink, type FieldDef, type HistoryEntry, type Item, type ItemView, type Priority } from '../lib/api'
-import { formatValue, itemQuery, itemTypesQuery, priorities } from '../lib/items'
+import { formatValue, itemQuery, itemTypesQuery, missingRequired, priorities } from '../lib/items'
 import { useMe } from '../lib/session'
 import { ItemRestrictionsButton } from '../components/ItemRestrictions'
 import { ItemTracker } from '../components/ItemTracker'
@@ -79,6 +79,7 @@ export function ItemScreen({ spaceKey, itemKey }: { spaceKey: string; itemKey: s
         </nav>
         <Title title={item.title} canEdit={canEdit} onSave={(title) => save({ title })} />
         <ErrorText error={patch.error ?? transition.error ?? remove.error} />
+        <MissingFields fields={missingRequired(type.fields, item.fields)} />
 
         <Section title="Description">
           <Description
@@ -214,6 +215,20 @@ export function ItemScreen({ spaceKey, itemKey }: { spaceKey: string; itemKey: s
           </Button>
         )}
       </aside>
+    </div>
+  )
+}
+
+/** Lists required fields that are still empty; they must be filled in before the item can be done. */
+function MissingFields({ fields }: { fields: FieldDef[] }) {
+  if (fields.length === 0) return null
+  return (
+    <div role="status" className="mt-3 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+      <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+      <p>
+        Required {fields.length === 1 ? 'field' : 'fields'} missing: <strong>{fields.map((f) => f.name).join(', ')}</strong>. Fill{' '}
+        {fields.length === 1 ? 'it' : 'them'} in before the item can be marked done.
+      </p>
     </div>
   )
 }

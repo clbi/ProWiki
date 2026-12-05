@@ -86,4 +86,19 @@ func TestSpaceTemplates(t *testing.T) {
 	if dpo.do("GET", "/api/v1/spaces/PIMS/items?q=type+%3D+dpia", "", &dpias); len(dpias.Items) != 1 || dpias.Items[0].Title != "DPIA: Newsletter" {
 		t.Fatalf("dpia: %+v", dpias)
 	}
+	// A processing activity can be created with just a type and a title, as
+	// the quick-create form does; its required fields are filled in later.
+	var quick struct {
+		Key    string
+		Fields map[string]any
+	}
+	if code := dpo.do("POST", "/api/v1/spaces/PIMS/items", `{"type":"ropa","title":"Payroll"}`, &quick); code != 201 || quick.Key == "" {
+		t.Fatalf("quick-create ropa: %d %+v", code, quick)
+	}
+	if code := dpo.do("PATCH", "/api/v1/items/"+quick.Key, `{"fields":{"role":"Controller"}}`, nil); code != 200 {
+		t.Fatalf("fill in one required field: %d", code)
+	}
+	if code := dpo.do("PATCH", "/api/v1/items/"+quick.Key, `{"fields":{"role":null}}`, nil); code != 400 {
+		t.Fatalf("clear a required field: %d", code)
+	}
 }
