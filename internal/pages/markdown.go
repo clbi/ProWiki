@@ -93,3 +93,27 @@ func nilIfEmpty(s string) any {
 	}
 	return s
 }
+
+// DocFromText builds a page document from plain text, such as an email:
+// blank lines separate paragraphs and single line breaks are kept.
+func DocFromText(s string) json.RawMessage {
+	s = strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n"))
+	var content []tnode
+	for _, block := range strings.Split(s, "\n\n") {
+		block = strings.Trim(block, "\n")
+		if strings.TrimSpace(block) == "" {
+			continue
+		}
+		var parts []tnode
+		for i, line := range strings.Split(block, "\n") {
+			if i > 0 {
+				parts = append(parts, tnode{"type": "hardBreak"})
+			}
+			if line != "" {
+				parts = append(parts, text(line))
+			}
+		}
+		content = append(content, para(parts...))
+	}
+	return tdoc(content...)
+}

@@ -31,6 +31,7 @@ import (
 	"github.com/clbi/prowiki/internal/recurrences"
 	"github.com/clbi/prowiki/internal/secretbox"
 	"github.com/clbi/prowiki/internal/server"
+	"github.com/clbi/prowiki/internal/support"
 	"github.com/clbi/prowiki/internal/sysconfig"
 	"github.com/clbi/prowiki/internal/trackers"
 	"github.com/clbi/prowiki/internal/web"
@@ -151,7 +152,11 @@ func run() error {
 			}
 		}
 	}()
+	// Support mail: the server sets where attachments of incoming mail go;
+	// polling starts once it has.
+	supportMail := &support.Service{Pool: pool, Log: log, Box: secretbox.New(cfg.SecretKey), AllowPrivate: cfg.WebhookAllowPrivate}
 	worker := jobs.NewWorker(pool, log)
+	worker.Handle(support.JobSend, supportMail.HandleSend())
 	worker.Handle(trackers.JobPush, issueSync.HandlePush())
 	worker.Handle(items.JobItemEvent, automation.HandleItemEvent(pool))
 	worker.Handle(gitlab.JobDelivery, gitlab.HandleDelivery(pool))
@@ -206,11 +211,24 @@ func run() error {
 			WebhookAllowPrivate: cfg.WebhookAllowPrivate,
 			GraphSync:           graph,
 			Trackers:            issueSync,
+			Support:             supportMail,
 			System:              system,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
+	go func() {
+		t := time.NewTicker(time.Minute)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				supportMail.Poll(ctx)
+			}
+		}
+	}()
 
 	errCh := make(chan error, 1)
 	go func() {

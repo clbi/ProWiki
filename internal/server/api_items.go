@@ -20,6 +20,7 @@ import (
 	"github.com/clbi/prowiki/internal/items"
 	"github.com/clbi/prowiki/internal/query"
 	"github.com/clbi/prowiki/internal/risks"
+	"github.com/clbi/prowiki/internal/support"
 )
 
 func (a *api) itemRoutes(mux *http.ServeMux) {
@@ -466,6 +467,8 @@ type itemView struct {
 	Controls []controls.ControlRef `json:"controls"`
 	// Restricted is set when the item or its type is limited to some users and groups.
 	Restricted bool `json:"restricted"`
+	// Support is set for support tickets: the item shows its email conversation.
+	Support bool `json:"support"`
 }
 
 func (a *api) handleGetItem(w http.ResponseWriter, r *http.Request) {
@@ -564,6 +567,11 @@ func (a *api) writeItem(w http.ResponseWriter, r *http.Request, p auth.Principal
 		a.fail(w, r, err)
 		return
 	}
+	isSupport, err := support.IsSupportItem(ctx, a.pool, it)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
 	one := []items.Item{it}
 	stripHidden(hidden, one)
 	it = one[0]
@@ -582,7 +590,7 @@ func (a *api) writeItem(w http.ResponseWriter, r *http.Request, p auth.Principal
 		}
 	}
 	httpx.WriteJSON(w, http.StatusOK, itemView{
-		Watching: watching, Watchers: watchers, Risk: risk, Controls: nonNil(linkedControls), Restricted: restricted,
+		Watching: watching, Watchers: watchers, Risk: risk, Controls: nonNil(linkedControls), Restricted: restricted, Support: isSupport,
 		Item: it, Type: typ, Statuses: wf.Statuses, Transitions: next,
 		Children: nonNil(children), Links: nonNil(links),
 		CanEdit: role.Allows(authz.EditContent), MyRole: role, FieldUsers: fieldUsers, ExternalLinks: nonNil(external),

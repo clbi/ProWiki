@@ -13,6 +13,7 @@ import (
 	"github.com/clbi/prowiki/internal/items"
 	"github.com/clbi/prowiki/internal/mstemplates"
 	"github.com/clbi/prowiki/internal/spaces"
+	"github.com/clbi/prowiki/internal/support"
 )
 
 func (a *api) spaceRoutes(mux *http.ServeMux) {
@@ -114,6 +115,11 @@ func (a *api) handleCreateSpace(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := items.SeedDefaults(r.Context(), tx, s.ID, s.Type); err != nil {
 			return err
+		}
+		if s.Type == "support" {
+			if err := support.SeedSpace(r.Context(), tx, s.ID, s.Key, p.User.ID); err != nil {
+				return err
+			}
 		}
 		if tmpl != nil {
 			return mstemplates.Apply(r.Context(), tx, *tmpl, s.ID, s.Key, p.User.ID, time.Now())

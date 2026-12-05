@@ -130,6 +130,7 @@ func nullable(s string) *string {
 // Create stores a file. With an external store the object is written before
 // the row, so a failed upload leaves no row; a failed transaction can leave
 // an orphan object, which is harmless.
+// An empty uploaderID means ProWiki added the file, such as from an email.
 func (s Service) Create(ctx context.Context, db identity.DB, o Owner, uploaderID, filename, declaredType string, data []byte) (Attachment, error) {
 	if s.MaxSize > 0 && int64(len(data)) > s.MaxSize {
 		return Attachment{}, ErrTooLarge
@@ -154,7 +155,7 @@ func (s Service) Create(ctx context.Context, db identity.DB, o Owner, uploaderID
 	}
 	if _, err := db.Exec(ctx, `INSERT INTO attachments (id, space_id, page_id, item_id, filename, content_type, size, sha256, storage, data, uploaded_by)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-		id, o.SpaceID, nullable(o.PageID), nullable(o.ItemID), filename, ctype, len(data), hex.EncodeToString(sum[:]), storage, content, uploaderID); err != nil {
+		id, o.SpaceID, nullable(o.PageID), nullable(o.ItemID), filename, ctype, len(data), hex.EncodeToString(sum[:]), storage, content, nullable(uploaderID)); err != nil {
 		return Attachment{}, err
 	}
 	a, err := Get(ctx, db, id)

@@ -112,6 +112,12 @@ function CreateSpace({ onCancel }: { onCancel: () => void }) {
         </label>
       </div>
       <p className="text-xs text-slate-500">The key prefixes item numbers, for example {key || 'PAY'}-123.</p>
+      {type === 'support' && (
+        <p className="text-sm text-slate-600">
+          Tickets from email with replies sent from ProWiki, an FAQ, reply guidelines, and AI that drafts answers. Connect a mailbox in the space settings
+          (Mailboxes) once the space is created.
+        </p>
+      )}
       {type === 'management-system' && (
         <fieldset className="min-w-0">
           <legend className="text-sm font-medium">Start from</legend>

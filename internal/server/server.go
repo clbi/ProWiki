@@ -20,6 +20,7 @@ import (
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/importer"
 	"github.com/clbi/prowiki/internal/scim"
+	"github.com/clbi/prowiki/internal/support"
 	"github.com/clbi/prowiki/internal/sysconfig"
 	"github.com/clbi/prowiki/internal/trackers"
 )
@@ -84,6 +85,9 @@ type Deps struct {
 	Trackers *trackers.Service
 	// GraphSync syncs group members from Microsoft Graph; nil when off.
 	GraphSync *graphsync.Syncer
+	// Support reads and sends support mail; nil builds one without a
+	// secret key. New sets its Files to the attachment storage in effect.
+	Support *support.Service
 	// System holds the system settings superadmins change in the app. When
 	// nil, MembersCanCreateSpaces, EmailEnabled, the attachment size,
 	// AIKeys and DefaultRole are fixed (tests).
@@ -108,6 +112,7 @@ type api struct {
 	graphSync          *graphsync.Syncer
 	importer           *importer.Service
 	trackers           *trackers.Service
+	support            *support.Service
 	collab             *collab.Hub
 	mux                http.Handler // for tools, which call the API in-process
 }
@@ -179,6 +184,14 @@ func New(d Deps) http.Handler {
 			a.trackers = &trackers.Service{Pool: d.Pool, Log: d.Log, BaseURL: d.BaseURL, AllowPrivate: d.WebhookAllowPrivate}
 		}
 		a.trackerRoutes(mux)
+		a.support = d.Support
+		if a.support == nil {
+			a.support = &support.Service{Pool: d.Pool, Log: d.Log, AllowPrivate: d.WebhookAllowPrivate}
+		}
+		if a.support.Files == nil {
+			a.support.Files = a.files
+		}
+		a.supportRoutes(mux)
 		a.graphSyncRoutes(mux)
 		a.importRoutes(mux)
 		a.viewRoutes(mux)

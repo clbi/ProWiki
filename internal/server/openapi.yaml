@@ -2357,6 +2357,206 @@ paths:
         "204": { description: Removed }
         "404": { $ref: "#/components/responses/Error" }
 
+  /spaces/{key}/mailboxes:
+    get:
+      operationId: listMailboxes
+      summary: Mailboxes a support space reads tickets from and replies with (space admins)
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mailboxes, secretKeySet]
+                properties:
+                  mailboxes: { type: array, items: { $ref: "#/components/schemas/Mailbox" } }
+                  secretKeySet: { type: boolean, description: Whether PROWIKI_SECRET_KEY is set; passwords can only be stored when it is }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createMailbox
+      summary: Connect an IMAP or Exchange Online mailbox; it signs in to check the settings, and mail from now on becomes tickets (space admins)
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MailboxInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Mailbox" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /spaces/{key}/mailboxes/{id}:
+    put:
+      operationId: updateMailbox
+      summary: Change a mailbox; empty secrets keep the stored ones (space admins)
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MailboxInput" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Mailbox" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteMailbox
+      summary: Disconnect a mailbox; its tickets and conversations stay (space admins)
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Removed }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /spaces/{key}/mailboxes/{id}/poll:
+    post:
+      operationId: pollMailbox
+      summary: Read new mail now instead of waiting for the next minute (space admins)
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Read; a mail server error is in mailbox.lastError
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [received, mailbox]
+                properties:
+                  received: { type: integer, description: New messages taken in }
+                  mailbox: { $ref: "#/components/schemas/Mailbox" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /items/{item}/conversation:
+    get:
+      operationId: getConversation
+      summary: The emails of a support ticket, oldest first, with suggested recipients for a reply
+      parameters:
+        - { name: item, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Conversation" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /items/{item}/replies:
+    post:
+      operationId: replyToTicket
+      summary: Email a reply from the ticket; it is sent in the background, threaded under the customer's last email (editors)
+      parameters:
+        - { name: item, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReplyInput" }
+      responses:
+        "201":
+          description: Queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SupportMessage" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /items/{item}/suggestions:
+    get:
+      operationId: getSupportSuggestions
+      summary: FAQ articles and answered tickets that match a ticket
+      parameters:
+        - { name: item, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SupportSuggestions" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /items/{item}/reply-draft:
+    post:
+      operationId: draftReply
+      summary: Have AI draft a reply from the conversation, the FAQ, earlier answers and the reply guidelines (editors; the assistant must be on and the space open to AI)
+      parameters:
+        - { name: item, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                instructions: { type: string, x-optional: true, description: "What the reply should do, such as: offer a call" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [draft, sources]
+                properties:
+                  draft: { type: string }
+                  sources: { $ref: "#/components/schemas/SupportSuggestions" }
+        "403": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+
+  /items/{item}/faq:
+    get:
+      operationId: getFAQDraft
+      summary: A suggested FAQ article from a ticket (its question and last reply)
+      parameters:
+        - { name: item, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FAQInput" }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: saveFAQ
+      summary: Add an FAQ article, labeled faq, under the space's FAQ page (editors)
+      parameters:
+        - { name: item, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FAQInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [pageId, spaceKey]
+                properties:
+                  pageId: { type: string, format: uuid }
+                  spaceKey: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
+
   /spaces/{key}/webhooks:
     parameters:
       - $ref: "#/components/parameters/SpaceKey"
@@ -3520,6 +3720,141 @@ components:
           schema: { $ref: "#/components/schemas/ItemView" }
 
   schemas:
+    MailboxConfig:
+      type: object
+      required: [imapHost, imapPort, imapTls, username, folder, smtpHost, smtpPort, smtpTls, smtpUsername, tenantId, clientId]
+      properties:
+        imapHost: { type: string }
+        imapPort: { type: integer, description: "0 for the default: 993 with tls, 143 with starttls" }
+        imapTls: { type: string, enum: ["", tls, starttls, none], description: "none only when private addresses are allowed (test servers)" }
+        username: { type: string, description: IMAP and SMTP user; empty means the address }
+        folder: { type: string, description: Folder to read; empty means INBOX }
+        smtpHost: { type: string }
+        smtpPort: { type: integer, description: "0 for the default: 587 with starttls, 465 with tls" }
+        smtpTls: { type: string, enum: ["", tls, starttls, none] }
+        smtpUsername: { type: string, description: Empty means the IMAP user }
+        tenantId: { type: string, description: Entra directory (tenant) id, for Exchange Online }
+        clientId: { type: string, description: Entra application (client) id with Mail.ReadWrite and Mail.Send application permissions }
+    MailboxInput:
+      type: object
+      required: [kind, name, address, config]
+      properties:
+        kind: { type: string, enum: [imap, graph], description: Ignored on update }
+        name: { type: string, description: Sender name on replies; empty means the address }
+        address: { type: string }
+        config: { $ref: "#/components/schemas/MailboxConfig" }
+        password: { type: string, x-optional: true, description: IMAP password (and SMTP unless smtpPassword is set); empty on update keeps it }
+        smtpPassword: { type: string, x-optional: true }
+        clientSecret: { type: string, x-optional: true, description: Entra client secret; empty on update keeps it }
+        itemType: { type: string, x-optional: true, description: Item type of new tickets; default ticket }
+        signature: { type: string, x-optional: true, description: Added below every reply }
+        enabled: { type: boolean, x-optional: true }
+    Mailbox:
+      type: object
+      required: [id, spaceId, kind, name, address, config, itemType, signature, enabled, lastPolledAt, lastError, createdAt, tickets]
+      properties:
+        id: { type: string, format: uuid }
+        spaceId: { type: string, format: uuid }
+        kind: { type: string, enum: [imap, graph] }
+        name: { type: string }
+        address: { type: string }
+        config: { $ref: "#/components/schemas/MailboxConfig" }
+        itemType: { type: string }
+        signature: { type: string }
+        enabled: { type: boolean }
+        lastPolledAt: { type: string, format: date-time, nullable: true }
+        lastError: { type: string }
+        createdAt: { type: string, format: date-time }
+        tickets: { type: integer, description: Tickets with mail through this mailbox }
+    SupportMessage:
+      type: object
+      required: [id, direction, from, fromName, to, cc, subject, body, quoted, auto, author, status, error, mailbox, createdAt, sentAt]
+      properties:
+        id: { type: string, format: uuid }
+        direction: { type: string, enum: [in, out] }
+        from: { type: string }
+        fromName: { type: string }
+        to: { type: array, items: { type: string } }
+        cc: { type: array, items: { type: string } }
+        subject: { type: string }
+        body: { type: string, description: The new text of the email }
+        quoted: { type: string, description: The earlier conversation the email quotes }
+        auto: { type: boolean, description: An automatic message, such as an out-of-office reply }
+        author:
+          nullable: true
+          type: object
+          required: [id, displayName]
+          properties:
+            id: { type: string, format: uuid }
+            displayName: { type: string }
+        status: { type: string, enum: [received, queued, sent, failed] }
+        error: { type: string }
+        mailbox: { type: string, description: Address of the mailbox }
+        createdAt: { type: string, format: date-time }
+        sentAt: { type: string, format: date-time, nullable: true }
+    Conversation:
+      type: object
+      required: [messages, defaults, mailboxes, canReply, aiDrafts]
+      properties:
+        messages: { type: array, items: { $ref: "#/components/schemas/SupportMessage" } }
+        defaults:
+          type: object
+          required: [to, cc, mailboxId]
+          properties:
+            to: { type: array, items: { type: string } }
+            cc: { type: array, items: { type: string } }
+            mailboxId: { type: string }
+        mailboxes:
+          type: array
+          items:
+            type: object
+            required: [id, name, address]
+            properties:
+              id: { type: string, format: uuid }
+              name: { type: string }
+              address: { type: string }
+        canReply: { type: boolean }
+        aiDrafts: { type: boolean, description: Whether AI can draft replies here }
+    ReplyInput:
+      type: object
+      required: [to, body]
+      properties:
+        to: { type: array, items: { type: string } }
+        cc: { type: array, items: { type: string }, x-optional: true }
+        body: { type: string, description: Plain text; the mailbox signature is added }
+        mailboxId: { type: string, x-optional: true, description: Empty means the mailbox the ticket's mail came to }
+        status: { type: string, x-optional: true, description: "Move the ticket after replying, such as to Waiting on customer" }
+    SupportSuggestions:
+      type: object
+      required: [articles, tickets]
+      properties:
+        articles:
+          type: array
+          items:
+            type: object
+            required: [pageId, title, snippet, text]
+            properties:
+              pageId: { type: string, format: uuid }
+              title: { type: string }
+              snippet: { type: string }
+              text: { type: string, description: The article as Markdown }
+        tickets:
+          type: array
+          items:
+            type: object
+            required: [key, title, statusName, answer]
+            properties:
+              key: { type: string }
+              title: { type: string }
+              statusName: { type: string }
+              answer: { type: string, description: The last reply sent on that ticket }
+    FAQInput:
+      type: object
+      required: [title, question, answer]
+      properties:
+        title: { type: string }
+        question: { type: string }
+        answer: { type: string }
     TrackerInput:
       type: object
       required: [provider, name, baseUrl, project, token, autoTypes]
@@ -4029,7 +4364,7 @@ components:
 
     SpaceType:
       type: string
-      enum: [product, management-system, team, general]
+      enum: [product, management-system, team, general, support]
 
     SpaceRole:
       type: string
@@ -4454,6 +4789,7 @@ components:
         risk: { $ref: "#/components/schemas/RiskView", x-optional: true, description: Only for risk item types }
         controls: { type: array, items: { $ref: "#/components/schemas/ControlRef" } }
         restricted: { type: boolean, description: The item or its type has view restrictions }
+        support: { type: boolean, x-optional: true, description: A support ticket; the item shows its email conversation }
 
     Comment:
       type: object
