@@ -34,6 +34,8 @@ type FieldDef struct {
 	// RestrictedGroups limits who sees and changes the field's value to
 	// these groups (and space admins). Empty means everyone.
 	RestrictedGroups []string `json:"restrictedGroups"`
+	// OnReport fields are asked for in the report form of a reportable type.
+	OnReport bool `json:"onReport"`
 }
 
 // ItemType is a kind of item in a space, such as story, bug or risk.
@@ -57,6 +59,13 @@ type ItemType struct {
 	// DueInDays gives new items without a due date one this many days out
 	// (0 = none), such as 3 for the 72-hour breach notification deadline.
 	DueInDays int `json:"dueInDays"`
+	// Reporting lets every signed-in member report items of this type, such
+	// as security incidents, without access to the space.
+	Reporting bool `json:"reporting"`
+	// NotifyGroupID names a group whose members are told about every new
+	// item of this type and start watching it. Without one, the space
+	// admins are told about new items of reportable types.
+	NotifyGroupID *string `json:"notifyGroupId"`
 }
 
 // Colors the UI knows how to draw.
@@ -97,6 +106,12 @@ func (t *ItemType) validate() error {
 	}
 	if t.WorkflowID == "" {
 		return fmt.Errorf("%w: choose a workflow", identity.ErrInvalid)
+	}
+	if t.NotifyGroupID != nil && *t.NotifyGroupID == "" {
+		t.NotifyGroupID = nil
+	}
+	if t.NotifyGroupID != nil && !uuidPattern.MatchString(*t.NotifyGroupID) {
+		return fmt.Errorf("%w: notify group not found", identity.ErrInvalid)
 	}
 	if t.DueInDays < 0 || t.DueInDays > 365 {
 		return fmt.Errorf("%w: due in days must be 0 to 365", identity.ErrInvalid)
@@ -154,14 +169,15 @@ func (t *ItemType) validate() error {
 
 // ListTypes returns a space's item types with their fields, in display order.
 func ListTypes(ctx context.Context, db identity.DB, spaceID string) ([]ItemType, error) {
-	rows, err := db.Query(ctx, `SELECT id, key, name, description, color, workflow_id, level, position, scoring, is_risk, is_milestone, due_in_days
-		FROM item_types WHERE space_id = $1 ORDER BY position, lower(name)`, spaceID)
+	rows, err := db.Query(ctx, `SELECT id, key, name, description, color, workflow_id, level, position, scoring, is_risk, is_milestone, due_in_days,
+		reporting, notify_group_id::text FROM item_types WHERE space_id = $1 ORDER BY position, lower(name)`, spaceID)
 	if err != nil {
 		return nil, err
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (ItemType, error) {
 		var t ItemType
-		err := r.Scan(&t.ID, &t.Key, &t.Name, &t.Description, &t.Color, &t.WorkflowID, &t.Level, &t.Position, &t.Scoring, &t.Risk, &t.Milestone, &t.DueInDays)
+		err := r.Scan(&t.ID, &t.Key, &t.Name, &t.Description, &t.Color, &t.WorkflowID, &t.Level, &t.Position, &t.Scoring, &t.Risk, &t.Milestone, &t.DueInDays,
+			&t.Reporting, &t.NotifyGroupID)
 		t.Fields = []FieldDef{}
 		return t, err
 	})
@@ -175,7 +191,7 @@ func ListTypes(ctx context.Context, db identity.DB, spaceID string) ([]ItemType,
 		ids[i] = list[i].ID
 	}
 	rows, err = db.Query(ctx, `SELECT item_type_id, id, key, name, type, options, required, field_group, creates_type, creates_title,
-		restricted_groups::text[] FROM field_definitions
+		restricted_groups::text[], on_report FROM field_definitions
 		WHERE item_type_id = ANY($1::uuid[]) ORDER BY position, lower(name)`, ids)
 	if err != nil {
 		return nil, err
@@ -184,7 +200,7 @@ func ListTypes(ctx context.Context, db identity.DB, spaceID string) ([]ItemType,
 	for rows.Next() {
 		var typeID string
 		var f FieldDef
-		if err := rows.Scan(&typeID, &f.ID, &f.Key, &f.Name, &f.Type, &f.Options, &f.Required, &f.Group, &f.CreatesType, &f.CreatesTitle, &f.RestrictedGroups); err != nil {
+		if err := rows.Scan(&typeID, &f.ID, &f.Key, &f.Name, &f.Type, &f.Options, &f.Required, &f.Group, &f.CreatesType, &f.CreatesTitle, &f.RestrictedGroups, &f.OnReport); err != nil {
 			return nil, err
 		}
 		byID[typeID].Fields = append(byID[typeID].Fields, f)
@@ -229,9 +245,14 @@ func CreateType(ctx context.Context, db identity.DB, spaceID string, t ItemType)
 	if err := checkCreatesTypes(ctx, db, spaceID, t); err != nil {
 		return ItemType{}, err
 	}
-	err := db.QueryRow(ctx, `INSERT INTO item_types (space_id, key, name, description, color, workflow_id, level, scoring, is_risk, is_milestone, due_in_days, position)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, (SELECT coalesce(max(position) + 1, 0) FROM item_types WHERE space_id = $1))
-		RETURNING id, position`, spaceID, t.Key, t.Name, t.Description, t.Color, t.WorkflowID, t.Level, t.Scoring, t.Risk, t.Milestone, t.DueInDays).Scan(&t.ID, &t.Position)
+	if err := checkGroup(ctx, db, t.NotifyGroupID); err != nil {
+		return ItemType{}, err
+	}
+	err := db.QueryRow(ctx, `INSERT INTO item_types (space_id, key, name, description, color, workflow_id, level, scoring, is_risk, is_milestone, due_in_days,
+			reporting, notify_group_id, position)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, (SELECT coalesce(max(position) + 1, 0) FROM item_types WHERE space_id = $1))
+		RETURNING id, position`, spaceID, t.Key, t.Name, t.Description, t.Color, t.WorkflowID, t.Level, t.Scoring, t.Risk, t.Milestone, t.DueInDays,
+		t.Reporting, t.NotifyGroupID).Scan(&t.ID, &t.Position)
 	if err := uniqueErr(err, "an item type with this key already exists"); err != nil {
 		return ItemType{}, err
 	}
@@ -262,6 +283,9 @@ func UpdateType(ctx context.Context, db identity.DB, spaceID, key string, t Item
 	if err := checkCreatesTypes(ctx, db, spaceID, t); err != nil {
 		return ItemType{}, err
 	}
+	if err := checkGroup(ctx, db, t.NotifyGroupID); err != nil {
+		return ItemType{}, err
+	}
 	t.ID, t.Position = before.ID, before.Position
 	if t.WorkflowID != before.WorkflowID {
 		var missing *string
@@ -279,8 +303,9 @@ func UpdateType(ctx context.Context, db identity.DB, spaceID, key string, t Item
 			return ItemType{}, err
 		}
 	}
-	if _, err := db.Exec(ctx, `UPDATE item_types SET name = $2, description = $3, color = $4, workflow_id = $5, level = $6, scoring = $7, is_risk = $8, is_milestone = $9, due_in_days = $10 WHERE id = $1`,
-		t.ID, t.Name, t.Description, t.Color, t.WorkflowID, t.Level, t.Scoring, t.Risk, t.Milestone, t.DueInDays); err != nil {
+	if _, err := db.Exec(ctx, `UPDATE item_types SET name = $2, description = $3, color = $4, workflow_id = $5, level = $6, scoring = $7, is_risk = $8, is_milestone = $9, due_in_days = $10,
+		reporting = $11, notify_group_id = $12 WHERE id = $1`,
+		t.ID, t.Name, t.Description, t.Color, t.WorkflowID, t.Level, t.Scoring, t.Risk, t.Milestone, t.DueInDays, t.Reporting, t.NotifyGroupID); err != nil {
 		return ItemType{}, err
 	}
 	if err := saveFields(ctx, db, &t, before.Fields); err != nil {
@@ -319,13 +344,13 @@ func saveFields(ctx context.Context, db identity.DB, t *ItemType, before []Field
 		var err error
 		if f.ID == "" {
 			err = db.QueryRow(ctx, `INSERT INTO field_definitions (item_type_id, key, name, type, options, required, position,
-				field_group, creates_type, creates_title, restricted_groups)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::uuid[]) RETURNING id`, t.ID, f.Key, f.Name, f.Type, f.Options, f.Required, i,
-				f.Group, f.CreatesType, f.CreatesTitle, f.RestrictedGroups).Scan(&f.ID)
+				field_group, creates_type, creates_title, restricted_groups, on_report)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::uuid[], $12) RETURNING id`, t.ID, f.Key, f.Name, f.Type, f.Options, f.Required, i,
+				f.Group, f.CreatesType, f.CreatesTitle, f.RestrictedGroups, f.OnReport).Scan(&f.ID)
 		} else {
 			_, err = db.Exec(ctx, `UPDATE field_definitions SET key = $2, name = $3, type = $4, options = $5, required = $6, position = $7,
-				field_group = $8, creates_type = $9, creates_title = $10, restricted_groups = $11::uuid[]
-				WHERE id = $1`, f.ID, f.Key, f.Name, f.Type, f.Options, f.Required, i, f.Group, f.CreatesType, f.CreatesTitle, f.RestrictedGroups)
+				field_group = $8, creates_type = $9, creates_title = $10, restricted_groups = $11::uuid[], on_report = $12
+				WHERE id = $1`, f.ID, f.Key, f.Name, f.Type, f.Options, f.Required, i, f.Group, f.CreatesType, f.CreatesTitle, f.RestrictedGroups, f.OnReport)
 		}
 		if err != nil {
 			return fmt.Errorf("save field %q: %w", f.Name, err)
@@ -406,6 +431,21 @@ func rescore(ctx context.Context, db identity.DB, t ItemType) error {
 		if _, err := db.Exec(ctx, `UPDATE items SET score = $2 WHERE id = $1`, x.id, t.Scoring.Score(x.fields)); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// checkGroup makes sure a notify group exists.
+func checkGroup(ctx context.Context, db identity.DB, groupID *string) error {
+	if groupID == nil {
+		return nil
+	}
+	var ok bool
+	if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM groups WHERE id = $1)`, *groupID).Scan(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("%w: notify group not found", identity.ErrInvalid)
 	}
 	return nil
 }

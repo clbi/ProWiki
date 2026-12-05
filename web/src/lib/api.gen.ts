@@ -6,6 +6,10 @@ export type AISettings = {
   mcpEnabled: boolean
   /** Lets MCP clients use tools that change data */
   mcpWrite: boolean
+  /** Who may use the write tools: every user, or only members of mcpWriteGroups */
+  mcpWriteAccess: 'everyone' | 'groups'
+  /** Groups whose members may change data through MCP when mcpWriteAccess is groups */
+  mcpWriteGroups: string[]
   assistantEnabled: boolean
   provider: 'bedrock' | 'anthropic' | 'openai' | 'azure-openai'
   bedrockRegion: string
@@ -194,6 +198,8 @@ export type FieldDef = {
   restrictedGroups: string[]
   /** Title template for that item; {{title}} and {{key}} expand */
   createsTitle: string
+  /** Asked for in the report form of a reportable type */
+  onReport: boolean
 }
 
 export type FrameworkImport = {
@@ -377,6 +383,10 @@ export type ItemType = {
   milestone: boolean
   /** New items without a due date get one this many days out (0 = none) */
   dueInDays: number
+  /** Every member may report items of this type from the report form */
+  reporting: boolean
+  /** Members of this group are told about new items and watch them; without one, space admins are told about reports */
+  notifyGroupId: string | null
 }
 
 export type ItemView = {
@@ -433,6 +443,17 @@ export type NewItem = {
   estimate?: number | null
   /** Parent item key */
   parent?: string | null
+  fields?: Record<string, unknown>
+}
+
+export type NewReport = {
+  spaceKey: string
+  /** Item type key */
+  type: string
+  title: string
+  /** Plain text */
+  description?: string
+  /** Values of the form's fields by key */
   fields?: Record<string, unknown>
 }
 
@@ -652,6 +673,28 @@ export type RecurrenceInput = {
   ownerId?: string | null
   priority?: string
   active?: boolean
+}
+
+export type Report = {
+  key: string
+  title: string
+  spaceName: string
+  typeName: string
+  typeColor: string
+  statusName: string
+  statusCategory: 'todo' | 'in_progress' | 'done'
+  createdAt: string
+  updatedAt: string
+}
+
+export type ReportForm = {
+  spaceKey: string
+  spaceName: string
+  typeKey: string
+  typeName: string
+  description: string
+  color: string
+  fields: FieldDef[]
 }
 
 export type RequirementRef = {

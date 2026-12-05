@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/clbi/prowiki/internal/identity"
 	"github.com/clbi/prowiki/internal/notify"
 	"github.com/clbi/prowiki/internal/pages"
@@ -42,18 +44,61 @@ func notifyWatchers(ctx context.Context, db identity.DB, it Item, kind, body str
 	return notify.Send(ctx, db, t, kind, actorID(ctx), body, append(w, extra...))
 }
 
-// onCreated: the reporter and assignee watch new items; the assignee is told.
-func onCreated(ctx context.Context, db identity.DB, it Item) error {
+// onCreated: the reporter and assignee watch new items; the assignee is
+// told. The type's notify group (or, for reportable types without one, the
+// space admins) is told too and starts watching.
+func onCreated(ctx context.Context, db identity.DB, typ ItemType, it Item) error {
 	if it.Reporter != nil {
 		if err := Watch(ctx, db, it, it.Reporter.ID); err != nil {
 			return err
 		}
+	}
+	if err := notifyTeam(ctx, db, typ, it); err != nil {
+		return err
 	}
 	if it.Assignee != nil {
 		if err := Watch(ctx, db, it, it.Assignee.ID); err != nil {
 			return err
 		}
 		return notify.Send(ctx, db, target(it), notify.KindAssigned, actorID(ctx), "", []string{it.Assignee.ID})
+	}
+	return nil
+}
+
+// notifyTeam tells the people who handle new items of the type, such as the
+// security team for incidents. Only those who can see the item are told.
+func notifyTeam(ctx context.Context, db identity.DB, typ ItemType, it Item) error {
+	var rows pgx.Rows
+	var err error
+	switch {
+	case typ.NotifyGroupID != nil:
+		rows, err = db.Query(ctx, `SELECT user_id::text FROM group_members WHERE group_id = $1`, *typ.NotifyGroupID)
+	case typ.Reporting:
+		rows, err = db.Query(ctx, `SELECT principal_id::text FROM space_members WHERE space_id = $1 AND role = 'admin' AND principal_type = 'user'
+			UNION SELECT gm.user_id::text FROM space_members m JOIN group_members gm ON gm.group_id = m.principal_id
+			WHERE m.space_id = $1 AND m.role = 'admin' AND m.principal_type = 'group'`, it.SpaceID)
+	default:
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	users, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || len(users) == 0 {
+		return err
+	}
+	body := "created it"
+	if typ.Reporting {
+		body = "reported it"
+	}
+	reached, err := notify.SendTo(ctx, db, target(it), notify.KindCreated, actorID(ctx), body, users)
+	if err != nil {
+		return err
+	}
+	for _, u := range reached {
+		if err := Watch(ctx, db, it, u); err != nil {
+			return err
+		}
 	}
 	return nil
 }

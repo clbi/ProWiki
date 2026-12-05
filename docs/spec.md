@@ -221,6 +221,12 @@ ISO 14001, ISO 22301, ISO 42001). Shipped templates:
 Structured registers (ROPA, assets, vendors) are item types with custom
 fields, so they get list views, history, permissions and links for free.
 
+**Reporting:** an item type can be reportable, such as security incidents
+(ISMS) and personal data breaches (PIMS). Every member, not guests, can
+report one in a simple form without access to the space, and follows the
+status of their own reports. The type's notify group (or the space admins)
+is told at once and watches the item.
+
 ## 6. Permissions
 
 Modeled after Confluence, with one model for pages and items.
@@ -304,8 +310,9 @@ Modeled after Confluence, with one model for pages and items.
   authorization flow later so clients such as VS Code Copilot can sign in
   through the IdP.
 - Tools: `search`, `get_page`, `get_item`, `query_items`, `create_item`,
-  `update_item`, `transition_item`, `add_comment`, `list_risks`,
-  `list_controls`. Write tools can be turned off by an admin.
+  `update_item`, `transition_item`, `add_comment`, `link_items`,
+  `create_page`, `update_page`, `list_risks`, `list_controls`. Write tools
+  can be turned off by an admin, or limited to members of chosen groups.
 - Resources: spaces, pages and items addressable by URI.
 - Same permission checks and audit logging as the REST API.
 

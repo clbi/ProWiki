@@ -1474,6 +1474,51 @@ paths:
                         label: { type: string }
                         count: { type: integer, description: Visible pages and items with the label }
 
+  /reports/forms:
+    get:
+      operationId: listReportForms
+      summary: Types any member can report, such as security incidents, with the fields their forms ask for
+      responses:
+        "200":
+          description: Report forms
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  forms: { type: array, items: { $ref: "#/components/schemas/ReportForm" } }
+
+  /reports:
+    get:
+      operationId: listMyReports
+      summary: The caller's own reports with their status, newest first
+      responses:
+        "200":
+          description: Reports
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reports: { type: array, items: { $ref: "#/components/schemas/Report" } }
+    post:
+      operationId: createReport
+      summary: Report an item of a reportable type, without access to its space
+      description: |
+        Members and admins (not guests) may report. Only the fields of the type's report form may be set.
+        The type's notify group, or the space admins when it has none, are told and start watching the item.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewReport" }
+      responses:
+        "201":
+          description: Reported
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Report" }
+
   /notifications:
     get:
       operationId: listNotifications
@@ -3418,6 +3463,8 @@ components:
       properties:
         mcpEnabled: { type: boolean, description: Turns the MCP server at /mcp on }
         mcpWrite: { type: boolean, description: Lets MCP clients use tools that change data }
+        mcpWriteAccess: { type: string, enum: [everyone, groups], description: "Who may use the write tools: every user, or only members of mcpWriteGroups" }
+        mcpWriteGroups: { type: array, items: { type: string, format: uuid }, description: "Groups whose members may change data through MCP when mcpWriteAccess is groups" }
         assistantEnabled: { type: boolean }
         provider: { type: string, enum: [bedrock, anthropic, openai, azure-openai] }
         bedrockRegion: { type: string }
@@ -3908,6 +3955,7 @@ components:
         createsType: { type: string, description: "yes_no fields: answering yes creates a linked item of this type" }
         restrictedGroups: { type: array, items: { type: string, format: uuid }, description: Groups that may see and change the value; empty means everyone }
         createsTitle: { type: string, description: "Title template for that item; {{title}} and {{key}} expand" }
+        onReport: { type: boolean, description: Asked for in the report form of a reportable type }
 
     Scoring:
       type: object
@@ -3950,6 +3998,45 @@ components:
         risk: { type: boolean, description: Items get risk scoring and appear in the risk register }
         milestone: { type: boolean, description: Items show as a point at their due date on the timeline }
         dueInDays: { type: integer, minimum: 0, maximum: 365, description: "New items without a due date get one this many days out (0 = none)" }
+        reporting: { type: boolean, description: Every member may report items of this type from the report form, without access to the space }
+        notifyGroupId:
+          type: [string, "null"]
+          format: uuid
+          description: Members of this group are told about new items and watch them; without one, space admins are told about reports
+
+    ReportForm:
+      type: object
+      properties:
+        spaceKey: { type: string }
+        spaceName: { type: string }
+        typeKey: { type: string }
+        typeName: { type: string }
+        description: { type: string }
+        color: { type: string }
+        fields: { type: array, items: { $ref: "#/components/schemas/FieldDef" } }
+
+    NewReport:
+      type: object
+      required: [spaceKey, type, title]
+      properties:
+        spaceKey: { type: string }
+        type: { type: string, description: Item type key }
+        title: { type: string, maxLength: 300 }
+        description: { type: string, description: Plain text }
+        fields: { type: object, additionalProperties: true, description: Values of the form's fields by key }
+
+    Report:
+      type: object
+      properties:
+        key: { type: string, example: ISMS-12 }
+        title: { type: string }
+        spaceName: { type: string }
+        typeName: { type: string }
+        typeColor: { type: string }
+        statusName: { type: string }
+        statusCategory: { type: string, enum: [todo, in_progress, done] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
 
     Priority:
       type: string

@@ -1,13 +1,18 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { AiSettings } from './AiSettings'
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
 
 const view = {
   mcpEnabled: true,
   mcpWrite: true,
+  mcpWriteAccess: 'everyone',
+  mcpWriteGroups: [],
   assistantEnabled: false,
   provider: 'bedrock',
   bedrockRegion: '',
@@ -21,7 +26,8 @@ const view = {
 
 test('shows the fields and key status of the chosen provider', async () => {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-    const body = String(input).includes('ai-runs') ? { runs: [] } : view
+    const url = String(input)
+    const body = url.includes('ai-runs') ? { runs: [] } : url.endsWith('/groups') ? { groups: [] } : view
     return new Response(JSON.stringify(body), { status: 200 })
   })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -40,4 +46,28 @@ test('shows the fields and key status of the chosen provider', async () => {
   fireEvent.change(select, { target: { value: 'azure-openai' } })
   expect(screen.getByText('Deployment name')).toBeInTheDocument()
   expect(screen.getByText('No key is set yet.')).toBeInTheDocument()
+})
+
+test('limits MCP changes to chosen groups', async () => {
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = String(input)
+    let body: unknown = view
+    if (url.includes('ai-runs')) body = { runs: [] }
+    else if (url.endsWith('/groups')) body = { groups: [{ id: 'g1', name: 'MCP writers' }] }
+    else if (init?.method === 'PUT') body = { ...view, ...JSON.parse(String(init.body)) }
+    return new Response(JSON.stringify(body), { status: 200 })
+  })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <AiSettings />
+    </QueryClientProvider>,
+  )
+  fireEvent.click(await screen.findByLabelText('Only members of these groups'))
+  expect(screen.getByText(/nobody can change data through MCP/)).toBeInTheDocument()
+  fireEvent.click(await screen.findByLabelText('MCP writers'))
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await screen.findByText('Saved')
+  const put = fetch.mock.calls.find(([, init]) => init?.method === 'PUT')
+  expect(JSON.parse(String(put?.[1]?.body))).toMatchObject({ mcpWriteAccess: 'groups', mcpWriteGroups: ['g1'] })
 })

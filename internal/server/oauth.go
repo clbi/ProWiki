@@ -353,7 +353,7 @@ func (a *api) checkAuthorize(w http.ResponseWriter, r *http.Request, req authori
 		}
 	}
 	info.Scope = auth.NormalizeScope(req.Scope)
-	info.Write = s.MCPWrite && auth.ScopeAllowsWrite(info.Scope)
+	info.Write = s.MCPWriteAllowed(p.GroupIDs) && auth.ScopeAllowsWrite(info.Scope)
 	switch {
 	case req.ResponseType != "code":
 		info.Error, info.Redirect = "The app asked for an unsupported response type.", a.errorRedirect(req, "unsupported_response_type", "use response_type=code")

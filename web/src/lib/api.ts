@@ -51,6 +51,8 @@ export type {
   PasswordLink,
   Priority,
   RecurrenceInput,
+  Report,
+  ReportForm,
   RequirementRef,
   RestrictionPrincipal,
   Restrictions,

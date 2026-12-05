@@ -291,7 +291,7 @@ func Create(ctx context.Context, db identity.DB, spaceID, reporterID string, n N
 	if err := createFollowUps(ctx, db, typ, it, nil, reporterID); err != nil {
 		return Item{}, err
 	}
-	if err := onCreated(ctx, db, it); err != nil {
+	if err := onCreated(ctx, db, typ, it); err != nil {
 		return Item{}, err
 	}
 	if err := runChangeHooks(ctx, db, it, ChangeCreated, nil); err != nil {
