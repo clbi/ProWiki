@@ -2956,6 +2956,54 @@ paths:
                 properties:
                   to: { type: string }
 
+  /admin/system-settings/providers/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string }, description: "Short id used in the callback URL, such as entra" }
+    put:
+      operationId: saveIdentityProvider
+      summary: Add or change an OIDC identity provider (superadmins)
+      description: Providers set with environment variables cannot be changed. The client secret is stored encrypted.
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/IdentityProviderInput" }
+      responses:
+        "200":
+          description: Settings in effect
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SystemSettings" }
+    delete:
+      operationId: deleteIdentityProvider
+      summary: Remove an identity provider added in the app (superadmins)
+      responses:
+        "200":
+          description: Settings in effect
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SystemSettings" }
+  /admin/system-settings/providers/check:
+    post:
+      operationId: checkIdentityProvider
+      summary: Fetch an issuer's OpenID configuration (superadmins)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                issuer: { type: string }
+      responses:
+        "200":
+          description: Result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  error: { type: string, x-optional: true }
+
   /admin/users:
     get:
       operationId: adminListUsers
@@ -3513,6 +3561,8 @@ components:
         sessionTtlMinutes: { type: integer }
         attachmentMaxMb: { type: integer }
         digestHour: { type: integer, description: Hour of day (server time zone) for daily digests }
+        localAccounts: { type: boolean, description: Email and password sign-in }
+        providers: { type: array, items: { $ref: "#/components/schemas/IdentityProvider" } }
         smtp:
           type: object
           properties:
@@ -3534,6 +3584,33 @@ components:
           additionalProperties: { type: string }
           description: Settings fixed by an environment variable, mapped to the variable's name
         secretsEnabled: { type: boolean, description: False when PROWIKI_SECRET_KEY is not set, so passwords and keys cannot be saved }
+    IdentityProvider:
+      type: object
+      properties:
+        id: { type: string }
+        type: { type: string, enum: [entra, keycloak, generic] }
+        name: { type: string, description: Shown on the login page }
+        issuer: { type: string }
+        tenantId: { type: string, description: Entra directory id }
+        clientId: { type: string }
+        groupsClaim: { type: string, description: "Claim with the user's groups, such as groups or realm_access.roles" }
+        scopes: { type: array, items: { type: string } }
+        graphSync: { type: boolean, description: Read group members from Microsoft Graph (Entra) }
+        fromEnv: { type: boolean, description: Set with environment variables; read-only here }
+        callbackUrl: { type: string, description: Redirect URI to register at the provider }
+    IdentityProviderInput:
+      type: object
+      required: [type, clientId]
+      properties:
+        type: { type: string, enum: [entra, keycloak, generic] }
+        name: { type: string }
+        issuer: { type: string, description: "Optional for Entra when tenantId is set" }
+        tenantId: { type: string }
+        clientId: { type: string }
+        clientSecret: { type: string, nullable: true, description: Leave out to keep the saved secret }
+        groupsClaim: { type: string }
+        scopes: { type: array, items: { type: string }, description: "Defaults to openid, profile and email" }
+        graphSync: { type: boolean }
     SystemSettingsPatch:
       type: object
       description: Only the given settings change.
@@ -3543,6 +3620,7 @@ components:
         sessionTtlMinutes: { type: integer, description: 5 minutes to 90 days }
         attachmentMaxMb: { type: integer, description: 1 to 5120 }
         digestHour: { type: integer, description: 0 to 23 }
+        localAccounts: { type: boolean, description: Turning it off needs an identity provider }
         smtp:
           type: object
           description: An empty host turns email off

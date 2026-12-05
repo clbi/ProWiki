@@ -90,7 +90,6 @@ type api struct {
 	version            string
 	newProvider        ProviderFactory
 	metadataClient     *http.Client
-	localAccounts      bool
 	mailer             auth.Mailer
 	graphSync          *graphsync.Syncer
 	importer           *importer.Service
@@ -143,12 +142,12 @@ func New(d Deps) http.Handler {
 		sys := d.System
 		if sys == nil {
 			sys = sysconfig.Static(sysconfig.Values{DefaultRole: d.DefaultRole, MembersCanCreateSpaces: d.MembersCanCreateSpaces,
-				AttachmentMaxMB: int(d.Attachments.MaxSize >> 20), AnthropicAPIKey: d.AIKeys.Anthropic, OpenAIAPIKey: d.AIKeys.OpenAI,
+				AttachmentMaxMB: int(d.Attachments.MaxSize >> 20), LocalAccounts: d.LocalAccounts, AnthropicAPIKey: d.AIKeys.Anthropic, OpenAIAPIKey: d.AIKeys.OpenAI,
 				AzureOpenAIAPIKey: d.AIKeys.AzureOpenAI})
 		}
 		a := &api{log: d.Log, pool: d.Pool, sys: sys, baseURL: strings.TrimSuffix(d.BaseURL, "/"),
 			emailEnabledStatic: d.EmailEnabled && d.System == nil, attachments: d.Attachments, version: d.Version,
-			newProvider: d.AIProvider, mux: mux, localAccounts: d.LocalAccounts, mailer: d.Mailer,
+			newProvider: d.AIProvider, mux: mux, mailer: d.Mailer,
 			graphSync: d.GraphSync, importer: &importer.Service{Pool: d.Pool, Log: d.Log, AllowPrivate: d.WebhookAllowPrivate}}
 		a.identityRoutes(mux)
 		a.trackers = d.Trackers

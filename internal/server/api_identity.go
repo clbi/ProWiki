@@ -42,7 +42,7 @@ func (a *api) handleMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"user": p.User, "groupIds": nonNil(p.GroupIDs),
-		"hasPassword": hasPassword, "localAccounts": a.localAccounts})
+		"hasPassword": hasPassword, "localAccounts": a.sys.Current().LocalAccounts})
 }
 
 func (a *api) handleListTokens(w http.ResponseWriter, r *http.Request) {

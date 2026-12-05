@@ -79,7 +79,7 @@ func (a *api) handleAdminListUsers(w http.ResponseWriter, r *http.Request) {
 	for i := range users {
 		users[i].Providers = nonNil(users[i].Providers)
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"users": nonNil(users), "localAccounts": a.localAccounts, "emailEnabled": a.emailEnabled()})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"users": nonNil(users), "localAccounts": a.sys.Current().LocalAccounts, "emailEnabled": a.emailEnabled()})
 }
 
 // passwordLink is returned when an admin invites a user or resets a password.
@@ -235,8 +235,8 @@ func (a *api) canManageUser(w http.ResponseWriter, r *http.Request, p auth.Princ
 }
 
 func (a *api) requireLocalAccounts(w http.ResponseWriter) bool {
-	if !a.localAccounts {
-		httpx.WriteError(w, http.StatusNotFound, "local_accounts_disabled", "local accounts are turned off; set PROWIKI_LOCAL_ACCOUNTS=true")
+	if !a.sys.Current().LocalAccounts {
+		httpx.WriteError(w, http.StatusNotFound, "local_accounts_disabled", "password sign-in is turned off; a superadmin can turn it on under System settings")
 		return false
 	}
 	return true

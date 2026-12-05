@@ -256,6 +256,41 @@ export type GroupMapping = {
   groupId: string
 }
 
+export type IdentityProvider = {
+  id: string
+  type: 'entra' | 'keycloak' | 'generic'
+  /** Shown on the login page */
+  name: string
+  issuer: string
+  /** Entra directory id */
+  tenantId: string
+  clientId: string
+  /** Claim with the user's groups, such as groups or realm_access.roles */
+  groupsClaim: string
+  scopes: string[]
+  /** Read group members from Microsoft Graph (Entra) */
+  graphSync: boolean
+  /** Set with environment variables; read-only here */
+  fromEnv: boolean
+  /** Redirect URI to register at the provider */
+  callbackUrl: string
+}
+
+export type IdentityProviderInput = {
+  type: 'entra' | 'keycloak' | 'generic'
+  name?: string
+  /** Optional for Entra when tenantId is set */
+  issuer?: string
+  tenantId?: string
+  clientId: string
+  /** Leave out to keep the saved secret */
+  clientSecret?: string | null
+  groupsClaim?: string
+  /** Defaults to openid, profile and email */
+  scopes?: string[]
+  graphSync?: boolean
+}
+
 export type Import = {
   id: string
   source: 'jira' | 'confluence'
@@ -869,6 +904,9 @@ export type SystemSettings = {
   attachmentMaxMb: number
   /** Hour of day (server time zone) for daily digests */
   digestHour: number
+  /** Email and password sign-in */
+  localAccounts: boolean
+  providers: IdentityProvider[]
   smtp: {
     /** Empty when email is off */
     host: string
@@ -900,6 +938,8 @@ export type SystemSettingsPatch = {
   attachmentMaxMb: number
   /** 0 to 23 */
   digestHour: number
+  /** Turning it off needs an identity provider */
+  localAccounts: boolean
   /** An empty host turns email off */
   smtp: {
     host: string

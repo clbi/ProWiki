@@ -1,9 +1,9 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { type FormEvent, type ReactNode, useState } from 'react'
 import { Button, ErrorText, Input, Select } from '../components/ui'
 import { api } from '../lib/api'
-import type { SystemSettings as Settings } from '../lib/api.gen'
+import type { IdentityProvider, IdentityProviderInput, SystemSettings as Settings } from '../lib/api.gen'
 import { type SystemSettingsPatchInput as Patch, useSaveSystemSettings, useSystemSettings } from '../lib/systemSettings'
 
 /** Superadmin page for settings that otherwise need environment variables and a restart. */
@@ -25,6 +25,7 @@ export function SystemSettings() {
         </p>
       )}
       <General s={s} />
+      <SignIn s={s} />
       <Email s={s} />
       <section className="mt-8 rounded-lg border border-slate-200 bg-white p-5">
         <h2 className="text-lg font-semibold">AI</h2>
@@ -235,6 +236,241 @@ function Email({ s }: { s: Settings }) {
           </div>
         </div>
       )}
+    </form>
+  )
+}
+
+function SignIn({ s }: { s: Settings }) {
+  const save = useSaveSystemSettings()
+  const qc = useQueryClient()
+  const [editing, setEditing] = useState<IdentityProvider | 'new'>()
+  const remove = useMutation({
+    mutationFn: (id: string) => api<Settings>(`/admin/system-settings/providers/${id}`, { method: 'DELETE' }),
+    onSuccess: (r) => qc.setQueryData(['system-settings'], r),
+  })
+  const locked = Boolean(s.locked.localAccounts)
+  return (
+    <section className="mt-6 rounded-lg border border-slate-200 bg-white p-5" aria-label="Sign-in settings">
+      <h2 className="text-lg font-semibold">Sign-in</h2>
+      <p className="mt-1 text-sm text-slate-600">
+        How people sign in. Changes apply to the next sign-in; people who are signed in stay signed in.
+      </p>
+      <label className="mt-4 flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={save.isPending ? Boolean(save.variables?.localAccounts) : s.localAccounts}
+          disabled={locked || save.isPending}
+          onChange={(e) => save.mutate({ localAccounts: e.target.checked })}
+        />
+        <span>
+          Email and password sign-in (local accounts)
+          <Locked s={s} name="localAccounts" />
+        </span>
+      </label>
+      <ErrorText error={save.error} />
+
+      <h3 className="mt-5 text-sm font-semibold">Identity providers (OpenID Connect)</h3>
+      {s.providers.length === 0 ? (
+        <p className="mt-1 text-sm text-slate-500">None yet. Add Microsoft Entra ID, Keycloak or another OpenID Connect provider.</p>
+      ) : (
+        <ul className="mt-2 divide-y divide-slate-100 rounded-md border border-slate-200">
+          {s.providers.map((p) => (
+            <li key={p.id} className="flex flex-wrap items-start gap-3 px-3 py-2 text-sm">
+              <div className="min-w-0 flex-1">
+                <div className="font-medium">
+                  {p.name}
+                  <span className="ml-2 rounded bg-slate-100 px-1.5 text-xs font-normal text-slate-600">{typeLabel[p.type]}</span>
+                  {p.graphSync && <span className="ml-1 rounded bg-slate-100 px-1.5 text-xs font-normal text-slate-600">Graph sync</span>}
+                  {p.fromEnv && (
+                    <span className="ml-1 rounded bg-slate-100 px-1.5 text-xs font-normal text-slate-600">
+                      Set by <code>PROWIKI_OIDC_{p.id.toUpperCase()}_*</code>
+                    </span>
+                  )}
+                </div>
+                <div className="truncate text-xs text-slate-500">{p.issuer}</div>
+                <div className="text-xs text-slate-500">
+                  Redirect URI: <code className="select-all">{p.callbackUrl}</code>
+                </div>
+              </div>
+              {!p.fromEnv && (
+                <div className="flex gap-1">
+                  <Button type="button" variant="secondary" onClick={() => setEditing(p)}>
+                    Edit
+                  </Button>
+                  <Button type="button" variant="danger" disabled={remove.isPending} onClick={() => remove.mutate(p.id)}>
+                    Remove
+                  </Button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <ErrorText error={remove.error} />
+      {editing ? (
+        <ProviderForm
+          key={editing === 'new' ? 'new' : editing.id}
+          initial={editing === 'new' ? undefined : editing}
+          secretsEnabled={s.secretsEnabled}
+          taken={s.providers.map((p) => p.id)}
+          onDone={() => setEditing(undefined)}
+        />
+      ) : (
+        <Button type="button" variant="secondary" className="mt-3" onClick={() => setEditing('new')}>
+          Add identity provider
+        </Button>
+      )}
+    </section>
+  )
+}
+
+const typeLabel: Record<IdentityProvider['type'], string> = { entra: 'Microsoft Entra ID', keycloak: 'Keycloak', generic: 'OpenID Connect' }
+
+function ProviderForm({
+  initial,
+  secretsEnabled,
+  taken,
+  onDone,
+}: {
+  initial?: IdentityProvider
+  secretsEnabled: boolean
+  taken: string[]
+  onDone: () => void
+}) {
+  const qc = useQueryClient()
+  const [type, setType] = useState<IdentityProvider['type']>(initial?.type ?? 'entra')
+  const freeId = (base: string) => {
+    let n = 1
+    while (taken.includes(n === 1 ? base : `${base}_${n}`)) n++
+    return n === 1 ? base : `${base}_${n}`
+  }
+  const [id, setId] = useState(initial?.id ?? freeId('entra'))
+  const [idEdited, setIdEdited] = useState(false)
+  const [f, setF] = useState({
+    name: initial?.name ?? '',
+    issuer: initial?.issuer ?? '',
+    tenantId: initial?.tenantId ?? '',
+    clientId: initial?.clientId ?? '',
+    groupsClaim: initial?.groupsClaim ?? '',
+    scopes: initial?.scopes.join(' ') ?? '',
+    graphSync: initial?.graphSync ?? false,
+  })
+  const [secret, setSecret] = useState('')
+  const save = useMutation({
+    mutationFn: () => {
+      const body: IdentityProviderInput = {
+        type,
+        name: f.name,
+        issuer: type === 'entra' && f.tenantId ? '' : f.issuer,
+        tenantId: type === 'entra' ? f.tenantId : '',
+        clientId: f.clientId,
+        clientSecret: secret || (initial ? null : ''),
+        groupsClaim: f.groupsClaim,
+        scopes: f.scopes.split(/[\s,]+/).filter(Boolean),
+        graphSync: type === 'entra' && f.graphSync,
+      }
+      return api<Settings>(`/admin/system-settings/providers/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) })
+    },
+    onSuccess: (r) => {
+      qc.setQueryData(['system-settings'], r)
+      onDone()
+    },
+  })
+  const issuer = type === 'entra' && f.tenantId ? `https://login.microsoftonline.com/${f.tenantId}/v2.0` : f.issuer
+  const check = useMutation({
+    mutationFn: () => api<{ ok: boolean; error?: string }>('/admin/system-settings/providers/check', { method: 'POST', body: JSON.stringify({ issuer }) }),
+  })
+  const idTaken = !initial && taken.includes(id)
+
+  function changeType(t: IdentityProvider['type']) {
+    setType(t)
+    if (!initial && !idEdited) setId(freeId(t === 'generic' ? 'sso' : t))
+  }
+
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    save.mutate()
+  }
+
+  return (
+    <form onSubmit={submit} className="mt-4 rounded-md border border-slate-200 bg-slate-50 p-4" aria-label="Identity provider">
+      <h4 className="text-sm font-semibold">{initial ? `Edit ${initial.name}` : 'Add identity provider'}</h4>
+      <div className="mt-3 grid gap-4 sm:grid-cols-2">
+        <Field label="Type">
+          <Select value={type} onChange={(e) => changeType(e.target.value as IdentityProvider['type'])} className="w-full">
+            <option value="entra">Microsoft Entra ID</option>
+            <option value="keycloak">Keycloak</option>
+            <option value="generic">Other OpenID Connect provider</option>
+          </Select>
+        </Field>
+        <Field label="Id" help="Short name used in the redirect URI. Lowercase letters, digits and underscores.">
+          <Input value={id} disabled={Boolean(initial)} onChange={(e) => {
+              setIdEdited(true)
+              setId(e.target.value.toLowerCase())
+            }} className="w-full" required />
+        </Field>
+        <Field label="Button text on the login page">
+          <Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder={typeLabel[type]} className="w-full" />
+        </Field>
+        {type === 'entra' ? (
+          <Field label="Directory (tenant) id">
+            <Input value={f.tenantId} onChange={(e) => setF({ ...f, tenantId: e.target.value })} placeholder="00000000-0000-…" className="w-full" />
+          </Field>
+        ) : (
+          <Field label="Issuer URL" help={type === 'keycloak' ? 'Such as https://keycloak.example.com/realms/company' : undefined}>
+            <Input value={f.issuer} onChange={(e) => setF({ ...f, issuer: e.target.value })} placeholder="https://" className="w-full" required />
+          </Field>
+        )}
+        <Field label="Client id">
+          <Input value={f.clientId} onChange={(e) => setF({ ...f, clientId: e.target.value })} className="w-full" required />
+        </Field>
+        <Field label="Client secret" help={initial ? 'Leave empty to keep the saved secret.' : undefined}>
+          <Input
+            type="password"
+            value={secret}
+            onChange={(e) => setSecret(e.target.value)}
+            autoComplete="new-password"
+            placeholder={initial ? '••••••••' : ''}
+            disabled={!secretsEnabled}
+            className="w-full"
+          />
+        </Field>
+        <Field label="Groups claim" help="Token claim with the user's groups, for group mappings.">
+          <Input
+            value={f.groupsClaim}
+            onChange={(e) => setF({ ...f, groupsClaim: e.target.value })}
+            placeholder={type === 'keycloak' ? 'groups or realm_access.roles' : 'groups'}
+            className="w-full"
+          />
+        </Field>
+        <Field label="Scopes" help="Space separated. Defaults to openid profile email.">
+          <Input value={f.scopes} onChange={(e) => setF({ ...f, scopes: e.target.value })} placeholder="openid profile email" className="w-full" />
+        </Field>
+      </div>
+      {type === 'entra' && (
+        <label className="mt-3 flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={f.graphSync} onChange={(e) => setF({ ...f, graphSync: e.target.checked })} />
+          Sync group members from Microsoft Graph every hour (the app needs the GroupMember.Read.All application permission)
+        </label>
+      )}
+      <p className="mt-3 text-xs text-slate-500">
+        Register this redirect URI at the provider: <code className="select-all">{`${window.location.origin}/auth/callback/${id}`}</code>
+      </p>
+      {idTaken && <p className="mt-2 text-sm text-red-600">A provider with this id already exists.</p>}
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <Button type="submit" disabled={save.isPending || idTaken}>
+          Save provider
+        </Button>
+        <Button type="button" variant="secondary" disabled={!issuer || check.isPending} onClick={() => check.mutate()}>
+          Check issuer
+        </Button>
+        <Button type="button" variant="secondary" onClick={onDone}>
+          Cancel
+        </Button>
+        {check.data?.ok && <span className="text-sm text-green-700">The issuer answers with a valid OpenID configuration.</span>}
+        {check.data && !check.data.ok && <span className="text-sm text-red-600">{check.data.error}</span>}
+        <ErrorText error={save.error ?? check.error} />
+      </div>
     </form>
   )
 }
