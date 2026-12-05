@@ -90,6 +90,8 @@ plus a Confluence space. Each space has:
 - Page properties (metadata such as owner, review date, classification,
   status) usable in queries and the annual wheel ("review this policy every
   12 months").
+- Labels: free-form lowercase tags, shared with items (autocomplete from
+  labels in use). Labels are metadata: changing them does not create a version.
 - Optional approval: a page can require approval to publish a new version
   (document control for ISO management systems).
 - Page-level restrictions, see section 6.
@@ -318,6 +320,8 @@ Modeled after Confluence, with one model for pages and items.
 
 - Full-text search across pages, items and comments using PostgreSQL full
   text search, filtered by permissions.
+- Filter search by label: every visible page and item with a label, with or
+  without search words.
 - Notifications: in-app inbox and email (SMTP), with per-user settings;
   daily digest option. Optional Teams/Slack webhooks later.
 

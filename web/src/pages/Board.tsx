@@ -9,6 +9,7 @@ import { api, type Item, type ItemView } from '../lib/api'
 import { type BoardColumn, boardColumns, categoryLabel, groupByColumn, itemsQuery, itemTypesQuery, workflowsQuery } from '../lib/items'
 import { useMe } from '../lib/session'
 import { SavedViews } from '../components/SavedViews'
+import { LabelList } from '../components/Labels'
 import { type BoardConfig, boardConfig } from '../lib/views'
 
 type Lanes = BoardConfig['lanes']
@@ -293,12 +294,8 @@ function Card({
       </Link>
       {item.parentKey && <div className="mt-1 truncate text-xs text-slate-500">{item.parentTitle}</div>}
       {item.labels.length > 0 && (
-        <div className="mt-1.5 flex flex-wrap gap-1">
-          {item.labels.map((l) => (
-            <span key={l} className="rounded bg-slate-100 px-1.5 text-xs text-slate-600">
-              {l}
-            </span>
-          ))}
+        <div className="mt-1.5">
+          <LabelList labels={item.labels} spaceKey={spaceKey} items />
         </div>
       )}
       <div className="mt-2 flex items-center gap-1.5">

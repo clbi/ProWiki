@@ -190,14 +190,15 @@ const settingsRoute = createRoute({
 const searchRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/search',
-  validateSearch: (s: Record<string, unknown>): { q?: string; kind?: SearchKind; space?: string } => ({
+  validateSearch: (s: Record<string, unknown>): { q?: string; kind?: SearchKind; space?: string; label?: string } => ({
     q: typeof s.q === 'string' ? s.q : undefined,
+    label: typeof s.label === 'string' && s.label ? s.label : undefined,
     kind: s.kind === 'page' || s.kind === 'item' || s.kind === 'comment' ? s.kind : undefined,
     space: typeof s.space === 'string' && s.space ? s.space : undefined,
   }),
   component: function SearchRoute() {
-    const { q, kind, space } = searchRoute.useSearch()
-    return <SearchPage key={`${q}|${kind}|${space}`} q={q ?? ''} kind={kind} space={space} />
+    const { q, kind, space, label } = searchRoute.useSearch()
+    return <SearchPage key={`${q}|${kind}|${space}|${label}`} q={q ?? ''} kind={kind} space={space} label={label} />
   },
 })
 const ideasRoute = createRoute({

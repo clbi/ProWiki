@@ -21,6 +21,7 @@ func (a *api) pageTemplateRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/v1/templates/{id}", a.handleUpdateTemplate)
 	mux.HandleFunc("DELETE /api/v1/templates/{id}", a.handleDeleteTemplate)
 	mux.HandleFunc("PUT /api/v1/pages/{id}/properties", a.handleSetPageProperties)
+	mux.HandleFunc("PUT /api/v1/pages/{id}/labels", a.handleSetPageLabels)
 	mux.HandleFunc("POST /api/v1/pages/{id}/review", a.handleReviewPage)
 	mux.HandleFunc("GET /api/v1/spaces/{key}/page-register", a.handlePageRegister)
 }
@@ -164,6 +165,32 @@ func (a *api) handleSetPageProperties(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, props)
+}
+
+func (a *api) handleSetPageLabels(w http.ResponseWriter, r *http.Request) {
+	_, _, ok := a.loadPage(w, r, true)
+	if !ok {
+		return
+	}
+	var body struct {
+		Labels []string `json:"labels"`
+	}
+	if !httpx.DecodeJSON(w, r, &body) {
+		return
+	}
+	pg, err := pages.Get(r.Context(), a.pool, r.PathValue("id"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) (err error) {
+		pg, err = pages.SetLabels(r.Context(), tx, pg, body.Labels)
+		return err
+	}); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"labels": pg.Labels})
 }
 
 func (a *api) handleReviewPage(w http.ResponseWriter, r *http.Request) {

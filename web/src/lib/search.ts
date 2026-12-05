@@ -1,15 +1,16 @@
 import { queryOptions } from '@tanstack/react-query'
 import { api, type SearchKind, type SearchResult } from './api'
 
-export const searchQuery = (q: string, opts: { kind?: SearchKind; space?: string; limit?: number } = {}) => {
+export const searchQuery = (q: string, opts: { kind?: SearchKind; space?: string; label?: string; limit?: number } = {}) => {
   const params = new URLSearchParams({ q: q.trim() })
+  if (opts.label) params.set('label', opts.label)
   if (opts.kind) params.set('kind', opts.kind)
   if (opts.space) params.set('space', opts.space)
   if (opts.limit) params.set('limit', String(opts.limit))
   return queryOptions({
-    queryKey: ['search', q.trim(), opts.kind ?? '', opts.space ?? '', opts.limit ?? 20],
+    queryKey: ['search', q.trim(), opts.kind ?? '', opts.space ?? '', opts.label ?? '', opts.limit ?? 20],
     queryFn: () => api<{ results: SearchResult[] }>(`/search?${params}`),
-    enabled: q.trim().length > 0,
+    enabled: q.trim().length > 0 || !!opts.label,
     staleTime: 10_000,
   })
 }

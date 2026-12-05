@@ -9,6 +9,7 @@ import { api, type Item, type Priority, type UserRef } from '../lib/api'
 import { currentOrder, itemsQuery, itemTypesQuery, priorities, withOrder, workflowsQuery } from '../lib/items'
 import { ExportLinks } from '../components/ExportLinks'
 import { SavedViews } from '../components/SavedViews'
+import { LabelList } from '../components/Labels'
 
 const columns: { label: string; field?: string; className?: string }[] = [
   { label: 'Type', field: 'type', className: 'w-12' },
@@ -189,15 +190,7 @@ export function Items({ spaceKey, q, canCreate, isAdmin = false }: { spaceKey: s
                   <Link to="/spaces/$key/items/$itemKey" params={{ key: spaceKey, itemKey: it.key }} className="font-medium hover:text-brand-700">
                     {it.title}
                   </Link>
-                  {it.labels.length > 0 && (
-                    <span className="ml-2 inline-flex gap-1">
-                      {it.labels.map((l) => (
-                        <span key={l} className="rounded bg-slate-100 px-1.5 text-xs text-slate-600">
-                          {l}
-                        </span>
-                      ))}
-                    </span>
-                  )}
+                  <LabelList labels={it.labels} spaceKey={spaceKey} items className="ml-2" />
                 </td>
                 <td className="px-3 py-2">
                   {canCreate && statusesByType.get(it.typeId)?.length ? (
