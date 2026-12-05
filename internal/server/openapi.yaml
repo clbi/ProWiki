@@ -4364,7 +4364,7 @@ components:
 
     SpaceType:
       type: string
-      enum: [product, management-system, team, general, support]
+      enum: [product, management-system, team, general, support, vendors]
 
     SpaceRole:
       type: string

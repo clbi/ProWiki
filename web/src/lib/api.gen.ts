@@ -1026,7 +1026,7 @@ export type Space = {
 
 export type SpaceRole = 'viewer' | 'editor' | 'admin'
 
-export type SpaceType = 'product' | 'management-system' | 'team' | 'general' | 'support'
+export type SpaceType = 'product' | 'management-system' | 'team' | 'general' | 'support' | 'vendors'
 
 export type Status = {
   /** Omit for a new status */
