@@ -27,6 +27,12 @@ Every push to `main` publishes `ghcr.io/clbi/prowiki:main`, and every tag
 `vX.Y.Z` publishes `ghcr.io/clbi/prowiki:X.Y.Z` and `:latest`. Pin a version
 in production.
 
+Every build also makes SBOMs (software bills of materials), in SPDX and
+CycloneDX JSON: one for the image and one for the source (Go modules and npm
+packages). Download them as the `sbom-…` artifact of the workflow run. Images
+in GHCR also carry an SPDX SBOM and build provenance as attestations; read them
+with `docker buildx imagetools inspect ghcr.io/clbi/prowiki:main --format '{{ json .SBOM }}'`.
+
 New GitHub packages are private. Either make the package public under the
 package's settings on GitHub, or sign in before pulling with
 `docker login ghcr.io` and a token that has `read:packages`.

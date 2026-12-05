@@ -76,3 +76,40 @@ jobs:
           test "$size" -lt $((50 * 1024 * 1024))
       - name: Smoke test
         run: docker run --rm prowiki:ci version
+      # SBOMs for every build: the image (Go binary and base) and the source
+      # (Go modules and npm packages, which the image's binary cannot show).
+      - run: mkdir -p sbom
+      - name: SBOM for the image (SPDX)
+        uses: anchore/sbom-action@v0
+        with:
+          image: prowiki:ci
+          format: spdx-json
+          output-file: sbom/prowiki-image.spdx.json
+          upload-artifact: false
+      - name: SBOM for the image (CycloneDX)
+        uses: anchore/sbom-action@v0
+        with:
+          image: prowiki:ci
+          format: cyclonedx-json
+          output-file: sbom/prowiki-image.cdx.json
+          upload-artifact: false
+      - name: SBOM for the source (SPDX)
+        uses: anchore/sbom-action@v0
+        with:
+          path: .
+          format: spdx-json
+          output-file: sbom/prowiki-source.spdx.json
+          upload-artifact: false
+      - name: SBOM for the source (CycloneDX)
+        uses: anchore/sbom-action@v0
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: sbom/prowiki-source.cdx.json
+          upload-artifact: false
+      - name: Upload SBOMs
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-${{ github.sha }}
+          path: sbom/
+          if-no-files-found: error
