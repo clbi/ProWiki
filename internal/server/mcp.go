@@ -26,7 +26,7 @@ import (
 const mcpInstructions = `ProWiki is a process wiki with issue tracking, workflows and GRC (risks, controls, ISMS/PIMS).
 Content lives in spaces (list_spaces). Spaces hold wiki pages (get_page, by id) and items such as stories, tasks, bugs,
 ideas, risks and control tests (get_item, by key such as PROD-12). Use search for free text and query_items for
-structured filters. Everything you see and do is limited by the permissions of the user whose token you use, and
+structured filters (count_items for counts and breakdowns). Everything you see and do is limited by the permissions of the user whose token you use, and
 every change is recorded in the audit log as made through MCP.`
 
 type mcpCtxKey struct{}

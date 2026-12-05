@@ -82,7 +82,8 @@ plus a Confluence space. Each space has:
 - Hierarchical page tree per space; pages can be moved and reordered.
 - Rich text editor (block-based) with headings, tables, code, callouts,
   checklists, images, attachments, diagrams (Mermaid), and embeds of items,
-  item lists (queries), risk matrices and boards.
+  item lists (queries), charts of queried items (bar, donut, table, number,
+  created vs resolved), risk matrices and boards.
 - Every save creates a version; diff and restore between versions.
 - Comments (inline and page-level), mentions, watchers.
 - Templates per space and global (e.g. policy, procedure, spec, ADR,
@@ -301,7 +302,7 @@ Modeled after Confluence, with one model for pages and items.
 - Authentication with personal API tokens (bearer) first; OAuth 2.1
   authorization flow later so clients such as VS Code Copilot can sign in
   through the IdP.
-- Tools: `search`, `get_page`, `get_item`, `query_items`, `create_item`,
+- Tools: `search`, `get_page`, `get_item`, `query_items`, `count_items`, `create_item`,
   `update_item`, `transition_item`, `add_comment`, `list_risks`,
   `list_controls`. Write tools can be turned off by an admin.
 - Resources: spaces, pages and items addressable by URI.

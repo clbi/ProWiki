@@ -1280,6 +1280,47 @@ paths:
         "200": { $ref: "#/components/responses/ItemList" }
         "400": { $ref: "#/components/responses/Error" }
 
+  /items/stats:
+    get:
+      operationId: itemStats
+      summary: |
+        Counts (or summed estimates) of the items matching a query, grouped by one or two dimensions,
+        for charts in pages. Counted in the database over every matching item the caller can see;
+        restricted items and fields are left out.
+      parameters:
+        - $ref: "#/components/parameters/Query"
+        - { name: space, in: query, description: Optional space key, schema: { type: string } }
+        - $ref: "#/components/parameters/StatDimension"
+        - $ref: "#/components/parameters/StatSplit"
+        - $ref: "#/components/parameters/StatMeasure"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ItemStats" }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /spaces/{key}/items/stats:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+    get:
+      operationId: spaceItemStats
+      summary: Item statistics for one space, as GET /items/stats
+      parameters:
+        - $ref: "#/components/parameters/Query"
+        - $ref: "#/components/parameters/StatDimension"
+        - $ref: "#/components/parameters/StatSplit"
+        - $ref: "#/components/parameters/StatMeasure"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ItemStats" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
   /items/{item}:
     parameters:
       - $ref: "#/components/parameters/ItemKey"
@@ -3139,6 +3180,24 @@ components:
       schema: { type: string, pattern: "^[A-Za-z][A-Za-z0-9]{1,9}-[0-9]+$" }
       example: ISMS-12
 
+    StatDimension:
+      name: by
+      in: query
+      description: |
+        Group by status, category, type, priority, assignee, reporter, space, parent, label,
+        field:<key> (custom field), or a date per period: created|updated|resolved|start|due
+        followed by :day, :week, :month, :quarter or :year (e.g. created:week). Omit for totals only.
+      schema: { type: string }
+    StatSplit:
+      name: split
+      in: query
+      description: Optional second dimension, as by
+      schema: { type: string }
+    StatMeasure:
+      name: measure
+      in: query
+      description: count (default), estimate (sum of estimates) or field:<key> (sum of a number custom field, e.g. field:story_points)
+      schema: { type: string }
     Query:
       name: q
       in: query
@@ -3902,6 +3961,33 @@ components:
         id: { type: string, format: uuid }
         displayName: { type: string }
         email: { type: string }
+
+    ItemStats:
+      type: object
+      properties:
+        total:
+          type: object
+          description: All matching items; value is the count or the summed estimate
+          properties:
+            count: { type: integer }
+            value: { type: number }
+        rows:
+          type: array
+          description: One row per group (per pair of groups with split), in the dimension's natural order
+          items: { $ref: "#/components/schemas/ItemStatRow" }
+        truncated: { type: boolean, description: More than 500 groups; the rest are left out }
+
+    ItemStatRow:
+      type: object
+      properties:
+        key: { type: string, description: Group value; empty for items without one }
+        label: { type: string }
+        color: { type: string, x-optional: true, description: Item type colour when grouped by type }
+        splitKey: { type: string, x-optional: true }
+        splitLabel: { type: string, x-optional: true }
+        splitColor: { type: string, x-optional: true }
+        count: { type: integer, description: Items in the group }
+        value: { type: number, description: "The count, or the summed estimate" }
 
     NewItem:
       type: object

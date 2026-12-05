@@ -359,6 +359,33 @@ export type ItemRestrictions = {
   }
 }
 
+export type ItemStatRow = {
+  /** Group value; empty for items without one */
+  key: string
+  label: string
+  /** Item type colour when grouped by type */
+  color?: string
+  splitKey?: string
+  splitLabel?: string
+  splitColor?: string
+  /** Items in the group */
+  count: number
+  /** The count, or the summed estimate */
+  value: number
+}
+
+export type ItemStats = {
+  /** All matching items; value is the count or the summed estimate */
+  total: {
+    count: number
+    value: number
+  }
+  /** One row per group (per pair of groups with split), in the dimension's natural order */
+  rows: ItemStatRow[]
+  /** More than 500 groups; the rest are left out */
+  truncated: boolean
+}
+
 export type ItemType = {
   id: string
   key: string
