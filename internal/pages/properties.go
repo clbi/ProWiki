@@ -192,12 +192,13 @@ type RegisterRow struct {
 	Title    string    `json:"title"`
 	Version  int       `json:"version"`
 	Updated  time.Time `json:"updatedAt"`
+	Labels   []string  `json:"labels"`
 	Properties
 }
 
 // Register returns the properties of the given pages, ordered by title.
 func Register(ctx context.Context, db identity.DB, ids []string) ([]RegisterRow, error) {
-	rows, err := db.Query(ctx, strings.Replace(propertySelect, "SELECT ", "SELECT p.id, p.parent_id, p.title, p.current_version, p.updated_at, ", 1)+
+	rows, err := db.Query(ctx, strings.Replace(propertySelect, "SELECT ", "SELECT p.id, p.parent_id, p.title, p.current_version, p.updated_at, p.labels, ", 1)+
 		` WHERE p.id::text = ANY($1) AND p.deleted_at IS NULL ORDER BY lower(p.title), p.id`, ids)
 	if err != nil {
 		return nil, err
@@ -206,7 +207,7 @@ func Register(ctx context.Context, db identity.DB, ids []string) ([]RegisterRow,
 	var out []RegisterRow
 	for rows.Next() {
 		var r RegisterRow
-		pr, err := scanProperties(rows, &r.ID, &r.ParentID, &r.Title, &r.Version, &r.Updated)
+		pr, err := scanProperties(rows, &r.ID, &r.ParentID, &r.Title, &r.Version, &r.Updated, &r.Labels)
 		if err != nil {
 			return nil, err
 		}

@@ -30,13 +30,14 @@ var registry = []Tool{
 		Name:  "search",
 		Title: "Search",
 		Description: "Full-text search over pages, items and comments you can see. Returns titles, snippets, " +
-			"page ids and item keys that get_page and get_item accept.",
+			"page ids and item keys that get_page and get_item accept. With label, only pages and items with that label.",
 		Schema: object(map[string]any{
-			"query": str("Words to search for."),
+			"query": str("Words to search for. May be empty when label is set."),
+			"label": str("Optional label: only pages and items with this label."),
 			"space": str("Optional space key to search in."),
 			"kind":  map[string]any{"type": "string", "enum": []string{"page", "item", "comment"}, "description": "Optional: only this kind of result."},
 			"limit": integer("Maximum results (default 20).", 1, 50),
-		}, "query"),
+		}),
 		Run: search,
 	},
 	{
@@ -204,6 +205,7 @@ func listSpaces(ctx context.Context, env Env, args json.RawMessage) (any, error)
 func search(ctx context.Context, env Env, args json.RawMessage) (any, error) {
 	var a struct {
 		Query string `json:"query"`
+		Label string `json:"label"`
 		Space string `json:"space"`
 		Kind  string `json:"kind"`
 		Limit int    `json:"limit"`
@@ -211,10 +213,15 @@ func search(ctx context.Context, env Env, args json.RawMessage) (any, error) {
 	if err := decode(args, &a); err != nil {
 		return nil, err
 	}
-	if err := required("query", a.Query); err != nil {
-		return nil, err
+	if a.Label == "" {
+		if err := required("query", a.Query); err != nil {
+			return nil, err
+		}
 	}
 	v := url.Values{"q": {a.Query}}
+	if a.Label != "" {
+		v.Set("label", a.Label)
+	}
 	if a.Space != "" {
 		v.Set("space", a.Space)
 	}
@@ -255,7 +262,7 @@ func getPage(ctx context.Context, env Env, args json.RawMessage) (any, error) {
 	if err := env.call(ctx, http.MethodGet, "/pages/"+esc(a.ID), nil, &pg); err != nil {
 		return nil, err
 	}
-	out := pick(pg, "id", "title", "spaceKey", "version", "updatedAt", "properties", "restricted")
+	out := pick(pg, "id", "title", "spaceKey", "version", "updatedAt", "labels", "properties", "restricted")
 	out["text"] = docText(pg["body"])
 	if crumbs, ok := pg["ancestors"].([]any); ok && len(crumbs) > 0 {
 		out["ancestors"] = crumbs

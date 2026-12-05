@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import clsx from 'clsx'
+import { Tag, X } from 'lucide-react'
 import { useState } from 'react'
 import { ResultIcon, ResultMeta, Snippet } from '../components/SearchBits'
 import { Button, Input, Select } from '../components/ui'
@@ -15,14 +16,23 @@ const kinds: [SearchKind | undefined, string][] = [
   ['comment', 'Comments'],
 ]
 
-/** Full search page: /search?q=&kind=&space= */
-export function SearchPage({ q, kind, space }: { q: string; kind?: SearchKind; space?: string }) {
+/** Full search page: /search?q=&kind=&space=&label= */
+export function SearchPage({ q, kind, space, label }: { q: string; kind?: SearchKind; space?: string; label?: string }) {
   const navigate = useNavigate()
   const spaces = useQuery(spacesQuery)
-  const results = useQuery(searchQuery(q, { kind, space, limit: 50 }))
+  const results = useQuery(searchQuery(q, { kind, space, label, limit: 50 }))
   const [text, setText] = useState(q)
-  const go = (s: { q?: string; kind?: SearchKind; space?: string }) =>
-    navigate({ to: '/search', search: { q: s.q ?? q, kind: 'kind' in s ? s.kind : kind, space: ('space' in s ? s.space : space) || undefined } })
+  const go = (s: { q?: string; kind?: SearchKind; space?: string; label?: string }) =>
+    navigate({
+      to: '/search',
+      search: {
+        q: (s.q ?? q) || undefined,
+        kind: 'kind' in s ? s.kind : kind,
+        space: ('space' in s ? s.space : space) || undefined,
+        label: ('label' in s ? s.label : label) || undefined,
+      },
+    })
+  const active = q.trim() || label
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -45,6 +55,17 @@ export function SearchPage({ q, kind, space }: { q: string; kind?: SearchKind; s
         </Select>
         <Button type="submit">Search</Button>
       </form>
+      {label && (
+        <div className="mt-3 flex items-center gap-2 text-sm text-slate-600">
+          <Tag className="size-4 text-slate-400" aria-hidden />
+          <span>
+            Labelled <span className="font-medium text-slate-900">{label}</span>
+          </span>
+          <button type="button" aria-label="Clear label filter" className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" onClick={() => go({ label: undefined })}>
+            <X className="size-4" aria-hidden />
+          </button>
+        </div>
+      )}
       <div role="tablist" className="mt-4 mb-4 flex gap-4 border-b border-slate-200 text-sm">
         {kinds.map(([k, label]) => (
           <button
@@ -58,10 +79,10 @@ export function SearchPage({ q, kind, space }: { q: string; kind?: SearchKind; s
           </button>
         ))}
       </div>
-      {!q.trim() ? (
+      {!active ? (
         <p className="text-sm text-slate-500">Type words to search pages, items and comments. Every word matches the start of a word, so “pay sw” finds “Pay with Swish”.</p>
       ) : results.data && results.data.results.length === 0 ? (
-        <p className="text-sm text-slate-500">No matches for “{q}”.</p>
+        <p className="text-sm text-slate-500">{q.trim() ? `No matches for “${q}”.` : `Nothing is labelled “${label}”.`}</p>
       ) : (
         <ol className="space-y-2">
           {results.data?.results.map((r) => (
@@ -77,8 +98,17 @@ export function SearchPage({ q, kind, space }: { q: string; kind?: SearchKind; s
                     <Snippet text={r.snippet} />
                   </p>
                 )}
-                <div className="mt-1 pl-6">
+                <div className="mt-1 flex flex-wrap items-center gap-2 pl-6">
                   <ResultMeta r={r} />
+                  {r.labels && r.labels.length > 0 && (
+                    <span className="flex flex-wrap gap-1">
+                      {r.labels.map((l) => (
+                        <span key={l} className="rounded bg-slate-100 px-1.5 text-xs text-slate-600">
+                          {l}
+                        </span>
+                      ))}
+                    </span>
+                  )}
                 </div>
               </Link>
             </li>

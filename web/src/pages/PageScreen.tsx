@@ -9,7 +9,7 @@ import { Attachments } from '../components/Attachments'
 import { DocEditor, DocView } from '../components/Editor'
 import { PageComments, PageWatchButton } from '../components/PageComments'
 import { ApprovalBanner } from '../components/PageApproval'
-import { PropertiesBar, PropertiesPanel } from '../components/PageProperties'
+import { PageLabels, PropertiesBar, PropertiesPanel } from '../components/PageProperties'
 import { RestrictionsPanel } from '../components/RestrictionsPanel'
 import { Button, ErrorText } from '../components/ui'
 import { useUploader } from '../lib/attachments'
@@ -90,6 +90,7 @@ export function PageScreen({ spaceKey, pageId, edit }: { spaceKey: string; pageI
               Version {p.version} · updated {new Date(p.updatedAt).toLocaleString()}
             </p>
             <PropertiesBar page={p} />
+            <PageLabels page={p} />
             <ApprovalBanner page={p} onEdit={() => setEdit(true)} />
             <div className="mt-6">
               <DocView doc={p.body} anchors={anchors} onQuote={setQuote} onAnchorClick={(id) => setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 }))} />
