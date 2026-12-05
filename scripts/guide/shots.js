@@ -21,6 +21,7 @@ const only = process.argv[2];
     home: async () => { await p.goto(U('/')); await p.waitForTimeout(800) },
     page: async () => { await p.goto(U(`/spaces/PAY/pages/${ids.rel}`)); await p.locator('.mermaid-diagram svg').waitFor(); await p.waitForTimeout(500) },
     'page-edit': async () => { await p.goto(U(`/spaces/PAY/pages/${ids.rel}?edit=true`)); await p.locator('.mermaid-diagram svg').waitFor(); await p.waitForTimeout(500) },
+    'page-charts': async () => { await p.goto(U(`/spaces/PAY/pages/${ids.dash}`)); await p.getByTestId('embed-itemChart').nth(2).locator('svg[role="img"]').waitFor(); await p.waitForTimeout(500) },
     items: async () => { await p.goto(U('/spaces/PAY/items')); await p.waitForTimeout(800) },
     board: async () => { await p.goto(U('/spaces/PAY/board')); await p.waitForTimeout(800) },
     item: async () => { await p.goto(U(`/spaces/PAY/items/${ids.keys[0]}`)); await p.waitForTimeout(800) },

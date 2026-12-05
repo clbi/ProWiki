@@ -65,6 +65,7 @@ authorization specification:
 | `get_page` | | A page with its text, properties and approval state |
 | `get_item` | | An item with fields, description, next statuses, links, controls and risk |
 | `query_items` | | Items matching a query in the ProWiki query language |
+| `count_items` | | Counts of matching items, grouped by status, type, assignee, label, a custom field or a date period |
 | `list_risks` | | The risk register |
 | `list_controls` | | Controls of a space |
 | `create_item` | yes | Create an item (description in Markdown) |

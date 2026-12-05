@@ -32,6 +32,8 @@ export type {
   Item,
   ItemLink,
   ItemRestrictions,
+  ItemStatRow,
+  ItemStats,
   ItemType,
   ItemView,
   Member,

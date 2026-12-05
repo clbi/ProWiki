@@ -94,7 +94,7 @@ func TestMCPServer(t *testing.T) {
 	}
 
 	s := mcpSession(t, srv.URL, newToken(t, alice, false))
-	if names := toolNames(t, s); !slices.Contains(names, "create_item") || !slices.Contains(names, "get_page") || len(names) != 14 {
+	if names := toolNames(t, s); !slices.Contains(names, "create_item") || !slices.Contains(names, "get_page") || len(names) != 15 {
 		t.Fatalf("tools: %v", names)
 	}
 
@@ -173,6 +173,16 @@ func TestMCPServer(t *testing.T) {
 	if text, _ := call(t, s, "query_items", map[string]any{"query": "priority = high", "space": "PROD"}, &found); len(found.Items) != 1 || found.Items[0].Key != "PROD-1" {
 		t.Fatalf("query: %s", text)
 	}
+	var counted struct {
+		Total struct{ Count int }
+		Rows  []struct {
+			Key   string
+			Count int
+		}
+	}
+	if text, _ := call(t, s, "count_items", map[string]any{"space": "PROD", "query": "priority = high", "by": "priority"}, &counted); counted.Total.Count != 1 || len(counted.Rows) != 1 || counted.Rows[0].Key != "high" {
+		t.Fatalf("count: %s", text)
+	}
 	if text, isErr := call(t, s, "query_items", map[string]any{"query": "priority = = high"}, nil); !isErr {
 		t.Fatalf("bad query: %s", text)
 	}
@@ -244,7 +254,7 @@ func TestMCPServer(t *testing.T) {
 		t.Fatalf("groups setting: %d", code)
 	}
 	aliceTok := newToken(t, alice, false)
-	if names := toolNames(t, mcpSession(t, srv.URL, aliceTok)); slices.Contains(names, "create_item") || len(names) != 7 {
+	if names := toolNames(t, mcpSession(t, srv.URL, aliceTok)); slices.Contains(names, "create_item") || len(names) != 8 {
 		t.Fatalf("not granted: %v", names)
 	}
 	if res, err := mcpSession(t, srv.URL, aliceTok).CallTool(t.Context(), &mcp.CallToolParams{Name: "create_item", Arguments: map[string]any{"space": "PROD", "type": "story", "title": "x"}}); err == nil && !res.IsError {
@@ -257,7 +267,7 @@ func TestMCPServer(t *testing.T) {
 	if code := admin.do("POST", "/api/v1/groups/"+grp.ID+"/members", `{"userId":"`+me.User.ID+`"}`, nil); code >= 300 {
 		t.Fatalf("add member: %d", code)
 	}
-	if names := toolNames(t, mcpSession(t, srv.URL, aliceTok)); !slices.Contains(names, "update_page") || len(names) != 14 {
+	if names := toolNames(t, mcpSession(t, srv.URL, aliceTok)); !slices.Contains(names, "update_page") || len(names) != 15 {
 		t.Fatalf("granted: %v", names)
 	}
 	if alice.do("GET", "/api/v1/mcp", "", &grantInfo); !grantInfo.Write {
@@ -271,7 +281,7 @@ func TestMCPServer(t *testing.T) {
 	if code := admin.do("PUT", "/api/v1/admin/ai-settings", `{"mcpEnabled":true,"mcpWrite":false}`, nil); code != 200 {
 		t.Fatalf("settings: %d", code)
 	}
-	if names := toolNames(t, mcpSession(t, srv.URL, newToken(t, alice, false))); slices.Contains(names, "update_item") || len(names) != 7 {
+	if names := toolNames(t, mcpSession(t, srv.URL, newToken(t, alice, false))); slices.Contains(names, "update_item") || len(names) != 8 {
 		t.Fatalf("write off: %v", names)
 	}
 	var info struct {
@@ -279,7 +289,7 @@ func TestMCPServer(t *testing.T) {
 		URL            string
 		Tools          []struct{ Name string }
 	}
-	if alice.do("GET", "/api/v1/mcp", "", &info); !info.Enabled || info.Write || info.URL != "http://prowiki.test/mcp" || len(info.Tools) != 7 {
+	if alice.do("GET", "/api/v1/mcp", "", &info); !info.Enabled || info.Write || info.URL != "http://prowiki.test/mcp" || len(info.Tools) != 8 {
 		t.Fatalf("info: %+v", info)
 	}
 	admin.do("PUT", "/api/v1/admin/ai-settings", `{"mcpEnabled":false}`, nil)

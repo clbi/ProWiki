@@ -105,6 +105,14 @@ const OUT = require('path').join(__dirname, '../../docs/images/guide/');
     { type: 'itemList', attrs: { space: 'PAY', query: 'status = "In review"', limit: 10 } },
   ) });
   await call('PUT', `/pages/${rel.id}/properties`, { ownerId: me, status: 'approved', classification: 'internal', reviewIntervalMonths: 12, reviewDate: '2027-06-01', custom: {} });
+  const chart = (attrs) => ({ type: 'itemChart', attrs: { space: 'PAY', ...attrs } });
+  const dash = await call('POST', '/spaces/PAY/pages', { parentId: home.id, title: 'Delivery dashboard', body: doc(
+    para('Live numbers for the payments team. Charts count only the items you may see.'),
+    chart({ title: 'Open stories, bugs and tasks', query: 'type IN (story, bug, task) AND statusCategory != done', chart: 'number' }),
+    chart({ title: 'Work by status', query: 'type IN (story, bug, task)', chart: 'bar', by: 'status', split: 'type' }),
+    chart({ title: 'Story points per assignee', query: 'statusCategory != done', chart: 'pie', by: 'assignee', measure: 'field:story_points' }),
+    chart({ title: 'Type by priority', chart: 'table', by: 'type', split: 'priority' }),
+  ) });
   await call('POST', '/spaces/PAY/pages', { parentId: home.id, title: 'On-call guide', body: doc(para('Who is on call and how to escalate.')) });
   await call('POST', '/spaces/PAY/pages', { parentId: home.id, title: 'Architecture decisions', body: doc(para('Short records of decisions and why we made them.')) });
   await call('POST', `/pages/${rel.id}/comments`, { body: doc(para('Should we add the canary step here?')), quote: 'Every release follows the same path' });
@@ -150,8 +158,8 @@ const OUT = require('path').join(__dirname, '../../docs/images/guide/');
   await call('POST', '/spaces/PAY/automation/rules', { name: 'Start work when a merge request opens', enabled: true, trigger: 'gitlab.mr.opened', condition: '', toStatus: '', integrationId: null, event: '',
     actions: [{ type: 'transition', status: 'In review' }, { type: 'comment', text: 'Merge request opened: {{url}}' }] });
 
-  console.log(JSON.stringify({ keys, epicKeys, riskKeys, rel: rel.id, home: home.id }));
-  require('fs').writeFileSync(require('path').join(require('os').tmpdir(), 'prowiki-guide-ids.json'), JSON.stringify({ keys, epicKeys, riskKeys, rel: rel.id, home: home.id }));
+  console.log(JSON.stringify({ keys, epicKeys, riskKeys, rel: rel.id, home: home.id, dash: dash.id }));
+  require('fs').writeFileSync(require('path').join(require('os').tmpdir(), 'prowiki-guide-ids.json'), JSON.stringify({ keys, epicKeys, riskKeys, rel: rel.id, home: home.id, dash: dash.id }));
   console.log('errors', errors);
   await b.close();
 })();

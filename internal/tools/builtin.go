@@ -67,6 +67,21 @@ var registry = []Tool{
 		Run: queryItems,
 	},
 	{
+		Name:  "count_items",
+		Title: "Count items",
+		Description: "Counts the items matching a query, optionally grouped by one or two dimensions, over every matching item " +
+			"(not a page of results). Use it for questions such as how many open risks there are per status. " + queryHelp,
+		Schema: object(map[string]any{
+			"query": str("Query; empty counts every item."),
+			"space": str("Optional space key."),
+			"by": str("Optional grouping: status, category, type, priority, assignee, reporter, space, parent, label, field:<key>, " +
+				"or a date per period such as created:week, resolved:month, due:quarter."),
+			"split":   str("Optional second grouping, as by."),
+			"measure": str("count (default), estimate (sum of estimates) or field:<key> to sum a number field such as field:story_points."),
+		}),
+		Run: countItems,
+	},
+	{
 		Name:        "list_risks",
 		Title:       "List risks",
 		Description: "Lists the risk register, highest effective score first, with likelihood, impact, scores, level, treatment and owner.",
@@ -335,6 +350,30 @@ func getItem(ctx context.Context, env Env, args json.RawMessage) (any, error) {
 		out["children"] = kids
 	}
 	return prune(out), nil
+}
+
+func countItems(ctx context.Context, env Env, args json.RawMessage) (any, error) {
+	var a struct {
+		Query   string `json:"query"`
+		Space   string `json:"space"`
+		By      string `json:"by"`
+		Split   string `json:"split"`
+		Measure string `json:"measure"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	v := url.Values{"q": {a.Query}}
+	for k, val := range map[string]string{"space": a.Space, "by": a.By, "split": a.Split, "measure": a.Measure} {
+		if val != "" {
+			v.Set(k, val)
+		}
+	}
+	var out map[string]any
+	if err := env.call(ctx, http.MethodGet, "/items/stats?"+v.Encode(), nil, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func queryItems(ctx context.Context, env Env, args json.RawMessage) (any, error) {

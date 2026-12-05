@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { embedSummary, normalizeKey } from './embeds'
+import { defaultListColumns, embedSummary, normalizeKey, parseColumns } from './embeds'
 
 describe('embeds', () => {
   it('normalizes item keys and item URLs', () => {
@@ -11,5 +11,10 @@ describe('embeds', () => {
     expect(embedSummary('itemList', { space: 'PROD', query: 'type = bug' })).toBe('PROD · type = bug')
     expect(embedSummary('itemList', { query: 'assignee = me()' })).toBe('All spaces · assignee = me()')
     expect(embedSummary('boardEmbed', { space: 'OPS' })).toBe('Board OPS')
+  })
+  it('parses list columns', () => {
+    expect(parseColumns('')).toEqual(defaultListColumns)
+    expect(parseColumns('due, key,bogus')).toEqual(['key', 'title', 'due'])
+    expect(parseColumns('bogus')).toEqual(defaultListColumns)
   })
 })

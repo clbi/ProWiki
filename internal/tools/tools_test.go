@@ -23,7 +23,7 @@ func TestRegistry(t *testing.T) {
 			writes++
 		}
 	}
-	for _, name := range []string{"search", "get_page", "get_item", "query_items", "create_item", "update_item", "transition_item", "add_comment", "list_risks", "list_controls", "link_items", "create_page", "update_page"} {
+	for _, name := range []string{"search", "get_page", "get_item", "query_items", "count_items", "create_item", "update_item", "transition_item", "add_comment", "list_risks", "list_controls", "link_items", "create_page", "update_page"} {
 		if !seen[name] {
 			t.Fatalf("missing tool %s", name)
 		}
