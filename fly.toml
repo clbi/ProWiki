@@ -1,0 +1,34 @@
+# Fly.io config for a small ProWiki demo: one machine in Stockholm running the
+# published image. Secrets (set with `fly secrets set`, never in this file):
+#   PROWIKI_DATABASE_URL, PROWIKI_SECRET_KEY, PROWIKI_BOOTSTRAP_ADMIN_EMAIL
+# See docs/deployment.md, "Fly.io".
+
+app = "prowiki-demo"
+primary_region = "arn"
+
+[build]
+  image = "ghcr.io/clbi/prowiki:main"
+
+[env]
+  PROWIKI_BASE_URL = "https://prowiki-demo.fly.dev"
+  PROWIKI_HTTP_ADDR = ":8080"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Stop the machine when idle to keep the demo cheap; it starts on the next
+  # request. Background jobs (recurrences, digests, sync) pause while stopped.
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    grace_period = "20s"
+    interval = "30s"
+    method = "GET"
+    path = "/readyz"
+    timeout = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
