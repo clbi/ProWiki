@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -95,6 +96,10 @@ type api struct {
 	sys                *sysconfig.Store
 	baseURL            string
 	emailEnabledStatic bool // used when sys is static
+	dynamicFiles       bool // the S3 bucket comes from sys
+	s3Mu               sync.Mutex
+	s3                 *attachments.S3
+	s3Cfg              sysconfig.S3
 	attachments        attachments.Service
 	version            string
 	newProvider        ProviderFactory
@@ -165,7 +170,7 @@ func New(d Deps) http.Handler {
 				AzureOpenAIAPIKey: d.AIKeys.AzureOpenAI})
 		}
 		a := &api{log: d.Log, pool: d.Pool, sys: sys, baseURL: strings.TrimSuffix(d.BaseURL, "/"),
-			emailEnabledStatic: d.EmailEnabled && d.System == nil, attachments: d.Attachments, version: d.Version,
+			emailEnabledStatic: d.EmailEnabled && d.System == nil, dynamicFiles: d.System != nil, attachments: d.Attachments, version: d.Version,
 			newProvider: d.AIProvider, mux: mux, mailer: d.Mailer,
 			graphSync: d.GraphSync, importer: &importer.Service{Pool: d.Pool, Log: d.Log, AllowPrivate: d.WebhookAllowPrivate}}
 		a.identityRoutes(mux)

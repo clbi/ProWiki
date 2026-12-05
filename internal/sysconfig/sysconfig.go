@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/mail"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -42,6 +43,18 @@ type SMTP struct {
 	TLS string `json:"tls"`
 }
 
+// S3 stores attachment content in an S3-compatible bucket. An empty Bucket
+// keeps new attachments in Postgres.
+type S3 struct {
+	Bucket          string `json:"bucket"`
+	Endpoint        string `json:"endpoint"`
+	Region          string `json:"region"`
+	AccessKeyID     string `json:"accessKeyId"`
+	SecretAccessKey string `json:"-"`
+	PathStyle       bool   `json:"pathStyle"`
+	Prefix          string `json:"prefix"`
+}
+
 // Values are the system settings in effect.
 type Values struct {
 	// DefaultRole is the global role of users created at first sign-in or
@@ -56,6 +69,8 @@ type Values struct {
 	// DigestHour is the hour of day (server time zone) for daily digests.
 	DigestHour int  `json:"digestHour"`
 	SMTP       SMTP `json:"smtp"`
+	// S3 is where new attachments are stored.
+	S3 S3 `json:"s3"`
 
 	// LocalAccounts allows email and password sign-in.
 	LocalAccounts bool `json:"localAccounts"`
@@ -104,6 +119,7 @@ const (
 	DigestHour             = "digestHour"
 	LocalAccounts          = "localAccounts"
 	Email                  = "smtp"
+	Storage                = "s3"
 	AnthropicAPIKey        = "anthropicApiKey"
 	OpenAIAPIKey           = "openaiApiKey"
 	AzureOpenAIAPIKey      = "azureOpenaiApiKey"
@@ -118,6 +134,7 @@ var envVars = map[string][]string{
 	DigestHour:             {"PROWIKI_DIGEST_HOUR"},
 	LocalAccounts:          {"PROWIKI_LOCAL_ACCOUNTS"},
 	Email:                  {"PROWIKI_SMTP_HOST"},
+	Storage:                {"PROWIKI_S3_BUCKET"},
 	AnthropicAPIKey:        {"PROWIKI_ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY"},
 	OpenAIAPIKey:           {"PROWIKI_OPENAI_API_KEY", "OPENAI_API_KEY"},
 	AzureOpenAIAPIKey:      {"PROWIKI_AZURE_OPENAI_API_KEY", "AZURE_OPENAI_API_KEY"},
@@ -141,6 +158,7 @@ type stored struct {
 	DigestHour             *int    `json:"digestHour,omitempty"`
 	SMTP                   *SMTP   `json:"smtp,omitempty"`
 	LocalAccounts          *bool   `json:"localAccounts,omitempty"`
+	S3                     *S3     `json:"s3,omitempty"`
 	// Providers are the identity providers added in the app; their client
 	// secrets are in Secrets under "oidc:<id>".
 	Providers []storedProvider `json:"providers,omitempty"`
@@ -148,7 +166,10 @@ type stored struct {
 	Secrets map[string][]byte `json:"secrets,omitempty"`
 }
 
-const smtpPassword = "smtpPassword"
+const (
+	smtpPassword = "smtpPassword"
+	s3Secret     = "s3SecretAccessKey"
+)
 
 func providerSecret(id string) string { return "oidc:" + id }
 
@@ -222,6 +243,8 @@ func FromConfig(cfg config.Config) Values {
 		Providers:              envProviders(cfg.OIDCProviders),
 		SMTP: SMTP{Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword,
 			From: cfg.SMTPFrom, TLS: cfg.SMTPTLS},
+		S3: S3{Bucket: cfg.S3Bucket, Endpoint: cfg.S3Endpoint, Region: cfg.S3Region, AccessKeyID: cfg.S3AccessKeyID,
+			SecretAccessKey: cfg.S3SecretAccessKey, PathStyle: cfg.S3PathStyle, Prefix: cfg.S3Prefix},
 		AnthropicAPIKey:   cfg.AnthropicAPIKey,
 		OpenAIAPIKey:      cfg.OpenAIAPIKey,
 		AzureOpenAIAPIKey: cfg.AzureOpenAIAPIKey,
@@ -319,6 +342,10 @@ func (s *Store) apply(st stored) error {
 		v.SMTP = *st.SMTP
 		v.SMTP.Password = open(smtpPassword)
 	})
+	set(Storage, st.S3 != nil, func() {
+		v.S3 = *st.S3
+		v.S3.SecretAccessKey = open(s3Secret)
+	})
 	v.Providers = append([]Provider(nil), s.env.Providers...)
 	for _, sp := range st.Providers {
 		if _, taken := s.env.Provider(sp.ID); taken {
@@ -353,6 +380,18 @@ type SMTPPatch struct {
 	TLS      string  `json:"tls"`
 }
 
+// S3Patch changes the attachment storage. An empty bucket keeps new
+// attachments in Postgres. A nil SecretAccessKey keeps the saved one.
+type S3Patch struct {
+	Bucket          string  `json:"bucket"`
+	Endpoint        string  `json:"endpoint"`
+	Region          string  `json:"region"`
+	AccessKeyID     string  `json:"accessKeyId"`
+	SecretAccessKey *string `json:"secretAccessKey"`
+	PathStyle       bool    `json:"pathStyle"`
+	Prefix          string  `json:"prefix"`
+}
+
 // Patch changes some settings; nil fields stay as they are. For the API
 // keys, an empty string removes the saved key.
 type Patch struct {
@@ -363,6 +402,7 @@ type Patch struct {
 	DigestHour             *int       `json:"digestHour"`
 	LocalAccounts          *bool      `json:"localAccounts"`
 	SMTP                   *SMTPPatch `json:"smtp"`
+	S3                     *S3Patch   `json:"s3"`
 	AnthropicAPIKey        *string    `json:"anthropicApiKey"`
 	OpenAIAPIKey           *string    `json:"openaiApiKey"`
 	AzureOpenAIAPIKey      *string    `json:"azureOpenaiApiKey"`
@@ -570,6 +610,9 @@ func (s *Store) patch(st *stored, p Patch) error {
 		case Email:
 			st.SMTP = nil
 			delete(st.Secrets, smtpPassword)
+		case Storage:
+			st.S3 = nil
+			delete(st.Secrets, s3Secret)
 		default:
 			delete(st.Secrets, name)
 		}
@@ -577,7 +620,7 @@ func (s *Store) patch(st *stored, p Patch) error {
 	if err := errors.Join(check(DefaultRole, p.DefaultRole != nil), check(MembersCanCreateSpaces, p.MembersCanCreateSpaces != nil),
 		check(SessionTTL, p.SessionTTLMinutes != nil), check(AttachmentMax, p.AttachmentMaxMB != nil), check(DigestHour, p.DigestHour != nil),
 		check(LocalAccounts, p.LocalAccounts != nil),
-		check(Email, p.SMTP != nil), check(AnthropicAPIKey, p.AnthropicAPIKey != nil), check(OpenAIAPIKey, p.OpenAIAPIKey != nil),
+		check(Email, p.SMTP != nil), check(Storage, p.S3 != nil), check(AnthropicAPIKey, p.AnthropicAPIKey != nil), check(OpenAIAPIKey, p.OpenAIAPIKey != nil),
 		check(AzureOpenAIAPIKey, p.AzureOpenAIAPIKey != nil)); err != nil {
 		return err
 	}
@@ -626,6 +669,24 @@ func (s *Store) patch(st *stored, p Patch) error {
 			return err
 		}
 	}
+	if p.S3 != nil {
+		m, err := validS3(*p.S3)
+		if err != nil {
+			return err
+		}
+		if m.Bucket == "" {
+			st.S3 = &S3{}
+			delete(st.Secrets, s3Secret)
+		} else {
+			st.S3 = &m
+			if err := s.setSecret(st, s3Secret, p.S3.SecretAccessKey); err != nil {
+				return err
+			}
+			if _, ok := st.Secrets[s3Secret]; !ok {
+				return invalid("enter the secret access key")
+			}
+		}
+	}
 	for name, v := range map[string]*string{AnthropicAPIKey: p.AnthropicAPIKey, OpenAIAPIKey: p.OpenAIAPIKey, AzureOpenAIAPIKey: p.AzureOpenAIAPIKey} {
 		if v != nil {
 			trimmed := strings.TrimSpace(*v)
@@ -653,6 +714,27 @@ func (s *Store) setSecret(st *stored, name string, v *string) error {
 	}
 	st.Secrets[name] = sealed
 	return nil
+}
+
+func validS3(p S3Patch) (S3, error) {
+	m := S3{Bucket: strings.TrimSpace(p.Bucket), Endpoint: strings.TrimRight(strings.TrimSpace(p.Endpoint), "/"), Region: strings.TrimSpace(p.Region),
+		AccessKeyID: strings.TrimSpace(p.AccessKeyID), PathStyle: p.PathStyle, Prefix: strings.TrimSpace(p.Prefix)}
+	if m.Bucket == "" {
+		return S3{}, nil
+	}
+	if m.Region == "" {
+		m.Region = "us-east-1"
+	}
+	if m.Endpoint == "" {
+		m.Endpoint = "https://s3." + m.Region + ".amazonaws.com"
+	}
+	if u, err := url.Parse(m.Endpoint); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
+		return m, invalid("the S3 endpoint must be an http or https URL")
+	}
+	if m.AccessKeyID == "" {
+		return m, invalid("enter the access key id")
+	}
+	return m, nil
 }
 
 func validSMTP(p SMTPPatch) (SMTP, error) {

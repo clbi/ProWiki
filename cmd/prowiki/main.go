@@ -164,15 +164,9 @@ func run() error {
 		worker.Run(ctx, 2)
 		close(workerDone)
 	}()
+	// The S3 bucket for attachments comes from the system settings, which
+	// the server reads on each request.
 	files := attachments.Service{MaxSize: cfg.AttachmentMaxBytes}
-	if cfg.S3Bucket != "" {
-		store, err := attachments.NewS3(attachments.S3Config{Endpoint: cfg.S3Endpoint, Region: cfg.S3Region, Bucket: cfg.S3Bucket,
-			AccessKeyID: cfg.S3AccessKeyID, SecretAccessKey: cfg.S3SecretAccessKey, PathStyle: cfg.S3PathStyle, Prefix: cfg.S3Prefix})
-		if err != nil {
-			return err
-		}
-		files.Store = store
-	}
 	authSvc := auth.NewService(cfg, pool, log)
 	authSvc.SetMailer(mailer, true)
 	authSvc.SetSystem(system)

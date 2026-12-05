@@ -3045,6 +3045,25 @@ paths:
                   ok: { type: boolean }
                   error: { type: string, x-optional: true }
 
+  /admin/system-settings/s3/check:
+    post:
+      operationId: checkS3Storage
+      summary: Write, read and delete a test object in an S3 bucket (superadmins)
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/S3Settings" }
+      responses:
+        "200":
+          description: Result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  error: { type: string, x-optional: true }
+
   /admin/users:
     get:
       operationId: adminListUsers
@@ -3621,6 +3640,18 @@ components:
         attachmentMaxMb: { type: integer }
         digestHour: { type: integer, description: Hour of day (server time zone) for daily digests }
         localAccounts: { type: boolean, description: Email and password sign-in }
+        s3:
+          type: object
+          description: Where new attachments are stored; an empty bucket means Postgres
+          properties:
+            bucket: { type: string }
+            endpoint: { type: string }
+            region: { type: string }
+            accessKeyId: { type: string }
+            pathStyle: { type: boolean }
+            prefix: { type: string }
+            secretSet: { type: boolean }
+            storedFiles: { type: integer, description: Attachments kept in S3 }
         providers: { type: array, items: { $ref: "#/components/schemas/IdentityProvider" } }
         smtp:
           type: object
@@ -3643,6 +3674,17 @@ components:
           additionalProperties: { type: string }
           description: Settings fixed by an environment variable, mapped to the variable's name
         secretsEnabled: { type: boolean, description: False when PROWIKI_SECRET_KEY is not set, so passwords and keys cannot be saved }
+    S3Settings:
+      type: object
+      description: An empty bucket stores new attachments in Postgres
+      properties:
+        bucket: { type: string }
+        endpoint: { type: string, description: "Defaults to https://s3.<region>.amazonaws.com" }
+        region: { type: string }
+        accessKeyId: { type: string }
+        secretAccessKey: { type: string, nullable: true, description: Leave out to keep the saved key }
+        pathStyle: { type: boolean, description: Needed by MinIO and most self-hosted stores }
+        prefix: { type: string }
     IdentityProvider:
       type: object
       properties:
@@ -3680,6 +3722,7 @@ components:
         attachmentMaxMb: { type: integer, description: 1 to 5120 }
         digestHour: { type: integer, description: 0 to 23 }
         localAccounts: { type: boolean, description: Turning it off needs an identity provider }
+        s3: { $ref: "#/components/schemas/S3Settings" }
         smtp:
           type: object
           description: An empty host turns email off

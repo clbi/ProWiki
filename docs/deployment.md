@@ -333,6 +333,7 @@ keys under **AI settings**), without a restart:
 | Email and password sign-in | `PROWIKI_LOCAL_ACCOUNTS` |
 | Identity providers (Entra ID, Keycloak, other OIDC), including Graph group sync | `PROWIKI_OIDC_*`; providers set there are read-only in the app, others can be added beside them |
 | Email (SMTP) | `PROWIKI_SMTP_*` (locked when `PROWIKI_SMTP_HOST` is set) |
+| Attachment storage (S3) | `PROWIKI_S3_*` (locked when `PROWIKI_S3_BUCKET` is set) |
 | Claude API, OpenAI and Azure OpenAI keys | `PROWIKI_ANTHROPIC_API_KEY`, `PROWIKI_OPENAI_API_KEY`, `PROWIKI_AZURE_OPENAI_API_KEY` |
 
 The environment variable always wins: when it is set, the setting is shown as
@@ -363,7 +364,10 @@ mailbox), Amazon SES, SendGrid and Postmark all work.
 ## 7. Optional: attachments in S3
 
 By default, attachments are stored in Postgres, which is fine for small
-installs. For many or large files, use an S3-compatible bucket:
+installs. For many or large files, use an S3-compatible bucket. Set it under
+**Administration > System settings > Attachment storage**, where **Test
+connection** writes, reads and deletes a test file, or with environment
+variables:
 
 ```sh
 PROWIKI_S3_BUCKET=prowiki-files

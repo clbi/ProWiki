@@ -3,11 +3,14 @@ package server
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/mail"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/clbi/prowiki/internal/attachments"
 	"github.com/clbi/prowiki/internal/auth"
 
 	"github.com/clbi/prowiki/internal/httpx"
@@ -23,6 +26,7 @@ func (a *api) systemRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/v1/admin/system-settings/providers/{id}", a.handleSaveProvider)
 	mux.HandleFunc("DELETE /api/v1/admin/system-settings/providers/{id}", a.handleDeleteProvider)
 	mux.HandleFunc("POST /api/v1/admin/system-settings/providers/check", a.handleCheckIssuer)
+	mux.HandleFunc("POST /api/v1/admin/system-settings/s3/check", a.handleCheckS3)
 }
 
 type providerView struct {
@@ -51,6 +55,19 @@ type systemSMTPView struct {
 	PasswordSet bool `json:"passwordSet"`
 }
 
+type systemS3View struct {
+	Bucket      string `json:"bucket"`
+	Endpoint    string `json:"endpoint"`
+	Region      string `json:"region"`
+	AccessKeyID string `json:"accessKeyId"`
+	PathStyle   bool   `json:"pathStyle"`
+	Prefix      string `json:"prefix"`
+	// SecretSet tells whether a secret access key is saved; it is never returned.
+	SecretSet bool `json:"secretSet"`
+	// StoredFiles counts attachments kept in S3, which need the bucket.
+	StoredFiles int `json:"storedFiles"`
+}
+
 type systemSettingsView struct {
 	DefaultRole            string         `json:"defaultRole"`
 	MembersCanCreateSpaces bool           `json:"membersCanCreateSpaces"`
@@ -58,6 +75,7 @@ type systemSettingsView struct {
 	AttachmentMaxMB        int            `json:"attachmentMaxMb"`
 	DigestHour             int            `json:"digestHour"`
 	SMTP                   systemSMTPView `json:"smtp"`
+	S3                     systemS3View   `json:"s3"`
 	// LocalAccounts allows email and password sign-in.
 	LocalAccounts bool `json:"localAccounts"`
 	// Providers are the OIDC identity providers; client secrets are never returned.
@@ -72,9 +90,9 @@ type systemSettingsView struct {
 }
 
 var systemSettingNames = []string{sysconfig.DefaultRole, sysconfig.MembersCanCreateSpaces, sysconfig.SessionTTL, sysconfig.AttachmentMax,
-	sysconfig.DigestHour, sysconfig.LocalAccounts, sysconfig.Email, sysconfig.AnthropicAPIKey, sysconfig.OpenAIAPIKey, sysconfig.AzureOpenAIAPIKey}
+	sysconfig.DigestHour, sysconfig.LocalAccounts, sysconfig.Email, sysconfig.Storage, sysconfig.AnthropicAPIKey, sysconfig.OpenAIAPIKey, sysconfig.AzureOpenAIAPIKey}
 
-func (a *api) systemSettingsView() systemSettingsView {
+func (a *api) systemSettingsView(ctx context.Context) systemSettingsView {
 	v := a.sys.Current()
 	out := systemSettingsView{
 		DefaultRole: v.DefaultRole, MembersCanCreateSpaces: v.MembersCanCreateSpaces, SessionTTLMinutes: v.SessionTTLMinutes,
@@ -86,6 +104,8 @@ func (a *api) systemSettingsView() systemSettingsView {
 			sysconfig.OpenAIAPIKey:      v.OpenAIAPIKey != "",
 			sysconfig.AzureOpenAIAPIKey: v.AzureOpenAIAPIKey != "",
 		},
+		S3: systemS3View{Bucket: v.S3.Bucket, Endpoint: v.S3.Endpoint, Region: v.S3.Region, AccessKeyID: v.S3.AccessKeyID, PathStyle: v.S3.PathStyle,
+			Prefix: v.S3.Prefix, SecretSet: v.S3.SecretAccessKey != "", StoredFiles: a.s3FileCount(ctx)},
 		LocalAccounts:  v.LocalAccounts,
 		Providers:      []providerView{},
 		Locked:         map[string]string{},
@@ -111,7 +131,7 @@ func (a *api) handleGetSystemSettings(w http.ResponseWriter, r *http.Request) {
 	if _, ok := requireSuperadmin(w, r); !ok {
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, a.systemSettingsView())
+	httpx.WriteJSON(w, http.StatusOK, a.systemSettingsView(r.Context()))
 }
 
 func (a *api) handleSetSystemSettings(w http.ResponseWriter, r *http.Request) {
@@ -123,8 +143,66 @@ func (a *api) handleSetSystemSettings(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &body) {
 		return
 	}
+	turnsOffS3 := (body.S3 != nil && strings.TrimSpace(body.S3.Bucket) == "") || slices.Contains(body.Reset, sysconfig.Storage)
+	if turnsOffS3 && a.sys.Current().S3.Bucket != "" && a.s3FileCount(r.Context()) > 0 {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid",
+			"attachments are stored in the S3 bucket; they would no longer open without it, so S3 cannot be turned off")
+		return
+	}
 	_, err := a.sys.Update(r.Context(), a.pool, body, p.User.ID)
 	a.systemSettingsResult(w, r, err)
+}
+
+// s3FileCount counts attachments whose content is in S3.
+func (a *api) s3FileCount(ctx context.Context) int {
+	var n int
+	if err := a.pool.QueryRow(ctx, `SELECT count(*) FROM attachments WHERE storage = 's3'`).Scan(&n); err != nil {
+		a.log.Warn("could not count S3 attachments", "error", err)
+	}
+	return n
+}
+
+// handleCheckS3 writes, reads and deletes a small object with the given
+// settings, or the saved secret when none is given.
+func (a *api) handleCheckS3(w http.ResponseWriter, r *http.Request) {
+	if _, ok := requireSystemWrite(w, r); !ok {
+		return
+	}
+	var body sysconfig.S3Patch
+	if !httpx.DecodeJSON(w, r, &body) {
+		return
+	}
+	cfg := sysconfig.S3{Bucket: strings.TrimSpace(body.Bucket), Endpoint: strings.TrimSpace(body.Endpoint), Region: strings.TrimSpace(body.Region),
+		AccessKeyID: strings.TrimSpace(body.AccessKeyID), PathStyle: body.PathStyle, Prefix: strings.TrimSpace(body.Prefix)}
+	if cfg.Region == "" {
+		cfg.Region = "us-east-1"
+	}
+	if cfg.Endpoint == "" {
+		cfg.Endpoint = "https://s3." + cfg.Region + ".amazonaws.com"
+	}
+	if body.SecretAccessKey != nil {
+		cfg.SecretAccessKey = *body.SecretAccessKey
+	} else {
+		cfg.SecretAccessKey = a.sys.Current().S3.SecretAccessKey
+	}
+	store, err := attachments.NewS3(s3Config(cfg))
+	if err == nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+		defer cancel()
+		key := "prowiki-check/" + time.Now().UTC().Format("20060102T150405.000000000")
+		if err = store.Put(ctx, key, "text/plain", []byte("ProWiki storage check")); err == nil {
+			var rc io.ReadCloser
+			if rc, err = store.Get(ctx, key); err == nil {
+				rc.Close()
+				err = store.Delete(ctx, key)
+			}
+		}
+	}
+	if err != nil {
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (a *api) systemSettingsResult(w http.ResponseWriter, r *http.Request, err error) {
@@ -136,7 +214,7 @@ func (a *api) systemSettingsResult(w http.ResponseWriter, r *http.Request, err e
 	case err != nil:
 		a.fail(w, r, err)
 	default:
-		httpx.WriteJSON(w, http.StatusOK, a.systemSettingsView())
+		httpx.WriteJSON(w, http.StatusOK, a.systemSettingsView(r.Context()))
 	}
 }
 

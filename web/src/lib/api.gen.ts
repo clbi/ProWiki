@@ -857,6 +857,20 @@ export type RiskView = Risk & {
   needsAdmin: boolean
 }
 
+/** An empty bucket stores new attachments in Postgres */
+export type S3Settings = {
+  bucket: string
+  /** Defaults to https://s3.<region>.amazonaws.com */
+  endpoint: string
+  region: string
+  accessKeyId: string
+  /** Leave out to keep the saved key */
+  secretAccessKey: string | null
+  /** Needed by MinIO and most self-hosted stores */
+  pathStyle: boolean
+  prefix: string
+}
+
 export type SCIMToken = {
   id: string
   name: string
@@ -939,6 +953,18 @@ export type SystemSettings = {
   digestHour: number
   /** Email and password sign-in */
   localAccounts: boolean
+  /** Where new attachments are stored; an empty bucket means Postgres */
+  s3: {
+    bucket: string
+    endpoint: string
+    region: string
+    accessKeyId: string
+    pathStyle: boolean
+    prefix: string
+    secretSet: boolean
+    /** Attachments kept in S3 */
+    storedFiles: number
+  }
   providers: IdentityProvider[]
   smtp: {
     /** Empty when email is off */
@@ -973,6 +999,7 @@ export type SystemSettingsPatch = {
   digestHour: number
   /** Turning it off needs an identity provider */
   localAccounts: boolean
+  s3: S3Settings
   /** An empty host turns email off */
   smtp: {
     host: string
