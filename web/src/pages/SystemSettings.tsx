@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { type FormEvent, type ReactNode, useState } from 'react'
 import { Button, ErrorText, Input, Select } from '../components/ui'
 import { api } from '../lib/api'
-import type { IdentityProvider, IdentityProviderInput, SystemSettings as Settings } from '../lib/api.gen'
+import type { IdentityProvider, IdentityProviderInput, S3Settings, SystemSettings as Settings } from '../lib/api.gen'
 import { type SystemSettingsPatchInput as Patch, useSaveSystemSettings, useSystemSettings } from '../lib/systemSettings'
 
 /** Superadmin page for settings that otherwise need environment variables and a restart. */
@@ -27,6 +27,7 @@ export function SystemSettings() {
       <General s={s} />
       <SignIn s={s} />
       <Email s={s} />
+      <Storage s={s} />
       <section className="mt-8 rounded-lg border border-slate-200 bg-white p-5">
         <h2 className="text-lg font-semibold">AI</h2>
         <p className="mt-1 text-sm text-slate-600">
@@ -468,6 +469,99 @@ function ProviderForm({
           Cancel
         </Button>
         {check.data?.ok && <span className="text-sm text-green-700">The issuer answers with a valid OpenID configuration.</span>}
+        {check.data && !check.data.ok && <span className="text-sm text-red-600">{check.data.error}</span>}
+        <ErrorText error={save.error ?? check.error} />
+      </div>
+    </form>
+  )
+}
+
+function Storage({ s }: { s: Settings }) {
+  const save = useSaveSystemSettings()
+  const locked = Boolean(s.locked.s3)
+  const [m, setM] = useState({
+    bucket: s.s3.bucket,
+    endpoint: s.s3.endpoint,
+    region: s.s3.region,
+    accessKeyId: s.s3.accessKeyId,
+    pathStyle: s.s3.pathStyle,
+    prefix: s.s3.prefix,
+  })
+  const [secret, setSecret] = useState('')
+  const [saved, setSaved] = useState(false)
+  const body = (): S3Settings => ({ ...m, secretAccessKey: secret || null })
+  const check = useMutation({
+    mutationFn: () => api<{ ok: boolean; error?: string }>('/admin/system-settings/s3/check', { method: 'POST', body: JSON.stringify(body()) }),
+  })
+
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    setSaved(false)
+    save.mutate(
+      { s3: body() },
+      {
+        onSuccess: () => {
+          setSaved(true)
+          setSecret('')
+        },
+      },
+    )
+  }
+
+  return (
+    <form onSubmit={submit} className="mt-6 rounded-lg border border-slate-200 bg-white p-5" aria-label="Attachment storage">
+      <h2 className="text-lg font-semibold">
+        Attachment storage
+        <Locked s={s} name="s3" />
+      </h2>
+      <p className="mt-1 text-sm text-slate-600">
+        Files attached to pages and items are stored in Postgres unless you set an S3-compatible bucket (AWS S3, MinIO, Cloudflare R2). The change applies to
+        new files; existing files stay where they are.
+        {s.s3.storedFiles > 0 && ` ${s.s3.storedFiles} files are in the bucket, so S3 cannot be turned off, and a new bucket must hold a copy of them.`}
+      </p>
+      <fieldset disabled={locked} className="mt-4 grid gap-4 sm:grid-cols-2">
+        <Field label="Bucket" help="Leave empty to store files in Postgres.">
+          <Input value={m.bucket} onChange={(e) => setM({ ...m, bucket: e.target.value })} className="w-full" />
+        </Field>
+        <Field label="Region">
+          <Input value={m.region} onChange={(e) => setM({ ...m, region: e.target.value })} placeholder="eu-north-1" className="w-full" />
+        </Field>
+        <Field label="Endpoint" help="Leave empty for AWS. Set it for MinIO, R2 and other stores.">
+          <Input value={m.endpoint} onChange={(e) => setM({ ...m, endpoint: e.target.value })} placeholder="https://s3.eu-north-1.amazonaws.com" className="w-full" />
+        </Field>
+        <Field label="Key prefix" help="Put in front of every object key, such as prowiki/.">
+          <Input value={m.prefix} onChange={(e) => setM({ ...m, prefix: e.target.value })} className="w-full" />
+        </Field>
+        <Field label="Access key id">
+          <Input value={m.accessKeyId} onChange={(e) => setM({ ...m, accessKeyId: e.target.value })} autoComplete="off" className="w-full" />
+        </Field>
+        <Field label="Secret access key" help={s.s3.secretSet ? 'A key is saved. Type a new one to replace it.' : undefined}>
+          <Input
+            type="password"
+            value={secret}
+            onChange={(e) => setSecret(e.target.value)}
+            autoComplete="new-password"
+            placeholder={s.s3.secretSet ? '••••••••' : ''}
+            disabled={!s.secretsEnabled}
+            className="w-full"
+          />
+        </Field>
+      </fieldset>
+      <label className="mt-3 flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={m.pathStyle} disabled={locked} onChange={(e) => setM({ ...m, pathStyle: e.target.checked })} />
+        Path-style addresses (endpoint/bucket/key), needed by MinIO and most self-hosted stores
+      </label>
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        {!locked && (
+          <Button type="submit" disabled={save.isPending}>
+            Save
+          </Button>
+        )}
+        <Button type="button" variant="secondary" disabled={!m.bucket || check.isPending} onClick={() => check.mutate()}>
+          Test connection
+        </Button>
+        {saved && <span className="text-sm text-green-700">Saved.</span>}
+        {check.data?.ok && <span className="text-sm text-green-700">A test file was written, read and deleted.</span>}
         {check.data && !check.data.ok && <span className="text-sm text-red-600">{check.data.error}</span>}
         <ErrorText error={save.error ?? check.error} />
       </div>

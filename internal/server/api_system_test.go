@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -331,5 +332,99 @@ func TestSystemSettingsLockout(t *testing.T) {
 	}
 	if code := root.do("DELETE", "/api/v1/admin/system-settings/providers/kc", "", nil); code != 400 {
 		t.Fatalf("delete the last provider: %d", code)
+	}
+}
+
+func TestSystemSettingsS3(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	// An in-memory, path-style S3 that only checks that requests are signed.
+	var mu sync.Mutex
+	objects := map[string][]byte{}
+	s3 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.Header.Get("Authorization"), "AWS4-HMAC-SHA256 Credential=AKIA1/") {
+			http.Error(w, "unsigned", http.StatusForbidden)
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.Method {
+		case "PUT":
+			b, _ := io.ReadAll(r.Body)
+			objects[r.URL.Path] = b
+		case "GET":
+			b, ok := objects[r.URL.Path]
+			if !ok {
+				http.NotFound(w, r)
+				return
+			}
+			_, _ = w.Write(b)
+		case "DELETE":
+			delete(objects, r.URL.Path)
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	defer s3.Close()
+
+	cfg := config.Config{BaseURL: "http://prowiki.test", SessionTTL: time.Hour, DevMode: true, DefaultRole: "member", BootstrapAdminEmail: "root@example.com",
+		SecretKey: "k", MembersCanCreateSpaces: true, AttachmentMaxBytes: 25 << 20}
+	sys := sysconfig.New(cfg, func(string) string { return "" }, pool, log)
+	svc := auth.NewService(cfg, pool, log)
+	svc.SetSystem(sys)
+	h := New(Deps{Log: log, DB: pool, Pool: pool, Auth: svc, Frontend: http.NotFoundHandler(), Version: "test", BaseURL: cfg.BaseURL, System: sys})
+	root := devLogin(t, h, "root@example.com")
+
+	settings := `"bucket":"files","endpoint":"` + s3.URL + `","region":"eu-north-1","accessKeyId":"AKIA1","pathStyle":true,"prefix":"prowiki/"`
+	if code := root.do("PUT", "/api/v1/admin/system-settings", `{"s3":{`+settings+`}}`, nil); code != 400 {
+		t.Fatalf("no secret: %d", code)
+	}
+	var check struct {
+		OK    bool
+		Error string
+	}
+	if code := root.do("POST", "/api/v1/admin/system-settings/s3/check", `{`+settings+`,"secretAccessKey":"s3-secret-321"}`, &check); code != 200 || !check.OK || len(objects) != 0 {
+		t.Fatalf("check: %d %+v %v", code, check, objects)
+	}
+	var view struct {
+		S3 struct {
+			Bucket      string
+			SecretSet   bool
+			StoredFiles int
+		}
+	}
+	if code := root.do("PUT", "/api/v1/admin/system-settings", `{"s3":{`+settings+`,"secretAccessKey":"s3-secret-321"}}`, &view); code != 200 ||
+		view.S3.Bucket != "files" || !view.S3.SecretSet {
+		t.Fatalf("save: %d %+v", code, view)
+	}
+
+	// New attachments go to the bucket and download from it.
+	root.do("POST", "/api/v1/spaces", `{"key":"DOC","name":"Docs"}`, nil)
+	var pg struct{ ID string }
+	root.do("POST", "/api/v1/spaces/DOC/pages", `{"title":"Notes"}`, &pg)
+	code, list := root.uploadFiles("/api/v1/pages/"+pg.ID+"/attachments", map[string]string{"notes.txt": "hello s3"})
+	if code != http.StatusCreated || len(list) != 1 {
+		t.Fatalf("upload: %d", code)
+	}
+	if b := objects["/files/prowiki/attachments/"+list[0].ID]; string(b) != "hello s3" {
+		t.Fatalf("objects: %v", objects)
+	}
+	if rec := root.download(list[0].URL); rec.Code != 200 || rec.Body.String() != "hello s3" {
+		t.Fatalf("download: %d %s", rec.Code, rec.Body)
+	}
+	root.do("GET", "/api/v1/admin/system-settings", "", &view)
+	if view.S3.StoredFiles != 1 {
+		t.Fatalf("stored files: %+v", view.S3)
+	}
+	// With files in the bucket, S3 cannot be turned off.
+	if code := root.do("PUT", "/api/v1/admin/system-settings", `{"s3":{"bucket":""}}`, nil); code != 400 {
+		t.Fatalf("turn off: %d", code)
+	}
+	var stored string
+	if err := pool.QueryRow(ctx, `SELECT value::text FROM app_settings WHERE key = 'system'`).Scan(&stored); err != nil || strings.Contains(stored, "s3-secret-321") {
+		t.Fatalf("stored: %v %s", err, stored)
+	}
+	if code := root.do("POST", "/api/v1/admin/system-settings/s3/check", `{"bucket":"files","endpoint":"`+s3.URL+`","accessKeyId":"WRONG","pathStyle":true}`, &check); code != 200 || check.OK {
+		t.Fatalf("bad check: %+v", check)
 	}
 }
