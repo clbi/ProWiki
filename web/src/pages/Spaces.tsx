@@ -124,6 +124,12 @@ function CreateSpace({ onCancel }: { onCancel: () => void }) {
           renewal. Link contracts to suppliers with "is contract for".
         </p>
       )}
+      {type === 'vendors' && (
+        <p className="text-sm text-slate-600">
+          A vendor register with criticality, owners, services and data processed, due diligence with questionnaires, periodic reviews in the annual wheel,
+          vendor risks in the risk register, offboarding, and register views for DORA, NIS2 and processors.
+        </p>
+      )}
       {type === 'management-system' && (
         <fieldset className="min-w-0">
           <legend className="text-sm font-medium">Start from</legend>

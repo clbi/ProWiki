@@ -20,7 +20,7 @@ import (
 )
 
 // Space types decide default templates; any space can use any feature.
-var Types = []string{"product", "management-system", "team", "general", "support", "contracts"}
+var Types = []string{"product", "management-system", "team", "general", "support", "contracts", "vendors"}
 
 // Space is a container for pages and items.
 type Space struct {

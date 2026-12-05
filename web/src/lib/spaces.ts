@@ -8,6 +8,7 @@ export const spaceTypeLabel: Record<Space['type'], string> = {
   general: 'General',
   support: 'Support',
   contracts: 'Contracts',
+  vendors: 'Vendor management',
 }
 
 export const spacesQuery = queryOptions({

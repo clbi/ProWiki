@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, Outlet, useLocation, useParams } from '@tanstack/react-router'
 import clsx from 'clsx'
-import { BookOpen, ChartGantt, FileSignature, ChevronDown, ClipboardCheck, FileCheck2, KanbanSquare, LayoutDashboard, ListTodo, Repeat, Settings, ShieldCheck, Trash2, Users } from 'lucide-react'
+import { BookOpen, ChartGantt, FileSignature, ChevronDown, ClipboardCheck, FileCheck2, KanbanSquare, LayoutDashboard, ListTodo, Repeat, Settings, ShieldAlert, ShieldCheck, Trash2, Users } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { PageTree } from '../components/PageTree'
 import { Button, ErrorText, Input, Select } from '../components/ui'
@@ -72,6 +72,15 @@ export function SpaceLayout({ spaceKey }: { spaceKey: string }) {
               </Link>
             )
           })}
+          {s.type === 'vendors' && (
+            <Link
+              to="/risks"
+              search={{ space: s.key }}
+              className="flex shrink-0 items-center gap-2 rounded-md px-2 py-1.5 text-slate-700 hover:bg-slate-50"
+            >
+              <ShieldAlert className="size-4" aria-hidden /> Vendor risks
+            </Link>
+          )}
         </nav>
         <div id="space-pages" className={clsx('mt-3 lg:mt-0 lg:block', !treeOpen && 'hidden')}>
           <PageTree spaceKey={s.key} canCreate={s.myRole === 'admin' || s.myRole === 'editor'} activeId={pageId} />

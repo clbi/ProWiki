@@ -56,14 +56,17 @@ type Workflow struct {
 // ItemType is an item type a template adds. Workflow names a workflow of
 // the template or of the space; empty means the space's Process workflow.
 type ItemType struct {
-	Key         string  `yaml:"key"`
-	Name        string  `yaml:"name"`
-	Color       string  `yaml:"color"`
-	Description string  `yaml:"description"`
-	Workflow    string  `yaml:"workflow"`
-	DueInDays   int     `yaml:"dueInDays"`
-	Reporting   bool    `yaml:"reporting"`
-	Fields      []Field `yaml:"fields"`
+	Key         string `yaml:"key"`
+	Name        string `yaml:"name"`
+	Color       string `yaml:"color"`
+	Description string `yaml:"description"`
+	Workflow    string `yaml:"workflow"`
+	DueInDays   int    `yaml:"dueInDays"`
+	// Level puts the type in the parent hierarchy; items of lower levels
+	// can be its children.
+	Level     int     `yaml:"level"`
+	Reporting bool    `yaml:"reporting"`
+	Fields    []Field `yaml:"fields"`
 }
 
 // Field is a custom field of a template item type.
@@ -256,7 +259,7 @@ func Apply(ctx context.Context, tx pgx.Tx, t Template, spaceID, spaceKey, userID
 			continue
 		}
 		it := items.ItemType{Key: ty.Key, Name: ty.Name, Color: ty.Color, Description: strings.TrimSpace(ty.Description), WorkflowID: process, DueInDays: ty.DueInDays,
-			Reporting: ty.Reporting}
+			Level: ty.Level, Reporting: ty.Reporting}
 		if ty.Workflow != "" {
 			it.WorkflowID = wfIDs[ty.Workflow]
 		}

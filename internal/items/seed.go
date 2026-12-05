@@ -238,6 +238,11 @@ func SeedDefaults(ctx context.Context, db identity.DB, spaceID, spaceType string
 				{Key: "test_notes", Name: "Test notes", Type: "text"},
 			}},
 		}
+	case "vendors":
+		// Package vendors adds the vendor register, assessments and
+		// offboarding on top of these.
+		wf = processWorkflow()
+		types = []ItemType{{Key: "task", Name: "Task", Color: "sky"}, riskType()}
 	case "support":
 		wf = supportWorkflow()
 		types = []ItemType{TicketType()}

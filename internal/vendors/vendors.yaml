@@ -1,0 +1,300 @@
+# Vendor management (third-party risk management) space type. Seeded into
+# every new space of type "vendors" on top of the Process workflow, Task and
+# Risk types. Page texts are starting points to adapt.
+key: vendors
+name: Vendor management
+standard: ISO/IEC 27001 A.5.19-A.5.23, DORA, NIS2, GDPR art. 28
+description: Vendor register with criticality, owners, services and data, due diligence with questionnaires, periodic reviews, vendor risks and offboarding.
+
+workflows:
+- name: Vendor lifecycle
+  statuses:
+  - { name: Proposed, category: todo }
+  - { name: Due diligence, category: in_progress }
+  - { name: Active, category: in_progress }
+  - { name: Under review, category: in_progress }
+  - { name: Offboarding, category: in_progress }
+  - { name: Offboarded, category: done }
+  - { name: Rejected, category: done }
+  transitions:
+  - { to: Proposed }
+  - { to: Due diligence }
+  - { to: Active, name: Approve vendor, requiredFields: [criticality, vendor_owner, last_assessed] }
+  - { to: Under review }
+  - { to: Offboarding }
+  - { from: Offboarding, to: Offboarded, name: Complete offboarding }
+  - { to: Rejected }
+- name: Assessment
+  statuses:
+  - { name: Planned, category: todo }
+  - { name: Questionnaire sent, category: in_progress }
+  - { name: Answers received, category: in_progress }
+  - { name: Under evaluation, category: in_progress }
+  - { name: Completed, category: done }
+  transitions:
+  - { to: Planned }
+  - { to: Questionnaire sent }
+  - { to: Answers received }
+  - { to: Under evaluation }
+  - { from: Under evaluation, to: Completed, name: Complete assessment, requiredFields: [outcome, risk_rating] }
+- name: Offboarding
+  statuses:
+  - { name: Planned, category: todo }
+  - { name: In progress, category: in_progress }
+  - { name: Completed, category: done }
+  transitions:
+  - { to: Planned }
+  - { to: In progress }
+  - { from: In progress, to: Completed, name: Complete offboarding, requiredFields: [access_revoked, data_returned, contract_terminated] }
+
+types:
+- key: vendor
+  name: Vendor
+  color: violet
+  workflow: Vendor lifecycle
+  level: 1
+  description: A third party in the vendor register, with the services it delivers, the data it handles and how critical it is.
+  fields:
+  - { key: services, name: Services provided, type: text, required: true }
+  - { key: vendor_category, name: Category, type: select, options: [Cloud or SaaS, ICT service, Software, Hardware, Consulting, Outsourced operations, Facilities, Financial services, Other] }
+  - { key: criticality, name: Criticality, type: select, options: [Low, Medium, High, Critical] }
+  - { key: vendor_owner, name: Vendor owner, type: user }
+  - { key: data_processed, name: Data processed, type: multi_select, options: [None, Personal data, Special categories of personal data, Customer data, Employee data, Financial data, Confidential business data] }
+  - { key: personal_data, name: "Processes personal data on our behalf?", type: yes_no,
+      createsType: task, createsTitle: "Data processing agreement: {{title}}" }
+  - { key: data_location, name: Data location, type: select, options: [Sweden, EU/EEA, "Outside EU/EEA with safeguards", "Outside EU/EEA without safeguards", Unknown] }
+  - { key: ict_service, name: "ICT service (DORA)?", type: yes_no }
+  - { key: critical_function, name: "Supports a critical or important function?", type: yes_no }
+  - { key: substitutability, name: Substitutability, type: select, options: [Easy, Possible with effort, Difficult, Not possible] }
+  - { key: exit_plan, name: "Exit plan documented?", type: yes_no }
+  - { key: subcontractors, name: Key subcontractors, type: text }
+  - { key: certifications, name: Certifications, type: multi_select, options: [ISO 27001, ISO 27701, SOC 2, ISO 22301, PCI DSS, None] }
+  - { key: legal_entity, name: Legal entity and org. number, type: text }
+  - { key: lei, name: LEI code, type: text }
+  - { key: country, name: Country, type: text }
+  - { key: website, name: Website, type: url }
+  - { key: vendor_contact, name: Vendor contact, type: text }
+  - { key: annual_spend, name: Annual spend, type: number }
+  - { key: last_assessed, name: Last assessed, type: date }
+  - { key: next_review, name: Next review, type: date }
+  - { key: risk_rating, name: Residual vendor risk, type: select, options: [Low, Medium, High, Critical] }
+- key: assessment
+  name: Vendor assessment
+  color: amber
+  workflow: Assessment
+  dueInDays: 30
+  description: Due diligence or a periodic review of a vendor, with the questionnaire sent and the outcome. Make it a child of the vendor.
+  fields:
+  - { key: assessment_type, name: Assessment type, type: select, options: [Onboarding due diligence, Periodic review, Event-driven review, Pre-offboarding], required: true }
+  - { key: questionnaires, name: Questionnaires, type: multi_select, options: [Information security, Privacy and GDPR, Business continuity, DORA ICT third party, NIS2 supply chain, Financial stability, ESG] }
+  - { key: answers_received, name: Answers received, type: date }
+  - { key: security_score, name: Security score (0-100), type: number }
+  - { key: findings, name: Findings, type: text }
+  - { key: outcome, name: Outcome, type: select, options: [Approved, Approved with conditions, Not approved] }
+  - { key: conditions, name: Conditions and follow-ups, type: text }
+  - { key: risk_rating, name: Residual vendor risk, type: select, options: [Low, Medium, High, Critical] }
+  - { key: remediation_needed, name: "Remediation needed from the vendor?", type: yes_no,
+      createsType: task, createsTitle: "Vendor remediation: {{title}}" }
+- key: offboarding
+  name: Vendor offboarding
+  color: slate
+  workflow: Offboarding
+  description: Ending a vendor relationship safely. Make it a child of the vendor.
+  fields:
+  - { key: exit_reason, name: Reason, type: select, options: [Contract ended, Replaced, Performance, Security or compliance, Cost, Other] }
+  - { key: end_date, name: End of service, type: date }
+  - { key: access_revoked, name: "Accounts, keys and integrations revoked?", type: yes_no }
+  - { key: data_returned, name: "Data returned or deletion confirmed?", type: yes_no }
+  - { key: contract_terminated, name: "Contract and DPA terminated?", type: yes_no }
+  - { key: assets_returned, name: "Equipment and documents returned?", type: yes_no }
+  - { key: transition_notes, name: Transition notes, type: text }
+
+pages:
+- title: Vendor management
+  body: |
+    This space manages vendors and other third parties through their whole life: selection, due diligence, contracting, follow-up and offboarding.
+    ## How to use this space
+    - Register each vendor as a Vendor item with its services, data, owner and criticality.
+    - Run due diligence as a Vendor assessment, a child of the vendor, with the questionnaires that fit its criticality.
+    - Record vendor risks as Risk items, link them to the vendor (relates to) and to the controls that mitigate them. They show in the risk register.
+    - Link contracts to the vendor from a contracts space, so the vendor shows its contracts.
+    - Periodic reviews are scheduled under Recurring work and show in the annual wheel.
+    - End a relationship with a Vendor offboarding item.
+    ## Active vendors
+    [[items type = vendor AND category != done]]
+  children:
+  - title: Vendor management policy
+    status: draft
+    classification: internal
+    reviewMonths: 12
+    body: |
+      ## Purpose
+      Vendors that deliver services to us or handle our information are selected, assessed and followed up so that their risks stay within our risk appetite.
+      ## Scope
+      All vendors that deliver ICT services, handle our or our customers' information, or support a critical or important function.
+      ## Rules
+      - Every vendor has a named vendor owner and a criticality.
+      - No vendor handles personal or confidential data before due diligence is approved and a contract with security and data protection terms is signed.
+      - Critical vendors have a documented exit plan.
+      - Vendors are reviewed at the interval set by their criticality.
+      ## Roles
+      The vendor owner runs the relationship. Security and privacy take part in assessments. Procurement or legal owns the contract.
+  - title: Criticality and tiering
+    status: draft
+    classification: internal
+    reviewMonths: 12
+    body: |
+      ## Criticality
+      - Critical: supports a critical or important function, or an outage or breach would seriously harm customers or the business. Review every year.
+      - High: handles personal or confidential data, or is hard to replace. Review every year.
+      - Medium: limited data access and replaceable within weeks. Review every second year.
+      - Low: no access to our data and easy to replace. Review at renewal.
+      ## Questionnaires by criticality
+      - Critical and High: information security, privacy, business continuity, and DORA ICT or NIS2 supply chain when they apply
+      - Medium: information security and privacy
+      - Low: none, a short check of the vendor is enough
+  - title: Due diligence procedure
+    status: draft
+    classification: internal
+    reviewMonths: 12
+    body: |
+      ## Steps
+      - Register the vendor and set criticality and data processed.
+      - Create a Vendor assessment as a child of the vendor and choose the questionnaires.
+      - Send the questionnaires and collect evidence such as certificates and audit reports as attachments.
+      - Evaluate the answers, record findings and residual risk, and decide the outcome.
+      - Record vendor risks that need treatment and link them to the vendor.
+      - Approve the vendor, which sets it to Active.
+      ## Ongoing assessments
+      [[items type = assessment AND category != done]]
+  - title: Questionnaires
+    body: |
+      Question sets to send to vendors. Copy the questions into a document or form, or attach the vendor's own answers to the assessment.
+    children:
+    - title: Information security questionnaire
+      status: draft
+      classification: internal
+      reviewMonths: 12
+      body: |
+        ## Governance
+        - Do you have an information security policy approved by management?
+        - Are you certified to ISO/IEC 27001 or do you have a SOC 2 report? Attach the certificate or report.
+        ## Access control
+        - Do you use multi-factor authentication for all access to our data?
+        - How often are access rights reviewed?
+        ## Operations
+        - Is our data encrypted in transit and at rest?
+        - How are vulnerabilities and patches managed?
+        - How often are backups taken and restore-tested?
+        ## Incidents
+        - How and how fast will you tell us about a security incident that affects us?
+        ## Subcontractors
+        - Which subcontractors handle our data, and how do you assess them?
+    - title: Privacy questionnaire
+      status: draft
+      classification: internal
+      reviewMonths: 12
+      body: |
+        ## Processing
+        - Which personal data do you process for us, and for which purposes?
+        - Where is the data stored and processed, and by whom?
+        ## Transfers
+        - Is data transferred outside the EU/EEA? On which legal basis (adequacy, SCCs)?
+        ## Rights and deletion
+        - How do you help us answer data subject requests?
+        - How and when is data deleted at the end of the contract?
+        ## Sub-processors
+        - List your sub-processors and how you tell us about changes.
+    - title: Business continuity questionnaire
+      status: draft
+      classification: internal
+      reviewMonths: 12
+      body: |
+        - Do you have a tested business continuity and disaster recovery plan?
+        - What are your recovery time and recovery point objectives for the service?
+        - What availability do you commit to, and how is it reported?
+        - When was the plan last tested, and with what result?
+    - title: DORA ICT third-party questionnaire
+      status: draft
+      classification: internal
+      reviewMonths: 12
+      body: |
+        For ICT services to financial entities under the Digital Operational Resilience Act.
+        - Which ICT services do you provide, and which of our functions do they support?
+        - Which subcontractors deliver material parts of the service, and where are they located?
+        - Do you accept audit and access rights for us and our supervisors?
+        - Do you support our exit strategy, with a transition period and data return?
+        - How do you report ICT-related incidents to us, and within which time?
+        - Do you take part in our threat-led penetration testing when required?
+    - title: NIS2 supply chain questionnaire
+      status: draft
+      classification: internal
+      reviewMonths: 12
+      body: |
+        For suppliers in scope of our NIS2 supply chain security measures.
+        - How do you manage cybersecurity risks in the products or services you deliver to us?
+        - How do you handle vulnerabilities, and how will you tell us about them?
+        - What secure development practices do you follow?
+        - How will you report significant incidents that affect our services?
+  - title: Registers
+    body: |
+      Views of the vendor register for different needs. Change the queries to fit.
+    children:
+    - title: Vendor register
+      body: |
+        ## All vendors
+        [[items type = vendor]]
+    - title: Critical vendors
+      body: |
+        Vendors with criticality Critical or High.
+        [[items type = vendor AND criticality IN (Critical, High) AND category != done]]
+    - title: DORA register of information
+      status: draft
+      classification: internal
+      reviewMonths: 12
+      body: |
+        ICT third-party service providers for the DORA register of information (art. 28). Each vendor holds the fields the register needs: legal entity and LEI, country, services, whether it supports a critical or important function, data location, substitutability, exit plan and key subcontractors. Export the list to fill in the supervisor's templates.
+        ## ICT providers supporting critical or important functions
+        [[items type = vendor AND ict_service = true AND critical_function = true]]
+        ## All ICT providers
+        [[items type = vendor AND ict_service = true]]
+    - title: NIS2 supply chain
+      status: draft
+      classification: internal
+      reviewMonths: 12
+      body: |
+        Suppliers that matter for the security of our network and information systems (NIS2 art. 21).
+        [[items type = vendor AND vendor_category IN ("Cloud or SaaS", "ICT service", Software, "Outsourced operations") AND category != done]]
+    - title: Processors and data transfers
+      body: |
+        ## Vendors that process personal data on our behalf
+        [[items type = vendor AND personal_data = true]]
+        ## Data outside the EU/EEA
+        [[items type = vendor AND data_location IN ("Outside EU/EEA with safeguards", "Outside EU/EEA without safeguards")]]
+    - title: Vendor risks
+      body: |
+        [[items type = risk AND category != done]]
+  - title: Offboarding procedure
+    status: draft
+    classification: internal
+    reviewMonths: 12
+    body: |
+      ## Steps
+      - Create a Vendor offboarding item as a child of the vendor and set the vendor to Offboarding.
+      - Run the exit plan and move services and data to the new solution.
+      - Revoke accounts, keys and integrations.
+      - Get the data back or a confirmation that it is deleted.
+      - Terminate the contract and the data processing agreement.
+      - Complete the offboarding and set the vendor to Offboarded.
+      ## Ongoing offboardings
+      [[items type = offboarding AND category != done]]
+
+recurring:
+- { title: "Review critical vendors {{year}}", category: Vendor management, type: task, rrule: "FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=1", leadDays: 30,
+    description: "Create a periodic Vendor assessment for every Critical and High vendor and update the vendor register." }
+- { title: "Vendor register check {{quarter}} {{year}}", category: Vendor management, type: task, rrule: "FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=1", leadDays: 14,
+    description: "Check that every vendor has an owner, a criticality and a next review date, and that offboarded vendors have no access left." }
+- { title: "DORA register of information {{year}}", category: Regulatory reporting, type: task, rrule: "FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=15", leadDays: 30,
+    description: "Update and submit the register of information for ICT third-party providers to the supervisor." }
+- { title: "Vendor risk review {{year}}", category: Risk management, type: task, rrule: "FREQ=YEARLY;BYMONTH=9;BYMONTHDAY=1", leadDays: 30,
+    description: "Review vendor risks, concentration risk and exit plans for critical vendors." }
