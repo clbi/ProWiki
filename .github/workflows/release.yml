@@ -34,7 +34,8 @@ jobs:
       - name: Version
         id: version
         run: echo "version=$(git describe --tags --always)" >> "$GITHUB_OUTPUT"
-      - uses: docker/build-push-action@v6
+      - id: build
+        uses: docker/build-push-action@v6
         with:
           context: .
           push: true
@@ -43,3 +44,41 @@ jobs:
           build-args: VERSION=${{ steps.version.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+          # Attach an SPDX SBOM and build provenance to the image in GHCR.
+          sbom: true
+          provenance: mode=max
+      # Downloadable SBOMs of the pushed image and of the source.
+      - name: SBOM for the image (SPDX)
+        uses: anchore/sbom-action@v0
+        with:
+          image: ghcr.io/${{ github.repository_owner }}/prowiki@${{ steps.build.outputs.digest }}
+          format: spdx-json
+          output-file: sbom/prowiki-image.spdx.json
+          upload-artifact: false
+      - name: SBOM for the image (CycloneDX)
+        uses: anchore/sbom-action@v0
+        with:
+          image: ghcr.io/${{ github.repository_owner }}/prowiki@${{ steps.build.outputs.digest }}
+          format: cyclonedx-json
+          output-file: sbom/prowiki-image.cdx.json
+          upload-artifact: false
+      - name: SBOM for the source (SPDX)
+        uses: anchore/sbom-action@v0
+        with:
+          path: .
+          format: spdx-json
+          output-file: sbom/prowiki-source.spdx.json
+          upload-artifact: false
+      - name: SBOM for the source (CycloneDX)
+        uses: anchore/sbom-action@v0
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: sbom/prowiki-source.cdx.json
+          upload-artifact: false
+      - name: Upload SBOMs
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-${{ steps.version.outputs.version }}
+          path: sbom/
+          if-no-files-found: error
