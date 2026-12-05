@@ -8,6 +8,7 @@ import (
 
 	"github.com/clbi/prowiki/internal/auth"
 	"github.com/clbi/prowiki/internal/authz"
+	"github.com/clbi/prowiki/internal/contracts"
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/items"
@@ -118,6 +119,11 @@ func (a *api) handleCreateSpace(w http.ResponseWriter, r *http.Request) {
 		}
 		if s.Type == "support" {
 			if err := support.SeedSpace(r.Context(), tx, s.ID, s.Key, p.User.ID); err != nil {
+				return err
+			}
+		}
+		if s.Type == "contracts" {
+			if err := contracts.SeedSpace(r.Context(), tx, s.ID, s.Key, p.User.ID, time.Now().UTC()); err != nil {
 				return err
 			}
 		}

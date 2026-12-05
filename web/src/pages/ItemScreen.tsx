@@ -27,6 +27,7 @@ const linkTypes: { value: string; label: string }[] = [
   { value: 'implements', label: 'implements' },
   { value: 'mitigates', label: 'mitigates' },
   { value: 'evidence_for', label: 'is evidence for' },
+  { value: 'contract_for', label: 'is contract for' },
 ]
 
 export function ItemScreen({ spaceKey, itemKey }: { spaceKey: string; itemKey: string }) {

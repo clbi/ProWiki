@@ -24,6 +24,7 @@ var LinkTypes = map[string][2]string{
 	"mitigates":    {"mitigates", "is mitigated by"},
 	"implements":   {"implements", "is implemented by"},
 	"evidence_for": {"is evidence for", "has evidence"},
+	"contract_for": {"is contract for", "has contract"},
 }
 
 // Link is a relation seen from one item.

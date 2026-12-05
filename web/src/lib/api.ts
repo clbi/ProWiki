@@ -190,7 +190,7 @@ export type SearchResult = {
   author?: string
 }
 
-export type NotificationKind = 'assigned' | 'comment' | 'status' | 'mention' | 'created'
+export type NotificationKind = 'assigned' | 'comment' | 'status' | 'mention' | 'created' | 'updated' | 'reminder'
 
 export type AppNotification = {
   id: string
@@ -268,7 +268,7 @@ export type WheelEvent = {
   date: string
   title: string
   category: string
-  kind: 'recurrence' | 'page_review' | 'risk_review'
+  kind: 'recurrence' | 'page_review' | 'risk_review' | 'contract_notice' | 'contract_end'
   spaceKey: string
   itemKey?: string
   pageId?: string

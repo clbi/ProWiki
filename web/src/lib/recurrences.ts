@@ -180,7 +180,7 @@ export type EventState = 'done' | 'overdue' | 'open' | 'planned'
 
 export function eventState(e: WheelEvent, today: string): EventState {
   if (e.done) return 'done'
-  if (e.date < today && (e.itemKey || e.kind === 'page_review')) return 'overdue'
+  if (e.date < today && ((e.itemKey && !e.kind.startsWith('contract_')) || e.kind === 'page_review')) return 'overdue'
   return e.planned ? 'planned' : 'open'
 }
 

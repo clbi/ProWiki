@@ -104,6 +104,29 @@ export type Comment = {
   updatedAt: string
 }
 
+export type ContractRow = {
+  key: string
+  title: string
+  spaceKey: string
+  status: string
+  statusCategory: 'todo' | 'in_progress' | 'done'
+  /** The contract owner field */
+  owner: UserRef | null
+  /** Custom field values the caller may see */
+  fields: Record<string, unknown>
+  /** End date minus the notice period */
+  noticeDeadline: string | null
+  /** Days from today to the notice deadline; negative once passed */
+  daysToNotice: number | null
+  /** For active and expiring contracts */
+  attention: '' | 'notice' | 'passed'
+  /** Items the contract is linked to with "is contract for" */
+  vendors: {
+    key: string
+    title: string
+  }[]
+}
+
 export type Control = {
   id: string
   spaceId: string
@@ -1026,7 +1049,7 @@ export type Space = {
 
 export type SpaceRole = 'viewer' | 'editor' | 'admin'
 
-export type SpaceType = 'product' | 'management-system' | 'team' | 'general' | 'support'
+export type SpaceType = 'product' | 'management-system' | 'team' | 'general' | 'support' | 'contracts'
 
 export type Status = {
   /** Omit for a new status */

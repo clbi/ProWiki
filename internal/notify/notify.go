@@ -24,6 +24,7 @@ const (
 	KindMention  = "mention"
 	KindCreated  = "created"
 	KindUpdated  = "updated"
+	KindReminder = "reminder"
 )
 
 // Email modes.
