@@ -281,9 +281,10 @@ fly deploy --ha=false
 fly logs   # the one-time admin link is logged at first start
 ```
 
-To deploy from GitHub Actions instead, add the repository secrets
-`FLY_API_TOKEN` (an org token from the Fly dashboard) and
-`PROWIKI_DATABASE_URL`. `.github/workflows/fly-deploy.yml` then creates the app
+To deploy from GitHub Actions instead, add the repository secret
+`FLY_API_TOKEN` (an org token from the Fly dashboard), plus
+`PROWIKI_DATABASE_URL` unless the Fly app already holds that secret.
+`.github/workflows/fly-deploy.yml` then creates the app
 if needed, generates `PROWIKI_SECRET_KEY` once, and deploys after every new
 image from `main` (or when you run it by hand).
 
