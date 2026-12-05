@@ -53,7 +53,8 @@ have WIP limits, and the board can be saved as a view like the list.
 
 An item has a description, child items, links (such as *blocks* or *relates to*), attachments, comments and a
 full history of changes. The side panel holds the status, watchers, visibility, assignee, priority, labels,
-parent, dates, estimate and custom fields. Changes save as you make them.
+parent, dates, estimate and custom fields. Changes save as you make them. Labels suggest the labels already in
+use on items and pages; click a label in a list or on the board to see the items with it.
 
 - **Links**: link items in any space. Blocking links show on the [timeline](timeline.md).
 - **Comments**: write with formatting and `@mentions`; everyone watching is notified.

@@ -788,26 +788,7 @@ func parseDescription(raw json.RawMessage) (json.RawMessage, string, error) {
 	return pages.ParseBody(raw)
 }
 
-func cleanLabels(in []string) ([]string, error) {
-	out := []string{}
-	for _, l := range in {
-		l = strings.ToLower(strings.TrimSpace(l))
-		if l == "" {
-			continue
-		}
-		if len(l) > 50 || strings.ContainsAny(l, " ,\t\n") {
-			return nil, fmt.Errorf("%w: labels are single words up to 50 characters", identity.ErrInvalid)
-		}
-		if !slices.Contains(out, l) {
-			out = append(out, l)
-		}
-	}
-	if len(out) > 20 {
-		return nil, fmt.Errorf("%w: at most 20 labels", identity.ErrInvalid)
-	}
-	slices.Sort(out)
-	return out, nil
-}
+func cleanLabels(in []string) ([]string, error) { return pages.CleanLabels(in) }
 
 func checkDate(s *string) error {
 	if s == nil {

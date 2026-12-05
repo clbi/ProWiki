@@ -31,6 +31,7 @@ type Page struct {
 	Body      json.RawMessage `json:"body"`
 	BodyText  string          `json:"-"`
 	Version   int             `json:"version"`
+	Labels    []string        `json:"labels"`
 	CreatedBy *string         `json:"createdBy,omitempty"`
 	UpdatedBy *string         `json:"updatedBy,omitempty"`
 	CreatedAt time.Time       `json:"createdAt"`
@@ -47,11 +48,11 @@ type TreeNode struct {
 	Restricted bool    `json:"restricted"`
 }
 
-const columns = `id, space_id, parent_id, position, title, body, body_text, current_version, created_by, updated_by, created_at, updated_at`
+const columns = `id, space_id, parent_id, position, title, body, body_text, current_version, labels, created_by, updated_by, created_at, updated_at`
 
 func scan(row pgx.Row) (Page, error) {
 	var p Page
-	err := row.Scan(&p.ID, &p.SpaceID, &p.ParentID, &p.Position, &p.Title, &p.Body, &p.BodyText, &p.Version,
+	err := row.Scan(&p.ID, &p.SpaceID, &p.ParentID, &p.Position, &p.Title, &p.Body, &p.BodyText, &p.Version, &p.Labels,
 		&p.CreatedBy, &p.UpdatedBy, &p.CreatedAt, &p.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, identity.ErrNotFound
@@ -111,6 +112,8 @@ type New struct {
 	// is set), body (unless Body is set) and properties. The template must
 	// be built-in, global or from the same space.
 	TemplateID string `json:"templateId"`
+	// Labels are free-form tags (see CleanLabels).
+	Labels []string `json:"labels"`
 }
 
 // Create adds a page as the last child of its parent (or last root page).
@@ -149,16 +152,20 @@ func Create(ctx context.Context, db identity.DB, spaceID, authorID string, n New
 	if err != nil {
 		return Page{}, err
 	}
+	labels, err := CleanLabels(n.Labels)
+	if err != nil {
+		return Page{}, err
+	}
 	if n.ParentID != nil {
 		if err := checkParent(ctx, db, spaceID, *n.ParentID); err != nil {
 			return Page{}, err
 		}
 	}
 	pg, err := scan(db.QueryRow(ctx, `
-		INSERT INTO pages (space_id, parent_id, position, title, body, body_text, created_by, updated_by)
+		INSERT INTO pages (space_id, parent_id, position, title, body, body_text, created_by, updated_by, labels)
 		VALUES ($1, $2, (SELECT coalesce(max(position) + 1, 0) FROM pages
-			WHERE space_id = $1 AND parent_id IS NOT DISTINCT FROM $2 AND deleted_at IS NULL), $3, $4, $5, $6, $6)
-		RETURNING `+columns, spaceID, n.ParentID, title, body, text, authorID))
+			WHERE space_id = $1 AND parent_id IS NOT DISTINCT FROM $2 AND deleted_at IS NULL), $3, $4, $5, $6, $6, $7)
+		RETURNING `+columns, spaceID, n.ParentID, title, body, text, authorID, labels))
 	if err != nil {
 		return Page{}, fmt.Errorf("create page: %w", err)
 	}
@@ -180,7 +187,7 @@ func Create(ctx context.Context, db identity.DB, spaceID, authorID string, n New
 		return Page{}, err
 	}
 	return pg, audit.Record(ctx, db, audit.Entry{Action: "page.create", ObjectType: "page", ObjectID: pg.ID, SpaceID: &spaceID,
-		After: map[string]any{"title": pg.Title, "parentId": pg.ParentID, "templateId": n.TemplateID}})
+		After: map[string]any{"title": pg.Title, "parentId": pg.ParentID, "templateId": n.TemplateID, "labels": pg.Labels}})
 }
 
 // Get returns a page that is not deleted.
@@ -375,5 +382,5 @@ func emitPage(ctx context.Context, db identity.DB, pg Page, event string) error 
 		return nil
 	}
 	return outbound.Emit(ctx, db, pg.SpaceID, event, map[string]any{"page": map[string]any{
-		"id": pg.ID, "title": pg.Title, "parentId": pg.ParentID, "version": pg.Version, "text": pg.BodyText}})
+		"id": pg.ID, "title": pg.Title, "parentId": pg.ParentID, "version": pg.Version, "labels": pg.Labels, "text": pg.BodyText}})
 }

@@ -569,6 +569,7 @@ paths:
                 parentId: { type: [string, "null"], format: uuid }
                 body: { $ref: "#/components/schemas/Document" }
                 templateId: { type: string, description: "Start from a template: its title, body and properties" }
+                labels: { type: array, items: { type: string }, maxItems: 20, description: "Lowercase single words" }
       responses:
         "201":
           description: Created
@@ -990,6 +991,34 @@ paths:
               schema: { $ref: "#/components/schemas/PageProperties" }
         "400": { $ref: "#/components/responses/Error" }
 
+  /pages/{id}/labels:
+    parameters:
+      - $ref: "#/components/parameters/PageId"
+    put:
+      operationId: setPageLabels
+      summary: Replace the page's labels (editors). Not versioned; audited.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [labels]
+              properties:
+                labels: { type: array, items: { type: string }, maxItems: 20, description: "Single words up to 50 characters; stored lowercase and sorted" }
+      responses:
+        "200":
+          description: The cleaned labels
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [labels]
+                properties:
+                  labels: { type: array, items: { type: string } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
   /pages/{id}/review:
     parameters:
       - $ref: "#/components/parameters/PageId"
@@ -1030,6 +1059,7 @@ paths:
                             title: { type: string }
                             version: { type: integer }
                             updatedAt: { type: string, format: date-time }
+                            labels: { type: array, items: { type: string } }
 
   /spaces/{key}/workflows:
     parameters:
@@ -1379,8 +1409,10 @@ paths:
       summary: |
         Full-text search over pages, items and comments the caller can see (page restrictions apply).
         Every word matches as a prefix; title matches rank first, and an exact item key comes first.
+        With label, only pages and items with that label are returned and q may be empty.
       parameters:
-        - { name: q, in: query, required: true, schema: { type: string, maxLength: 200 } }
+        - { name: q, in: query, schema: { type: string, maxLength: 200 }, description: "Required unless label is set" }
+        - { name: label, in: query, schema: { type: string }, description: Only pages and items with this label }
         - { name: kind, in: query, schema: { type: string }, description: "Comma separated: page, item, comment" }
         - { name: space, in: query, schema: { type: string }, description: Limit to one space key }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
@@ -1413,8 +1445,34 @@ paths:
                         typeColor: { type: string }
                         statusName: { type: string }
                         statusCategory: { type: string }
+                        labels: { type: array, items: { type: string }, description: Pages and items }
                         author: { type: string }
         "400": { $ref: "#/components/responses/Error" }
+
+  /labels:
+    get:
+      operationId: listLabels
+      summary: Labels in use on pages and items the caller can see, most used first (for autocomplete)
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 50 }, description: Label prefix }
+        - { name: space, in: query, schema: { type: string }, description: Limit to one space key }
+      responses:
+        "200":
+          description: Up to 50 labels
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [labels]
+                properties:
+                  labels:
+                    type: array
+                    items:
+                      type: object
+                      required: [label, count]
+                      properties:
+                        label: { type: string }
+                        count: { type: integer, description: Visible pages and items with the label }
 
   /notifications:
     get:
@@ -3709,7 +3767,7 @@ components:
 
     Page:
       type: object
-      required: [id, spaceId, parentId, position, title, body, version, createdAt, updatedAt]
+      required: [id, spaceId, parentId, position, title, body, version, labels, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid }
         spaceId: { type: string, format: uuid }
@@ -3718,6 +3776,7 @@ components:
         title: { type: string }
         body: { $ref: "#/components/schemas/Document" }
         version: { type: integer }
+        labels: { type: array, items: { type: string } }
         createdBy: { type: string, format: uuid, x-optional: true }
         updatedBy: { type: string, format: uuid, x-optional: true }
         createdAt: { type: string, format: date-time }

@@ -506,6 +506,7 @@ export type Page = {
   title: string
   body: Document
   version: number
+  labels: string[]
   createdBy?: string
   updatedBy?: string
   createdAt: string

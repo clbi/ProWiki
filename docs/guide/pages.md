@@ -55,6 +55,13 @@ highlighted until the thread is resolved. General comments go at the bottom of t
 **Restore** it. Restoring creates a new version, so nothing is lost. If two people edit the same page, the
 second save is stopped and they are asked to review the other change first.
 
+## Labels
+
+Labels are short tags such as `gdpr` or `policy`, shared with [items](work.md). They are shown under the
+title; editors click **Add labels** or **Edit labels** and pick from the labels already in use, or type a new
+one. Click a label to see every page and item with it. Labels are one word each: spaces become dashes and
+capitals become lowercase. Changing labels does not create a new version.
+
 ## Page properties and reviews
 
 **Properties** gives each page an owner, a status (draft, in review, approved, retired), a classification
