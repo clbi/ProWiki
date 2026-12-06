@@ -523,7 +523,7 @@ func (a *api) handleCompliance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cond, args := authz.SpaceFilter(p, "s", 0)
-	list, err := controls.Overview(r.Context(), a.pool, cond, args)
+	list, err := controls.Overview(r.Context(), a.pool, cond+" AND "+authz.ActiveSpace("s"), args)
 	if err != nil {
 		a.fail(w, r, err)
 		return

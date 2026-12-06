@@ -29,7 +29,8 @@ const (
 // Poll reads new mail from every enabled mailbox. Several ProWiki instances
 // can poll at once: each mailbox is claimed for a few minutes.
 func (s *Service) Poll(ctx context.Context) {
-	rows, err := s.Pool.Query(ctx, `SELECT id FROM support_mailboxes WHERE enabled ORDER BY last_polled_at NULLS FIRST`)
+	rows, err := s.Pool.Query(ctx, `SELECT m.id FROM support_mailboxes m JOIN spaces s ON s.id = m.space_id
+		WHERE m.enabled AND s.archived_at IS NULL ORDER BY m.last_polled_at NULLS FIRST`)
 	if err != nil {
 		if ctx.Err() == nil {
 			s.Log.Warn("support: list mailboxes", "error", err)

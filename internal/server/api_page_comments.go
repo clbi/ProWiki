@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
@@ -30,6 +31,10 @@ func (a *api) pageCommentRoutes(mux *http.ServeMux) {
 func (a *api) loadPageForComments(w http.ResponseWriter, r *http.Request) (auth.Principal, authz.PageAccess, pages.Page, bool) {
 	p, acc, ok := a.loadPage(w, r, false)
 	if !ok {
+		return p, acc, pages.Page{}, false
+	}
+	if acc.Archived && r.Method != http.MethodGet && !strings.HasSuffix(r.URL.Path, "/watch") {
+		httpx.WriteError(w, http.StatusForbidden, "forbidden", "this space is archived and read-only")
 		return p, acc, pages.Page{}, false
 	}
 	pg, err := pages.Get(r.Context(), a.pool, r.PathValue("id"))

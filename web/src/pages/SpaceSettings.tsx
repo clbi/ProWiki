@@ -6,6 +6,7 @@ import { TypeIcon } from '../components/ItemBits'
 import { AddPrincipal } from '../components/RestrictionsPanel'
 import { AutomationRules, GitLabSettings } from './AutomationSettings'
 import { TemplateSettings } from './TemplateSettings'
+import { SpaceLifecycle } from '../components/SpaceArchive'
 import { MailboxSettings } from './MailboxSettings'
 import { TrackerSettings } from './TrackerSettings'
 import { WebhookSettings } from './WebhookSettings'
@@ -26,7 +27,12 @@ const scoringModels: { model: ScoringModel; label: string; inputs: string[] }[] 
 
 /** Space admin settings for item types and workflows. */
 export function SpaceSettings({ spaceKey }: { spaceKey: string }) {
-  const [tab, setTab] = useState<'types' | 'workflows' | 'templates' | 'automation' | 'mailboxes' | 'gitlab' | 'sync' | 'webhooks' | 'ai' | 'export'>('types')
+  const space = useQuery(spaceQuery(spaceKey))
+  const [chosen, setTab] = useState<'types' | 'workflows' | 'templates' | 'automation' | 'mailboxes' | 'gitlab' | 'sync' | 'webhooks' | 'ai' | 'export' | 'lifecycle'>('types')
+  if (!space.data) return null
+  // Archived spaces are read-only: only archive, restore, delete and export apply.
+  const limited = !!space.data.archivedAt || space.data.myRole !== 'admin'
+  const tab = limited && chosen !== 'export' ? 'lifecycle' : chosen
   return (
     <div className="mx-auto max-w-5xl">
       <h1 className="text-2xl font-semibold tracking-tight">Space settings</h1>
@@ -43,8 +49,11 @@ export function SpaceSettings({ spaceKey }: { spaceKey: string }) {
             ['webhooks', 'Webhooks'],
             ['ai', 'AI'],
             ['export', 'Export'],
+            ['lifecycle', 'Archive and delete'],
           ] as const
-        ).map(([t, label]) => (
+        )
+          .filter(([t]) => !limited || t === 'lifecycle' || t === 'export')
+          .map(([t, label]) => (
           <button
             key={t}
             role="tab"
@@ -66,6 +75,7 @@ export function SpaceSettings({ spaceKey }: { spaceKey: string }) {
       {tab === 'webhooks' && <WebhookSettings spaceKey={spaceKey} />}
       {tab === 'ai' && <SpaceAiSettings spaceKey={spaceKey} />}
       {tab === 'export' && <SpaceExport spaceKey={spaceKey} />}
+      {tab === 'lifecycle' && <SpaceLifecycle space={space.data} />}
     </div>
   )
 }

@@ -295,7 +295,9 @@ func (a *api) itemScope(w http.ResponseWriter, r *http.Request, extra string) (i
 	}
 	filter, args := authz.ItemFilter(sc.p, "i", "s", 0)
 	where := "i.deleted_at IS NULL AND " + filter
-	if spaceID != "" {
+	if spaceID == "" {
+		where += " AND " + authz.ActiveSpace("s")
+	} else {
 		args = append(args, spaceID)
 		where += fmt.Sprintf(" AND i.space_id = $%d", len(args))
 	}

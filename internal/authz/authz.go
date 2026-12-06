@@ -87,23 +87,36 @@ var ErrForbidden = errors.New("forbidden")
 
 // SpaceRole returns the principal's effective role in a space: global admins
 // are admins everywhere; others get the highest role granted to them or to
-// one of their groups.
+// one of their groups. Archived spaces are read-only, so the role there is
+// at most viewer; use MemberRole to manage the archive itself.
 func SpaceRole(ctx context.Context, db identity.DB, p auth.Principal, spaceID string) (Role, error) {
-	if p.AI {
-		var on bool
-		err := db.QueryRow(ctx, `SELECT ai_enabled FROM spaces WHERE id = $1`, spaceID).Scan(&on)
-		if errors.Is(err, pgx.ErrNoRows) || (err == nil && !on) {
-			return RoleNone, nil
-		}
-		if err != nil {
-			return RoleNone, err
-		}
+	r, archived, err := MemberRole(ctx, db, p, spaceID)
+	if archived && r > RoleViewer {
+		r = RoleViewer
+	}
+	return r, err
+}
+
+// MemberRole is SpaceRole without the read-only limit of archived spaces,
+// and reports whether the space is archived. Only archive management, such
+// as restoring a space, and restriction bypass for space admins use it.
+func MemberRole(ctx context.Context, db identity.DB, p auth.Principal, spaceID string) (Role, bool, error) {
+	var aiOn, archived bool
+	err := db.QueryRow(ctx, `SELECT ai_enabled, archived_at IS NOT NULL FROM spaces WHERE id = $1`, spaceID).Scan(&aiOn, &archived)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return RoleNone, false, nil
+	}
+	if err != nil {
+		return RoleNone, false, err
+	}
+	if p.AI && !aiOn {
+		return RoleNone, archived, nil
 	}
 	if p.User.IsAdmin() {
-		return RoleAdmin, nil
+		return RoleAdmin, archived, nil
 	}
 	var name *string
-	err := db.QueryRow(ctx, `
+	err = db.QueryRow(ctx, `
 		SELECT role FROM space_members
 		WHERE space_id = $1 AND (
 			(principal_type = 'user' AND principal_id = $2) OR
@@ -111,14 +124,19 @@ func SpaceRole(ctx context.Context, db identity.DB, p auth.Principal, spaceID st
 		ORDER BY CASE role WHEN 'admin' THEN 3 WHEN 'editor' THEN 2 ELSE 1 END DESC
 		LIMIT 1`, spaceID, p.User.ID, groupIDs(p)).Scan(&name)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return RoleNone, nil
+		return RoleNone, archived, nil
 	}
 	if err != nil {
-		return RoleNone, err
+		return RoleNone, archived, err
 	}
 	r, _ := ParseRole(*name)
-	return effective(p, r), nil
+	return effective(p, r), archived, nil
 }
+
+// ActiveSpace returns a SQL condition that is true when the space aliased
+// as alias is not archived. Lists and search that span spaces add it, so
+// archived spaces stay out of the way until someone opens them directly.
+func ActiveSpace(alias string) string { return alias + ".archived_at IS NULL" }
 
 // effective applies limits from the credential: read-only tokens never act
 // above viewer.

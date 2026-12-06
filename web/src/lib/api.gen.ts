@@ -1044,7 +1044,19 @@ export type Space = {
   archivedAt?: string
   /** False hides the space from the assistant and MCP clients */
   aiEnabled: boolean
+  /** At most viewer while the space is archived */
   myRole?: SpaceRole
+  /** The caller may archive or restore the space */
+  canArchive?: boolean
+  /** The caller may delete the space (superadmins) */
+  canDelete?: boolean
+}
+
+export type SpaceContents = {
+  pages: number
+  items: number
+  attachments: number
+  attachmentBytes: number
 }
 
 export type SpaceRole = 'viewer' | 'editor' | 'admin'

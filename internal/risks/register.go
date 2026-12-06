@@ -36,6 +36,8 @@ func Register(ctx context.Context, db identity.DB, m Matrix, p auth.Principal, f
 	if f.SpaceID != "" {
 		args = append(args, f.SpaceID)
 		where = append(where, fmt.Sprintf("s.id = $%d", len(args)))
+	} else {
+		where = append(where, authz.ActiveSpace("s"))
 	}
 	if f.Open {
 		where = append(where, "st.category <> 'done'")

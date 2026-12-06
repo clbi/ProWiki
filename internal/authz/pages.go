@@ -26,6 +26,8 @@ type PageAccess struct {
 	CanEdit   bool
 	// Restricted is true when the page or an ancestor has any restriction.
 	Restricted bool
+	// Archived is true when the page's space is archived and so read-only.
+	Archived bool
 }
 
 // BlockedSQL returns a SQL condition that is true when the page given by
@@ -62,10 +64,15 @@ func PageAccessFor(ctx context.Context, db identity.DB, p auth.Principal, pageID
 	if err != nil {
 		return a, err
 	}
-	if a.SpaceRole, err = SpaceRole(ctx, db, p, a.SpaceID); err != nil {
+	member, archived, err := MemberRole(ctx, db, p, a.SpaceID)
+	if err != nil {
 		return a, err
 	}
-	bypass := a.SpaceRole == RoleAdmin
+	a.SpaceRole, a.Archived = member, archived
+	if archived && member > RoleViewer {
+		a.SpaceRole = RoleViewer // archived spaces are read-only
+	}
+	bypass := member == RoleAdmin
 	a.CanView = a.SpaceRole.Allows(ViewSpace) && (bypass || !viewBlocked)
 	a.CanEdit = a.CanView && a.SpaceRole.Allows(EditContent) && (bypass || !editBlocked)
 	return a, nil

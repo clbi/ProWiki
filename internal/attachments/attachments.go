@@ -254,3 +254,18 @@ func IsImage(contentType string) bool {
 	base, _, _ := mime.ParseMediaType(contentType)
 	return base == "image/png" || base == "image/jpeg" || base == "image/gif" || base == "image/webp"
 }
+
+// Purge removes stored objects for attachment ids whose rows are already
+// gone, such as after a space is deleted. Errors are logged by the caller's
+// store and otherwise ignored: a leftover object is harmless and unreachable.
+func (s Service) Purge(ctx context.Context, ids []string) (failed int) {
+	if s.Store == nil {
+		return 0
+	}
+	for _, id := range ids {
+		if err := s.Store.Delete(ctx, "attachments/"+id); err != nil {
+			failed++
+		}
+	}
+	return failed
+}

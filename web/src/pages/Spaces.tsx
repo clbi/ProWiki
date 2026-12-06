@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import clsx from 'clsx'
-import { Plus } from 'lucide-react'
+import { Archive, Plus } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
+import { ArchivedSpaces } from '../components/SpaceArchive'
 import { Button, ErrorText, Input, Select } from '../components/ui'
 import { api, type Space, type SpaceTemplate, type SpaceType } from '../lib/api'
 import { spacesQuery, spaceTypeLabel, suggestKey } from '../lib/spaces'
@@ -10,6 +11,7 @@ import { spacesQuery, spaceTypeLabel, suggestKey } from '../lib/spaces'
 export function Spaces() {
   const spaces = useQuery(spacesQuery)
   const [creating, setCreating] = useState(false)
+  const [showArchived, setShowArchived] = useState(false)
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -44,6 +46,17 @@ export function Spaces() {
       {spaces.data?.spaces.length === 0 && (
         <p className="mt-6 text-slate-600">You are not a member of any space yet.</p>
       )}
+      <section className="mt-10">
+        <button
+          type="button"
+          aria-expanded={showArchived}
+          onClick={() => setShowArchived(!showArchived)}
+          className="flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900"
+        >
+          <Archive className="size-4" aria-hidden /> {showArchived ? 'Hide archived spaces' : 'Show archived spaces'}
+        </button>
+        {showArchived && <ArchivedSpaces />}
+      </section>
     </div>
   )
 }

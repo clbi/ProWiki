@@ -94,7 +94,7 @@ func (a *api) riskView(r *http.Request, role authz.Role, m risks.Matrix, risk ri
 	p, _ := auth.PrincipalFrom(r.Context())
 	needsAdmin := risks.NeedsAdmin(m, risk)
 	can := risk.Acceptance.Status == "pending" && !p.ReadOnly &&
-		(p.User.IsAdmin() || (!needsAdmin && role.Allows(authz.AdminSpace)))
+		role.Allows(authz.AdminSpace) && (p.User.IsAdmin() || !needsAdmin)
 	return riskView{Risk: risk, CanDecide: can, NeedsAdmin: needsAdmin}
 }
 

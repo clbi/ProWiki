@@ -4,6 +4,7 @@ import clsx from 'clsx'
 import { BookOpen, ChartGantt, FileSignature, ChevronDown, ClipboardCheck, FileCheck2, KanbanSquare, LayoutDashboard, ListTodo, Repeat, Settings, ShieldAlert, ShieldCheck, Trash2, Users } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { PageTree } from '../components/PageTree'
+import { ArchivedBanner } from '../components/SpaceArchive'
 import { Button, ErrorText, Input, Select } from '../components/ui'
 import { api, type Group, type Member, type SpaceRole, type User } from '../lib/api'
 import { spaceQuery, spaceTypeLabel } from '../lib/spaces'
@@ -57,7 +58,7 @@ export function SpaceLayout({ spaceKey }: { spaceKey: string }) {
                 : []),
               ...(s.type === 'support' ? ([['/faq', 'FAQ', BookOpen]] as const) : []),
               ...(s.type === 'contracts' ? ([['/contracts', 'Contracts', FileSignature]] as const) : []),
-              ...(s.myRole === 'admin' ? ([['/settings', 'Settings', Settings]] as const) : []),
+              ...(s.myRole === 'admin' || s.canArchive || s.canDelete ? ([['/settings', 'Settings', Settings]] as const) : []),
             ] as const
           ).map(([sub, label, Icon]) => {
             const href = `/spaces/${s.key}${sub}`
@@ -87,6 +88,7 @@ export function SpaceLayout({ spaceKey }: { spaceKey: string }) {
         </div>
       </aside>
       <div className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
+        <ArchivedBanner space={s} />
         <Outlet />
       </div>
     </div>

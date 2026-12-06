@@ -326,7 +326,7 @@ func PendingFor(ctx context.Context, db identity.DB, pageIDs []string, userID st
 		SELECT p.id, p.space_id, d.title, s.key, coalesce(u.display_name, ''), d.submitted_at
 		FROM page_drafts d JOIN pages p ON p.id = d.page_id JOIN spaces s ON s.id = p.space_id
 		LEFT JOIN users u ON u.id = d.author_id
-		WHERE d.state = 'pending' AND p.deleted_at IS NULL AND p.id = ANY($1) AND d.author_id IS DISTINCT FROM $2::uuid
+		WHERE d.state = 'pending' AND p.deleted_at IS NULL AND s.archived_at IS NULL AND p.id = ANY($1) AND d.author_id IS DISTINCT FROM $2::uuid
 		ORDER BY d.submitted_at`, pageIDs, userID)
 	if err != nil {
 		return nil, err
