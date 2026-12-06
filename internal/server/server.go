@@ -206,6 +206,7 @@ func New(d Deps) http.Handler {
 		a.automationRoutes(mux)
 		a.discoveryRoutes(mux)
 		a.searchRoutes(mux)
+		a.activityRoutes(mux)
 		a.notificationRoutes(mux)
 		a.webhookRoutes(mux)
 		a.pageCommentRoutes(mux)

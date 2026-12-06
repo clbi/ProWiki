@@ -1545,6 +1545,32 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
 
+  /activity:
+    get:
+      operationId: activity
+      summary: |
+        Latest activity: recent changes to pages, items and spaces the caller can see, newest first.
+        Page and item restrictions apply; deleted content is left out. Several changes by one person
+        to one page or item within an hour are folded into one entry (count).
+      parameters:
+        - { name: space, in: query, schema: { type: string }, description: Limit to one space key }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: before, in: query, schema: { type: string }, description: The next cursor of the previous page }
+      responses:
+        "200":
+          description: One page of the feed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [entries]
+                properties:
+                  entries:
+                    type: array
+                    items: { $ref: "#/components/schemas/ActivityEntry" }
+                  next: { type: string, description: Cursor for older entries; absent at the end }
+        "400": { $ref: "#/components/responses/Error" }
+
   /search:
     get:
       operationId: search
@@ -4794,6 +4820,35 @@ components:
             properties:
               key: { type: string }
               title: { type: string }
+
+    ActivityEntry:
+      type: object
+      required: [id, at, action, objectType, title, link, spaceKey, spaceName, actor, count]
+      properties:
+        id: { type: string, format: uuid }
+        at: { type: string, format: date-time }
+        action:
+          type: string
+          example: item.transition
+          description: Audit action of the newest change, such as page.update, item.create or comment.create
+        objectType: { type: string, enum: [page, item, space] }
+        title: { type: string }
+        link: { type: string, example: /spaces/SHOP/items/SHOP-12 }
+        spaceKey: { type: string }
+        spaceName: { type: string }
+        pageId: { type: string, format: uuid }
+        itemKey: { type: string }
+        actor:
+          description: Who made the change; null for changes made by ProWiki itself
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [id, displayName]
+              properties:
+                id: { type: string, format: uuid }
+                displayName: { type: string }
+        detail: { type: string, example: To do → Done }
+        count: { type: integer, description: How many changes this entry stands for }
 
     UserRef:
       type: object

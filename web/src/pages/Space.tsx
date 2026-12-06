@@ -3,6 +3,7 @@ import { Link, Outlet, useLocation, useParams } from '@tanstack/react-router'
 import clsx from 'clsx'
 import { BookOpen, ChartGantt, FileSignature, ChevronDown, ClipboardCheck, FileCheck2, KanbanSquare, LayoutDashboard, ListTodo, Repeat, Settings, ShieldAlert, ShieldCheck, Trash2, Users } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
+import { ActivityFeed } from '../components/ActivityFeed'
 import { PageTree } from '../components/PageTree'
 import { ArchivedBanner } from '../components/SpaceArchive'
 import { Button, ErrorText, Input, Select } from '../components/ui'
@@ -112,6 +113,9 @@ export function SpaceOverview({ spaceKey }: { spaceKey: string }) {
       <p className="mt-6 rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">
         Pages are in the tree on the left. Track work under Items and Board; space admins shape item types and workflows under Settings.
       </p>
+      <div className="mt-8">
+        <ActivityFeed spaceKey={s.key} />
+      </div>
       <Members spaceKey={s.key} canManage={s.myRole === 'admin'} />
     </div>
   )

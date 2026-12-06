@@ -29,6 +29,28 @@ export type AISettings = {
   }
 }
 
+export type ActivityEntry = {
+  id: string
+  at: string
+  /** Audit action of the newest change, such as page.update, item.create or comment.create */
+  action: string
+  objectType: 'page' | 'item' | 'space'
+  title: string
+  link: string
+  spaceKey: string
+  spaceName: string
+  pageId: string
+  itemKey: string
+  /** Who made the change; null for changes made by ProWiki itself */
+  actor: null | {
+    id: string
+    displayName: string
+  }
+  detail: string
+  /** How many changes this entry stands for */
+  count: number
+}
+
 export type AdminUser = User & {
   hasPassword: boolean
   /** Identity providers the user has signed in with */

@@ -10,6 +10,7 @@ import type {
   UserRef,
 } from './api.gen'
 export type {
+  ActivityEntry,
   AdminUser,
   ApiToken,
   Attachment,
