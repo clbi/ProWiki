@@ -57,6 +57,7 @@ func (a *api) approvalView(r *http.Request, pg pages.Page, acc authz.PageAccess)
 	if v.CanApprove, err = pages.CanApprove(r.Context(), a.pool, pg, p.User.ID, p.User.IsAdmin()); err != nil {
 		return v, err
 	}
+	v.CanApprove = v.CanApprove && !acc.Archived // archived spaces are read-only
 	// Only those who edit or approve see that a draft exists.
 	if !acc.CanEdit && !v.CanApprove {
 		v.Draft = nil

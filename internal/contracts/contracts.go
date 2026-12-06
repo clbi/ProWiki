@@ -142,6 +142,8 @@ func Register(ctx context.Context, q identity.DB, p auth.Principal, spaceID stri
 	if spaceID != "" {
 		args = append(args, spaceID)
 		where = append(where, fmt.Sprintf("s.id = $%d", len(args)))
+	} else {
+		where = append(where, authz.ActiveSpace("s"))
 	}
 	rows, err := q.Query(ctx, `SELECT i.id, i.type_id, s.key || '-' || i.number, i.title, s.key, st.name, st.category, i.fields,
 			coalesce(o.id, a.id)::text, coalesce(o.display_name, a.display_name), coalesce(o.email, a.email)

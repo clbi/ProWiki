@@ -279,3 +279,115 @@ func prefixed(cols string) string {
 	}
 	return strings.Join(parts, ", ")
 }
+
+// ErrArchived is returned when an archived space is changed.
+var ErrArchived = fmt.Errorf("%w: the space is archived", identity.ErrInvalid)
+
+// ErrNotArchived is returned when restoring a space that is not archived.
+var ErrNotArchived = fmt.Errorf("%w: the space is not archived", identity.ErrInvalid)
+
+// ListArchived returns archived spaces matching the SQL filter from
+// authz.SpaceFilter, most recently archived first.
+func ListArchived(ctx context.Context, db identity.DB, filter string, args []any) ([]Space, error) {
+	rows, err := db.Query(ctx, `SELECT `+prefixed(columns)+` FROM spaces s
+		WHERE s.archived_at IS NOT NULL AND `+filter+` ORDER BY s.archived_at DESC, lower(s.name)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Space, error) { return scan(r) })
+}
+
+// Archive makes a space read-only and hides it from lists and search.
+func Archive(ctx context.Context, db identity.DB, before Space) (Space, error) {
+	if before.ArchivedAt != nil {
+		return Space{}, ErrArchived
+	}
+	after, err := scan(db.QueryRow(ctx, `UPDATE spaces SET archived_at = now(), updated_at = now()
+		WHERE id = $1 AND archived_at IS NULL RETURNING `+columns, before.ID))
+	if errors.Is(err, identity.ErrNotFound) {
+		return Space{}, ErrArchived // archived concurrently
+	}
+	if err != nil {
+		return Space{}, err
+	}
+	return after, audit.Record(ctx, db, audit.Entry{Action: "space.archive", ObjectType: "space", ObjectID: after.ID,
+		SpaceID: &after.ID, Before: before, After: after})
+}
+
+// Unarchive restores an archived space.
+func Unarchive(ctx context.Context, db identity.DB, before Space) (Space, error) {
+	if before.ArchivedAt == nil {
+		return Space{}, ErrNotArchived
+	}
+	after, err := scan(db.QueryRow(ctx, `UPDATE spaces SET archived_at = NULL, updated_at = now()
+		WHERE id = $1 AND archived_at IS NOT NULL RETURNING `+columns, before.ID))
+	if errors.Is(err, identity.ErrNotFound) {
+		return Space{}, ErrNotArchived
+	}
+	if err != nil {
+		return Space{}, err
+	}
+	return after, audit.Record(ctx, db, audit.Entry{Action: "space.unarchive", ObjectType: "space", ObjectID: after.ID,
+		SpaceID: &after.ID, Before: before, After: after})
+}
+
+// Contents counts what a space holds, shown before it is deleted and kept
+// in the audit log afterwards.
+type Contents struct {
+	Pages       int   `json:"pages"`
+	Items       int   `json:"items"`
+	Attachments int   `json:"attachments"`
+	Bytes       int64 `json:"attachmentBytes"`
+}
+
+// Count returns what the space holds, including soft-deleted pages and items.
+func Count(ctx context.Context, db identity.DB, spaceID string) (Contents, error) {
+	var c Contents
+	err := db.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM pages WHERE space_id = $1),
+		(SELECT count(*) FROM items WHERE space_id = $1),
+		(SELECT count(*) FROM attachments WHERE space_id = $1),
+		(SELECT coalesce(sum(size), 0) FROM attachments WHERE space_id = $1)`, spaceID).Scan(&c.Pages, &c.Items, &c.Attachments, &c.Bytes)
+	return c, err
+}
+
+// ErrConfirm is returned when a delete is not confirmed with the space key.
+var ErrConfirm = fmt.Errorf("%w: type the space key to confirm", identity.ErrInvalid)
+
+// Delete removes a space and everything in it: pages, items, attachments,
+// workflows, automation, integrations, members and the rest, which the
+// database removes through ON DELETE CASCADE. The audit log keeps its
+// entries and records the deletion. confirm must equal the space key.
+//
+// It returns the ids of attachments kept in object storage; the caller
+// deletes those objects after the transaction commits.
+func Delete(ctx context.Context, db identity.DB, s Space, confirm string) ([]string, error) {
+	if strings.TrimSpace(confirm) != s.Key {
+		return nil, ErrConfirm
+	}
+	// Lock the space so nothing is added while it is removed.
+	if _, err := db.Exec(ctx, `SELECT 1 FROM spaces WHERE id = $1 FOR UPDATE`, s.ID); err != nil {
+		return nil, err
+	}
+	contents, err := Count(ctx, db, s.ID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.Query(ctx, `SELECT id::text FROM attachments WHERE space_id = $1 AND storage = 's3'`, s.ID)
+	if err != nil {
+		return nil, err
+	}
+	stored, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	tag, err := db.Exec(ctx, `DELETE FROM spaces WHERE id = $1`, s.ID)
+	if err != nil {
+		return nil, fmt.Errorf("delete space: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return nil, identity.ErrNotFound
+	}
+	return stored, audit.Record(ctx, db, audit.Entry{Action: "space.delete", ObjectType: "space", ObjectID: s.ID, SpaceID: &s.ID,
+		Before: s, Metadata: map[string]any{"contents": contents}})
+}

@@ -16,6 +16,11 @@ export const spacesQuery = queryOptions({
   queryFn: () => api<{ spaces: Space[]; canCreate: boolean }>('/spaces'),
 })
 
+export const archivedSpacesQuery = queryOptions({
+  queryKey: ['archived-spaces'],
+  queryFn: () => api<{ spaces: Space[] }>('/archived-spaces').then((r) => r.spaces),
+})
+
 export const spaceQuery = (key: string) =>
   queryOptions({ queryKey: ['spaces', key], queryFn: () => api<Space>(`/spaces/${key}`) })
 

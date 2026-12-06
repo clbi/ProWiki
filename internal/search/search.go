@@ -152,13 +152,15 @@ func Search(ctx context.Context, db identity.DB, p auth.Principal, q Query) ([]R
 }
 
 // scope returns the space filter for alias s, with its arguments numbered
-// after the given ones.
+// after the given ones. Archived spaces are left out unless q names one.
 func scope(p auth.Principal, q Query, args []any) (string, []any) {
 	filter, fargs := authz.SpaceFilter(p, "s", len(args))
 	args = append(args, fargs...)
 	if q.SpaceKey != "" {
 		args = append(args, strings.ToUpper(q.SpaceKey))
 		filter += " AND s.key = $" + strconv.Itoa(len(args))
+	} else {
+		filter += " AND " + authz.ActiveSpace("s") // archived spaces only when searched directly
 	}
 	return filter, args
 }
@@ -171,6 +173,8 @@ func itemScope(p auth.Principal, q Query, args []any) (string, []any) {
 	if q.SpaceKey != "" {
 		args = append(args, strings.ToUpper(q.SpaceKey))
 		filter += " AND s.key = $" + strconv.Itoa(len(args))
+	} else {
+		filter += " AND " + authz.ActiveSpace("s") // archived spaces only when searched directly
 	}
 	return filter, args
 }

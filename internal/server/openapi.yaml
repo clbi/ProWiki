@@ -489,6 +489,89 @@ paths:
               schema: { $ref: "#/components/schemas/Space" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteSpace
+      summary: Delete a space and everything in it for good (superadmin)
+      description: >
+        Removes pages, items, attachments (including stored files), workflows,
+        automation, integrations, members and the rest. The audit log keeps its
+        entries and records the deletion. The body must repeat the space key.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm]
+              properties:
+                confirm: { type: string, description: The space key }
+      responses:
+        "204": { description: Deleted }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /spaces/{key}/archive:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+    post:
+      operationId: archiveSpace
+      summary: Archive a space (space admin). It becomes read-only and is hidden from lists and search.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Space" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /spaces/{key}/unarchive:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+    post:
+      operationId: unarchiveSpace
+      summary: Restore an archived space (space admin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Space" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /spaces/{key}/contents:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+    get:
+      operationId: getSpaceContents
+      summary: What a space holds, shown before deleting it (superadmin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SpaceContents" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /archived-spaces:
+    get:
+      operationId: listArchivedSpaces
+      summary: Archived spaces the caller can see, most recently archived first
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [spaces]
+                properties:
+                  spaces: { type: array, items: { $ref: "#/components/schemas/Space" } }
 
   /spaces/{key}/members:
     parameters:
@@ -4416,7 +4499,18 @@ components:
         updatedAt: { type: string, format: date-time }
         archivedAt: { type: string, format: date-time, x-optional: true }
         aiEnabled: { type: boolean, description: False hides the space from the assistant and MCP clients }
-        myRole: { $ref: "#/components/schemas/SpaceRole", x-optional: true }
+        myRole: { $ref: "#/components/schemas/SpaceRole", x-optional: true, description: At most viewer while the space is archived }
+        canArchive: { type: boolean, x-optional: true, description: The caller may archive or restore the space }
+        canDelete: { type: boolean, x-optional: true, description: The caller may delete the space (superadmins) }
+
+    SpaceContents:
+      type: object
+      required: [pages, items, attachments, attachmentBytes]
+      properties:
+        pages: { type: integer }
+        items: { type: integer }
+        attachments: { type: integer }
+        attachmentBytes: { type: integer }
 
     Member:
       type: object

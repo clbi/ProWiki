@@ -65,6 +65,7 @@ export type {
   RiskView,
   Scoring,
   Space,
+  SpaceContents,
   SpaceRole,
   SpaceType,
   Status,

@@ -51,6 +51,8 @@ func (a *api) handlePortfolio(w http.ResponseWriter, r *http.Request) {
 	if key := r.URL.Query().Get("space"); key != "" {
 		args = append(args, key)
 		where += fmt.Sprintf(" AND s.key = $%d", len(args))
+	} else {
+		where += " AND " + authz.ActiveSpace("s")
 	}
 	ctx := r.Context()
 	rows, err := a.pool.Query(ctx, items.SelectSQL(false)+" WHERE "+where+

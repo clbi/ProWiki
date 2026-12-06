@@ -188,7 +188,8 @@ var ErrBadToken = errors.New("invalid webhook token")
 func Verify(ctx context.Context, db identity.DB, id, token string) (Integration, error) {
 	var hash []byte
 	var enabled bool
-	err := db.QueryRow(ctx, `SELECT secret_hash, enabled FROM integrations WHERE id::text = $1 AND kind = 'gitlab'`, id).Scan(&hash, &enabled)
+	err := db.QueryRow(ctx, `SELECT i.secret_hash, i.enabled AND s.archived_at IS NULL
+		FROM integrations i JOIN spaces s ON s.id = i.space_id WHERE i.id::text = $1 AND i.kind = 'gitlab'`, id).Scan(&hash, &enabled)
 	if errors.Is(err, pgx.ErrNoRows) {
 		hashSecret(token) // same work either way
 		return Integration{}, ErrBadToken
