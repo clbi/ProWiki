@@ -59,10 +59,18 @@ test('lists my open work, upcoming activities and spaces', async () => {
     [`/wheel?year=${new Date().getFullYear()}`]: { events: [] },
     '/wheel': { events: [{ date: next, title: 'Internal audit', category: 'Audit', kind: 'recurrence', spaceKey: 'ISMS', done: false, planned: true }] },
     '/spaces': { spaces: [{ id: 's', key: 'PAY', name: 'Payments', type: 'product', description: 'Checkout' }], canCreate: true },
+    '/activity': {
+      entries: [
+        { id: 'a1', at: new Date().toISOString(), action: 'page.update', objectType: 'page', title: 'Refund policy', link: '/spaces/PAY/pages/p1', spaceKey: 'PAY', spaceName: 'Payments', pageId: 'p1', itemKey: '', actor: { id: 'u', displayName: 'Bo' }, detail: 'version 4', count: 3 },
+      ],
+    },
   })
   renderHome()
   expect(await screen.findByText('Welcome back, Ada')).toBeInTheDocument()
   expect(await screen.findByRole('link', { name: /Swish QR code/ })).toHaveAttribute('href', '/spaces/PAY/items/PAY-6')
   expect(await screen.findByText('Internal audit')).toBeInTheDocument()
   expect(await screen.findByRole('link', { name: /Payments/ })).toHaveAttribute('href', '/spaces/PAY')
+  expect(await screen.findByRole('link', { name: 'Refund policy' })).toHaveAttribute('href', '/spaces/PAY/pages/p1')
+  expect(screen.getByText('Refund policy').closest('p')).toHaveTextContent('Bo edited Refund policy (3 changes)')
+  expect(screen.getByText(/PAY · version 4 ·/)).toBeInTheDocument()
 })

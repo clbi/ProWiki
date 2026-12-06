@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { CalendarClock, CircleCheck, FolderKanban } from 'lucide-react'
+import { ActivityFeed } from '../components/ActivityFeed'
 import { PriorityIcon, StatusPill, TypeIcon } from '../components/ItemBits'
 import { api, type Item, type Meta, type PendingApproval, type WheelEvent } from '../lib/api'
 import { meQuery } from '../lib/session'
@@ -40,7 +41,7 @@ export function Home() {
   return (
     <div className="mx-auto max-w-5xl">
       <h1 className="text-2xl font-semibold tracking-tight">{name ? `Welcome back, ${name}` : 'Welcome to ProWiki'}</h1>
-      <p className="mt-1 text-slate-600">Your work, upcoming compliance activities and spaces in one place.</p>
+      <p className="mt-1 text-slate-600">Your work, upcoming compliance activities, recent changes and spaces in one place.</p>
 
       {pending.length > 0 && (
         <section className="mt-6 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm" aria-label="Waiting for your approval">
@@ -108,6 +109,10 @@ export function Home() {
             Open the annual wheel
           </Link>
         </section>
+      </div>
+
+      <div className="mt-6">
+        <ActivityFeed />
       </div>
 
       <section className="mt-6" aria-label="Spaces">
