@@ -1550,7 +1550,7 @@ paths:
       operationId: activity
       summary: |
         Latest activity: recent changes to pages, items and spaces the caller can see, newest first.
-        Page and item restrictions apply; deleted content is left out. Several changes by one person
+        Page and item restrictions apply; deleted content is left out, and archived spaces are left out unless space is given. Several changes by one person
         to one page or item within an hour are folded into one entry (count).
       parameters:
         - { name: space, in: query, schema: { type: string }, description: Limit to one space key }

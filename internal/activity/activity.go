@@ -196,6 +196,9 @@ func fetch(ctx context.Context, db identity.DB, p auth.Principal, spaceKey strin
 	if spaceKey != "" {
 		args = append(args, strings.ToUpper(spaceKey))
 		where += fmt.Sprintf(" AND s.key = $%d", len(args))
+	} else {
+		// Archived spaces stay out of the overall feed; their own feed still works.
+		where += " AND " + authz.ActiveSpace("s")
 	}
 	if cur != nil {
 		args = append(args, cur.At, cur.ID)
