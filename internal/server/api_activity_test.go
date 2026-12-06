@@ -114,6 +114,16 @@ func TestActivityAPI(t *testing.T) {
 	if s := strings.Join(paged, ", "); s != want {
 		t.Fatalf("paged feed:\n got %s\nwant %s", s, want)
 	}
+	// An archived space leaves the overall feed but keeps its own.
+	if code := owner.do("POST", "/api/v1/spaces/OPS/archive", "", nil); code != 200 && code != http.StatusNoContent {
+		t.Fatalf("archive: %d", code)
+	}
+	if s := feed(owner, ""); strings.Contains(s.summary(), "Runbook") {
+		t.Fatalf("archived space in feed: %s", s.summary())
+	}
+	if s := feed(owner, "?space=OPS").summary(); !strings.Contains(s, "page.create:Runbook") {
+		t.Fatalf("archived space own feed: %s", s)
+	}
 	if code := editor.do("GET", "/api/v1/activity?before=nope", "", nil); code != http.StatusBadRequest {
 		t.Fatalf("bad cursor: %d", code)
 	}
