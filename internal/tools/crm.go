@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/clbi/prowiki/internal/crm"
+	"github.com/clbi/prowiki/internal/authz"
 )
 
 // CRM tools. The CRM has its own access list (a CRM role granted by a
@@ -21,7 +21,7 @@ var crmTools = []Tool{
 	{
 		Name:  "crm_pipeline",
 		Title: "CRM pipeline",
-		CRM:   crm.RoleViewer,
+		CRM:   authz.CRMView,
 		Description: "Shows the sales pipeline: the deal stages in order with their win probability, number of open deals and " +
 			"open value." + crmNote,
 		Schema: object(map[string]any{}),
@@ -30,7 +30,7 @@ var crmTools = []Tool{
 	{
 		Name:        "crm_list_organizations",
 		Title:       "List CRM organizations",
-		CRM:         crm.RoleViewer,
+		CRM:         authz.CRMView,
 		Description: "Lists or searches customer organizations in the CRM, with owner, number of contacts and open deals." + crmNote,
 		Schema:      object(map[string]any{"query": str("Optional words to search names for.")}),
 		Run:         crmListOrganizations,
@@ -38,7 +38,7 @@ var crmTools = []Tool{
 	{
 		Name:        "crm_get_organization",
 		Title:       "Get CRM organization",
-		CRM:         crm.RoleViewer,
+		CRM:         authz.CRMView,
 		Description: "Reads a CRM organization with its contacts, deals and open activities. Pass its id or exact name." + crmNote,
 		Schema:      object(map[string]any{"organization": str("Organization id or name.")}, "organization"),
 		Run:         crmGetOrganization,
@@ -46,7 +46,7 @@ var crmTools = []Tool{
 	{
 		Name:        "crm_list_contacts",
 		Title:       "List CRM contacts",
-		CRM:         crm.RoleViewer,
+		CRM:         authz.CRMView,
 		Description: "Lists or searches CRM contacts (people), optionally at one organization." + crmNote,
 		Schema: object(map[string]any{
 			"query":        str("Optional words to search names and emails for."),
@@ -57,7 +57,7 @@ var crmTools = []Tool{
 	{
 		Name:  "crm_list_deals",
 		Title: "List CRM deals",
-		CRM:   crm.RoleViewer,
+		CRM:   authz.CRMView,
 		Description: "Lists deals with stage, value, probability, status, organization, contact, owner, expected close and the next " +
 			"planned activity. Filters combine." + crmNote,
 		Schema: object(map[string]any{
@@ -73,7 +73,7 @@ var crmTools = []Tool{
 	{
 		Name:        "crm_get_deal",
 		Title:       "Get CRM deal",
-		CRM:         crm.RoleViewer,
+		CRM:         authz.CRMView,
 		Description: "Reads a deal with notes and all its activities." + crmNote,
 		Schema:      object(map[string]any{"id": str("Deal id.")}, "id"),
 		Run:         crmGetDeal,
@@ -81,7 +81,7 @@ var crmTools = []Tool{
 	{
 		Name:        "crm_list_activities",
 		Title:       "List CRM activities",
-		CRM:         crm.RoleViewer,
+		CRM:         authz.CRMView,
 		Description: "Lists calls, meetings, emails, tasks and notes, open ones by due date first. Filters combine." + crmNote,
 		Schema: object(map[string]any{
 			"deal":         str("Optional deal id."),
@@ -95,7 +95,7 @@ var crmTools = []Tool{
 	{
 		Name:  "crm_save_organization",
 		Title: "Create or update CRM organization",
-		CRM:   crm.RoleEditor,
+		CRM:   authz.CRMEdit,
 		Write: true,
 		Description: "Creates an organization, or changes one when id is given. Only the fields you pass change; an empty string " +
 			"clears a field.",
@@ -113,7 +113,7 @@ var crmTools = []Tool{
 	{
 		Name:  "crm_save_contact",
 		Title: "Create or update CRM contact",
-		CRM:   crm.RoleEditor,
+		CRM:   authz.CRMEdit,
 		Write: true,
 		Description: "Creates a contact, or changes one when id is given. Only the fields you pass change; an empty string clears " +
 			"a field.",
@@ -132,7 +132,7 @@ var crmTools = []Tool{
 	{
 		Name:  "crm_save_deal",
 		Title: "Create or update CRM deal",
-		CRM:   crm.RoleEditor,
+		CRM:   authz.CRMEdit,
 		Write: true,
 		Description: "Creates a deal, or changes one when id is given: move it to another stage, mark it won or lost, change " +
 			"value or expected close. Only the fields you pass change; an empty string clears a field.",
@@ -155,7 +155,7 @@ var crmTools = []Tool{
 	{
 		Name:  "crm_save_activity",
 		Title: "Log or plan CRM activity",
-		CRM:   crm.RoleEditor,
+		CRM:   authz.CRMEdit,
 		Write: true,
 		Description: "Logs or plans a call, meeting, email, task or note on a deal, contact or organization, or changes one when " +
 			"id is given (for example done: true). Notes are logged as done.",

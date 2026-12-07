@@ -58,3 +58,12 @@ items takes its condition from `items.As(principal).Visible(items.Scope{…})`
 (not deleted, viewable space, item and type restrictions, archived spaces
 only when asked) and its hidden fields from `Caller.Hidden` or
 `HiddenByField`. Code outside `items` doesn't call `authz.ItemFilter`.
+
+## Addendum 2026-12-07: CRM access
+
+The sales CRM keeps its own access list (`crm_access`), but its roles and
+what each may do are part of this package's matrix: `authz.CRMRole`,
+`authz.CRMAllows(role, action)` and `authz.RequireCRM(ctx, db, principal,
+action)` with the actions view, edit, delete and pipeline. REST handlers,
+`/me` and the AI and MCP tool lists all use them; package `crm` does no
+access checks of its own.

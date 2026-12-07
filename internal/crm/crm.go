@@ -4,6 +4,8 @@
 //
 // The CRM is separate from spaces and has its own access list. Nobody,
 // not even an admin, sees it until a superadmin grants them a CRM role.
+// The roles and what each may do live in package authz (authz.RequireCRM);
+// the functions here do no access checks of their own.
 package crm
 
 import (
@@ -18,39 +20,10 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/clbi/prowiki/internal/audit"
+	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/identity"
 	"github.com/clbi/prowiki/internal/items"
 )
-
-// CRM roles, from least to most.
-const (
-	// RoleViewer reads everything in the CRM.
-	RoleViewer = "viewer"
-	// RoleEditor also adds and changes organizations, contacts, deals and
-	// activities.
-	RoleEditor = "editor"
-	// RoleManager also deletes records and changes the pipeline stages.
-	RoleManager = "manager"
-)
-
-// ValidRole reports whether r is a CRM role.
-func ValidRole(r string) bool { return r == RoleViewer || r == RoleEditor || r == RoleManager }
-
-// Allows reports whether a user with role has at least role min. An empty
-// role is no access.
-func Allows(role, min string) bool { return rank(role) > 0 && rank(role) >= rank(min) }
-
-func rank(r string) int {
-	switch r {
-	case RoleViewer:
-		return 1
-	case RoleEditor:
-		return 2
-	case RoleManager:
-		return 3
-	}
-	return 0
-}
 
 // DB is satisfied by pgx.Tx, *pgxpool.Pool and *pgx.Conn.
 type DB = identity.DB
@@ -169,12 +142,12 @@ type Access struct {
 	GrantedAt time.Time `json:"grantedAt"`
 }
 
-// RoleOf returns the user's CRM role, or "" when they have none. Disabled
-// users have none.
-func RoleOf(ctx context.Context, db DB, userID string) (string, error) {
+// roleOf returns the user's CRM role, or "" when they have none. Access
+// checks use authz.CRMRole.
+func roleOf(ctx context.Context, db DB, userID string) (string, error) {
 	var role string
 	err := db.QueryRow(ctx, `SELECT a.role FROM crm_access a JOIN users u ON u.id = a.user_id
-		WHERE a.user_id = $1 AND u.status = 'active'`, userID).Scan(&role)
+		WHERE a.user_id = $1`, userID).Scan(&role)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
@@ -195,15 +168,16 @@ func ListAccess(ctx context.Context, db DB) ([]Access, error) {
 	})
 }
 
-// Grant gives a user a CRM role, or changes it.
+// Grant gives a user a CRM role, or changes it. Only superadmins grant
+// CRM roles; callers check that.
 func Grant(ctx context.Context, tx DB, userID, role, by string) error {
-	if !ValidRole(role) {
+	if !authz.ValidCRMRole(role) {
 		return invalid("role must be viewer, editor or manager")
 	}
 	if !validID(userID) {
 		return ErrNotFound
 	}
-	before, err := RoleOf(ctx, tx, userID)
+	before, err := roleOf(ctx, tx, userID)
 	if err != nil {
 		return err
 	}

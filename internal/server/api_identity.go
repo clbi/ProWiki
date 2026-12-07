@@ -11,7 +11,6 @@ import (
 
 	"github.com/clbi/prowiki/internal/auth"
 	"github.com/clbi/prowiki/internal/authz"
-	"github.com/clbi/prowiki/internal/crm"
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/identity"
@@ -42,7 +41,7 @@ func (a *api) handleMe(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	crmRole, err := crm.RoleOf(r.Context(), a.pool, p.User.ID)
+	crmRole, err := authz.CRMRole(r.Context(), a.pool, p)
 	if err != nil {
 		a.fail(w, r, err)
 		return
