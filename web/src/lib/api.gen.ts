@@ -198,6 +198,12 @@ export type ControlLink = {
 
 export type ControlLinkKind = 'mitigates' | 'evidence' | 'policy'
 
+/** Any ControlInput properties to change, and requirement ids to add to or remove from the mapping. */
+export type ControlPatch = ControlInput & {
+  addRequirementIds: string[]
+  removeRequirementIds: string[]
+}
+
 /** A control linked to an item */
 export type ControlRef = {
   id: string

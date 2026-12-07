@@ -415,7 +415,7 @@ type itemView struct {
 	Watching bool `json:"watching"`
 	Watchers int  `json:"watchers"`
 	// Risk assessment, for items of risk types.
-	Risk *riskView `json:"risk,omitempty"`
+	Risk *risks.View `json:"risk,omitempty"`
 	// Controls linked to the item (mitigating a risk, or with the item as evidence).
 	Controls []controls.ControlRef `json:"controls"`
 	// Restricted is set when the item or its type is limited to some users and groups.
@@ -489,7 +489,7 @@ func (a *api) writeItem(w http.ResponseWriter, r *http.Request, p auth.Principal
 		a.fail(w, r, err)
 		return
 	}
-	var risk *riskView
+	var risk *risks.View
 	if typ.Risk {
 		m, err := risks.GetMatrix(ctx, a.pool)
 		if err != nil {
@@ -501,7 +501,7 @@ func (a *api) writeItem(w http.ResponseWriter, r *http.Request, p auth.Principal
 			a.fail(w, r, err)
 			return
 		}
-		v := a.riskView(r, role, m, rk)
+		v := risks.ViewOf(p, role, m, rk)
 		risk = &v
 	}
 	ctrlFilter, ctrlArgs := authz.SpaceFilter(p, "s", 0)

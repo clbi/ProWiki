@@ -1,10 +1,8 @@
 package server
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 
 	"github.com/jackc/pgx/v5"
 
@@ -14,7 +12,6 @@ import (
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/identity"
-	"github.com/clbi/prowiki/internal/items"
 	"github.com/clbi/prowiki/internal/recurrences"
 )
 
@@ -33,6 +30,7 @@ func (a *api) controlRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/spaces/{key}/controls", a.handleCreateControl)
 	mux.HandleFunc("GET /api/v1/controls/{id}", a.handleGetControl)
 	mux.HandleFunc("PUT /api/v1/controls/{id}", a.handleUpdateControl)
+	mux.HandleFunc("PATCH /api/v1/controls/{id}", a.handlePatchControl)
 	mux.HandleFunc("DELETE /api/v1/controls/{id}", a.handleDeleteControl)
 	mux.HandleFunc("POST /api/v1/controls/{id}/links", a.handleAddControlLink)
 	mux.HandleFunc("DELETE /api/v1/controls/{id}/links/{link}", a.handleRemoveControlLink)
@@ -186,47 +184,6 @@ func (a *api) handleSearchRequirements(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"requirements": nonNil(list)})
 }
 
-// visibleLinks drops links to items and pages the caller cannot see.
-func (a *api) visibleLinks(r *http.Request, p auth.Principal, list []controls.Control) error {
-	roles := map[string]bool{}
-	var pageIDs, itemIDs []string
-	for _, c := range list {
-		for _, l := range c.Links {
-			if l.PageID != nil {
-				pageIDs = append(pageIDs, *l.PageID)
-			}
-			if l.ItemID != nil {
-				itemIDs = append(itemIDs, *l.ItemID)
-			}
-			if _, done := roles[l.SpaceID]; !done {
-				role, err := authz.SpaceRole(r.Context(), a.pool, p, l.SpaceID)
-				if err != nil {
-					return err
-				}
-				roles[l.SpaceID] = role.Allows(authz.ViewSpace)
-			}
-		}
-	}
-	pagesOK, err := authz.VisiblePages(r.Context(), a.pool, p, pageIDs)
-	if err != nil {
-		return err
-	}
-	itemsOK, err := authz.VisibleItems(r.Context(), a.pool, p, itemIDs)
-	if err != nil {
-		return err
-	}
-	for i := range list {
-		kept := list[i].Links[:0]
-		for _, l := range list[i].Links {
-			if roles[l.SpaceID] && (l.PageID == nil || pagesOK[*l.PageID]) && (l.ItemID == nil || itemsOK[*l.ItemID]) {
-				kept = append(kept, l)
-			}
-		}
-		list[i].Links = kept
-	}
-	return nil
-}
-
 func (a *api) handleListControls(w http.ResponseWriter, r *http.Request) {
 	p, s, role, ok := a.loadSpace(w, r, authz.ViewSpace)
 	if !ok {
@@ -234,7 +191,7 @@ func (a *api) handleListControls(w http.ResponseWriter, r *http.Request) {
 	}
 	list, err := controls.List(r.Context(), a.pool, s.ID)
 	if err == nil {
-		err = a.visibleLinks(r, p, list)
+		err = controls.As(p).VisibleLinks(r.Context(), a.pool, list)
 	}
 	if err != nil {
 		a.fail(w, r, err)
@@ -254,10 +211,8 @@ func (a *api) handleCreateControl(w http.ResponseWriter, r *http.Request) {
 	}
 	var c controls.Control
 	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) (err error) {
-		if c, err = controls.Create(r.Context(), tx, s.ID, p.User.ID, in); err != nil {
-			return err
-		}
-		return recurrences.SyncControlTests(r.Context(), tx, c.ID, in.ScheduleTests, p.User.ID, today())
+		c, err = controls.As(p).Create(r.Context(), tx, s.ID, in, today())
+		return err
 	}); err != nil {
 		a.fail(w, r, err)
 		return
@@ -285,31 +240,18 @@ func (a *api) runControlTests(r *http.Request, controlID string, enabled bool) {
 	}
 }
 
-// loadControl returns a control in a space where the caller may do action.
-func (a *api) loadControl(w http.ResponseWriter, r *http.Request, action authz.Action) (auth.Principal, controls.Control, bool) {
+// openControl opens the control in the {id} path value for the caller.
+func (a *api) openControl(w http.ResponseWriter, r *http.Request) (auth.Principal, controls.Opened, bool) {
 	p, ok := requireUser(w, r)
 	if !ok {
-		return p, controls.Control{}, false
+		return p, controls.Opened{}, false
 	}
-	c, err := controls.Get(r.Context(), a.pool, r.PathValue("id"))
+	o, err := controls.As(p).Open(r.Context(), a.pool, r.PathValue("id"))
 	if err != nil {
 		a.fail(w, r, err)
-		return p, c, false
+		return p, o, false
 	}
-	role, err := authz.SpaceRole(r.Context(), a.pool, p, c.SpaceID)
-	if err != nil {
-		a.fail(w, r, err)
-		return p, c, false
-	}
-	if !role.Allows(authz.ViewSpace) {
-		a.fail(w, r, authz.ErrForbidden)
-		return p, c, false
-	}
-	if !role.Allows(action) {
-		httpx.WriteError(w, http.StatusForbidden, "forbidden", "you do not have permission to change controls in "+c.SpaceKey)
-		return p, c, false
-	}
-	return p, c, true
+	return p, o, true
 }
 
 func (a *api) writeControl(w http.ResponseWriter, r *http.Request, p auth.Principal, id string, status int) {
@@ -319,7 +261,7 @@ func (a *api) writeControl(w http.ResponseWriter, r *http.Request, p auth.Princi
 		return
 	}
 	list := []controls.Control{c}
-	if err := a.visibleLinks(r, p, list); err != nil {
+	if err := controls.As(p).VisibleLinks(r.Context(), a.pool, list); err != nil {
 		a.fail(w, r, err)
 		return
 	}
@@ -327,15 +269,15 @@ func (a *api) writeControl(w http.ResponseWriter, r *http.Request, p auth.Princi
 }
 
 func (a *api) handleGetControl(w http.ResponseWriter, r *http.Request) {
-	p, c, ok := a.loadControl(w, r, authz.ViewSpace)
+	p, o, ok := a.openControl(w, r)
 	if !ok {
 		return
 	}
-	a.writeControl(w, r, p, c.ID, http.StatusOK)
+	a.writeControl(w, r, p, o.ID, http.StatusOK)
 }
 
 func (a *api) handleUpdateControl(w http.ResponseWriter, r *http.Request) {
-	p, c, ok := a.loadControl(w, r, authz.EditContent)
+	p, o, ok := a.openControl(w, r)
 	if !ok {
 		return
 	}
@@ -344,24 +286,44 @@ func (a *api) handleUpdateControl(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
-		if _, err := controls.Update(r.Context(), tx, c, in); err != nil {
-			return err
-		}
-		return recurrences.SyncControlTests(r.Context(), tx, c.ID, in.ScheduleTests, p.User.ID, today())
+		_, err := o.Update(r.Context(), tx, in, today())
+		return err
 	}); err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	a.runControlTests(r, c.ID, in.ScheduleTests)
-	a.writeControl(w, r, p, c.ID, http.StatusOK)
+	a.runControlTests(r, o.ID, in.ScheduleTests)
+	a.writeControl(w, r, p, o.ID, http.StatusOK)
 }
 
-func (a *api) handleDeleteControl(w http.ResponseWriter, r *http.Request) {
-	_, c, ok := a.loadControl(w, r, authz.EditContent)
+// handlePatchControl changes only what the body names; see controls.Patch.
+func (a *api) handlePatchControl(w http.ResponseWriter, r *http.Request) {
+	p, o, ok := a.openControl(w, r)
 	if !ok {
 		return
 	}
-	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error { return controls.Delete(r.Context(), tx, c) }); err != nil {
+	var patch controls.Patch
+	if !httpx.DecodeJSON(w, r, &patch) {
+		return
+	}
+	var in controls.Input
+	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) (err error) {
+		_, in, err = o.Patch(r.Context(), tx, patch, today())
+		return err
+	}); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.runControlTests(r, o.ID, in.ScheduleTests)
+	a.writeControl(w, r, p, o.ID, http.StatusOK)
+}
+
+func (a *api) handleDeleteControl(w http.ResponseWriter, r *http.Request) {
+	_, o, ok := a.openControl(w, r)
+	if !ok {
+		return
+	}
+	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error { return o.Delete(r.Context(), tx) }); err != nil {
 		a.fail(w, r, err)
 		return
 	}
@@ -369,7 +331,7 @@ func (a *api) handleDeleteControl(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) handleAddControlLink(w http.ResponseWriter, r *http.Request) {
-	p, c, ok := a.loadControl(w, r, authz.EditContent)
+	p, o, ok := a.openControl(w, r)
 	if !ok {
 		return
 	}
@@ -381,66 +343,27 @@ func (a *api) handleAddControlLink(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &body) {
 		return
 	}
-	var itemID, pageID *string
-	switch {
-	case body.Item != "" && body.PageID == "":
-		it, err := items.GetByKey(r.Context(), a.pool, strings.ToUpper(strings.TrimSpace(body.Item)))
-		if err == nil {
-			_, err = authz.Require(r.Context(), a.pool, p, it.SpaceID, authz.ViewSpace)
-		}
-		if err == nil {
-			if ok, verr := authz.CanViewItem(r.Context(), a.pool, p, it.ID); verr != nil || !ok {
-				err = verr
-				if err == nil {
-					err = authz.ErrForbidden
-				}
-			}
-		}
-		if errors.Is(err, identity.ErrNotFound) || errors.Is(err, authz.ErrForbidden) {
-			httpx.WriteError(w, http.StatusBadRequest, "invalid", "item "+body.Item+" not found")
-			return
-		}
-		if err != nil {
-			a.fail(w, r, err)
-			return
-		}
-		itemID = &it.ID
-	case body.PageID != "" && body.Item == "":
-		access, err := authz.PageAccessFor(r.Context(), a.pool, p, body.PageID)
-		if err != nil && !errors.Is(err, identity.ErrNotFound) {
-			a.fail(w, r, err)
-			return
-		}
-		if err != nil || !access.CanView {
-			httpx.WriteError(w, http.StatusBadRequest, "invalid", "page not found")
-			return
-		}
-		pageID = &body.PageID
-	default:
-		httpx.WriteError(w, http.StatusBadRequest, "invalid", "give either an item key or a page id")
-		return
-	}
 	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
-		return controls.AddLink(r.Context(), tx, c, body.Kind, itemID, pageID, p.User.ID)
+		return o.Link(r.Context(), tx, body.Kind, body.Item, body.PageID)
 	}); err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	a.writeControl(w, r, p, c.ID, http.StatusOK)
+	a.writeControl(w, r, p, o.ID, http.StatusOK)
 }
 
 func (a *api) handleRemoveControlLink(w http.ResponseWriter, r *http.Request) {
-	p, c, ok := a.loadControl(w, r, authz.EditContent)
+	p, o, ok := a.openControl(w, r)
 	if !ok {
 		return
 	}
 	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
-		return controls.RemoveLink(r.Context(), tx, c, r.PathValue("link"))
+		return o.Unlink(r.Context(), tx, r.PathValue("link"))
 	}); err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	a.writeControl(w, r, p, c.ID, http.StatusOK)
+	a.writeControl(w, r, p, o.ID, http.StatusOK)
 }
 
 func (a *api) soaFramework(w http.ResponseWriter, r *http.Request) (controls.Framework, bool) {
