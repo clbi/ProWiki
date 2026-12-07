@@ -75,7 +75,7 @@ func TestRegistryMatchesAPI(t *testing.T) {
 func TestRegistryMatchesDatabase(t *testing.T) {
 	pool := testdb.New(t)
 	var def string
-	if err := pool.QueryRow(context.Background(), `SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'spaces_type_check'`).Scan(&def); err != nil {
+	if err := pool.QueryRow(context.Background(), `SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'spaces_type_check' AND conrelid = 'spaces'::regclass`).Scan(&def); err != nil {
 		t.Fatal(err)
 	}
 	var inDB []string
