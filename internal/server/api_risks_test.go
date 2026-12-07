@@ -150,3 +150,43 @@ func TestRisks(t *testing.T) {
 		t.Fatalf("outsider filters by space: %d", code)
 	}
 }
+
+// A risk assessment is a change to its item: it shows in the item's
+// history and in the activity feed.
+func TestRiskAssessmentIsAnItemChange(t *testing.T) {
+	h := newAPI(t)
+	ciso := devLogin(t, h, "ciso@example.com")
+	ciso.do("POST", "/api/v1/spaces", `{"key":"ISMS","name":"ISMS","type":"management-system"}`, nil)
+	ciso.do("POST", "/api/v1/spaces/ISMS/items", `{"type":"risk","title":"Ransomware on file servers"}`, nil)
+	if code := ciso.do("PUT", "/api/v1/items/ISMS-1/risk", `{"likelihood":3,"impact":4,"treatment":"mitigate"}`, nil); code != http.StatusOK {
+		t.Fatalf("assess: %d", code)
+	}
+
+	var hist struct {
+		History []struct{ Changes []struct{ Field string } }
+	}
+	ciso.do("GET", "/api/v1/items/ISMS-1/history", "", &hist)
+	fields := map[string]bool{}
+	for _, e := range hist.History {
+		for _, c := range e.Changes {
+			fields[c.Field] = true
+		}
+	}
+	for _, f := range []string{"risk.likelihood", "risk.impact", "risk.treatment"} {
+		if !fields[f] {
+			t.Errorf("history lacks %s: %v", f, fields)
+		}
+	}
+
+	var feed struct {
+		Entries []struct{ Action, ItemKey string }
+	}
+	ciso.do("GET", "/api/v1/activity", "", &feed)
+	found := false
+	for _, e := range feed.Entries {
+		found = found || (e.Action == "risk.update" && e.ItemKey == "ISMS-1")
+	}
+	if !found {
+		t.Fatalf("activity feed lacks the assessment: %+v", feed.Entries)
+	}
+}

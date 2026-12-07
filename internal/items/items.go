@@ -16,8 +16,6 @@ import (
 	"github.com/clbi/prowiki/internal/audit"
 	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/identity"
-	"github.com/clbi/prowiki/internal/notify"
-	"github.com/clbi/prowiki/internal/outbound"
 	"github.com/clbi/prowiki/internal/pages"
 )
 
@@ -285,26 +283,11 @@ func Create(ctx context.Context, db identity.DB, spaceID, reporterID string, n N
 	if err != nil {
 		return Item{}, err
 	}
-	if err := addHistory(ctx, db, id, []Change{{Field: "created", To: it.Key}}); err != nil {
-		return Item{}, err
-	}
 	if err := createFollowUps(ctx, db, typ, it, nil, reporterID); err != nil {
 		return Item{}, err
 	}
-	if err := onCreated(ctx, db, typ, it); err != nil {
-		return Item{}, err
-	}
-	if err := runChangeHooks(ctx, db, it, ChangeCreated, nil); err != nil {
-		return Item{}, err
-	}
-	if err := emit(ctx, db, it, TriggerCreated, nil); err != nil {
-		return Item{}, err
-	}
-	if err := outbound.Emit(ctx, db, spaceID, "item.created", map[string]any{"item": it}); err != nil {
-		return Item{}, err
-	}
-	return it, audit.Record(ctx, db, audit.Entry{Action: "item.create", ObjectType: "item", ObjectID: id, SpaceID: &spaceID,
-		After: map[string]any{"key": it.Key, "type": typ.Key, "title": it.Title, "status": status.Name}})
+	return it, Record(ctx, db, ItemChange{Kind: ChangeCreated, Item: it, Type: &typ,
+		Changes: []Change{{Field: "created", To: it.Key}}})
 }
 
 // ErrVersionConflict is returned when an item changed since the caller read it.
@@ -504,9 +487,6 @@ func Update(ctx context.Context, db identity.DB, id string, patch Patch) (Item, 
 	if _, err := db.Exec(ctx, `UPDATE items SET `+strings.Join(sets, ", ")+`, version = version + 1, updated_at = now() WHERE id = $1`, args...); err != nil {
 		return Item{}, fmt.Errorf("update item: %w", err)
 	}
-	if err := addHistory(ctx, db, id, changes); err != nil {
-		return Item{}, err
-	}
 	after, err := Get(ctx, db, id)
 	if err != nil {
 		return Item{}, err
@@ -514,25 +494,7 @@ func Update(ctx context.Context, db identity.DB, id string, patch Patch) (Item, 
 	if err := createFollowUps(ctx, db, typ, after, before.Fields, actorID(ctx)); err != nil {
 		return Item{}, err
 	}
-	if refID(after.Assignee) != refID(before.Assignee) {
-		if err := onAssigned(ctx, db, after); err != nil {
-			return Item{}, err
-		}
-	}
-	if len(changes) > 0 {
-		if err := outbound.Emit(ctx, db, after.SpaceID, "item.updated", map[string]any{"item": after, "changes": changes}); err != nil {
-			return Item{}, err
-		}
-		fields := make([]string, len(changes))
-		for i, c := range changes {
-			fields[i] = c.Field
-		}
-		if err := runChangeHooks(ctx, db, after, ChangeUpdated, fields); err != nil {
-			return Item{}, err
-		}
-	}
-	return after, audit.Record(ctx, db, audit.Entry{Action: "item.update", ObjectType: "item", ObjectID: id, SpaceID: &before.SpaceID,
-		Metadata: map[string]any{"key": after.Key, "changes": changes}})
+	return after, Record(ctx, db, ItemChange{Kind: ChangeUpdated, Item: after, Before: &before, Changes: changes})
 }
 
 // Move moves an item to another status of its workflow, if a
@@ -591,32 +553,12 @@ func Move(ctx context.Context, db identity.DB, id, toStatus string, role authz.R
 	if err != nil {
 		return Item{}, err
 	}
-	if err := addHistory(ctx, db, id, []Change{{"status", it.StatusName, to.Name}}); err != nil {
-		return Item{}, err
-	}
 	after, err := Get(ctx, db, id)
 	if err != nil {
 		return Item{}, err
 	}
-	for _, h := range transitionHooks {
-		if err := h(ctx, db, after); err != nil {
-			return Item{}, err
-		}
-	}
-	if err := runChangeHooks(ctx, db, after, ChangeTransitioned, []string{"status"}); err != nil {
-		return Item{}, err
-	}
-	if err := outbound.Emit(ctx, db, after.SpaceID, "item.transitioned", map[string]any{"item": after, "from": it.StatusName, "to": to.Name}); err != nil {
-		return Item{}, err
-	}
-	if err := emit(ctx, db, after, TriggerTransitioned, map[string]any{"from": it.StatusName, "to": to.Name}); err != nil {
-		return Item{}, err
-	}
-	if err := notifyWatchers(ctx, db, after, notify.KindStatus, "moved it from "+it.StatusName+" to "+to.Name); err != nil {
-		return Item{}, err
-	}
-	return after, audit.Record(ctx, db, audit.Entry{Action: "item.transition", ObjectType: "item", ObjectID: id, SpaceID: &it.SpaceID,
-		Before: map[string]any{"status": it.StatusName}, After: map[string]any{"status": to.Name}, Metadata: map[string]any{"key": it.Key}})
+	return after, Record(ctx, db, ItemChange{Kind: ChangeTransitioned, Item: after, Before: &it,
+		Changes: []Change{{"status", it.StatusName, to.Name}}})
 }
 
 func missingForTransition(it Item, required []string) []string {
@@ -724,11 +666,7 @@ func Delete(ctx context.Context, db identity.DB, id string) error {
 	if _, err := db.Exec(ctx, `UPDATE items SET parent_id = NULL WHERE parent_id = $1`, id); err != nil {
 		return err
 	}
-	if err := outbound.Emit(ctx, db, it.SpaceID, "item.deleted", map[string]any{"item": map[string]any{"id": it.ID, "key": it.Key, "title": it.Title}}); err != nil {
-		return err
-	}
-	return audit.Record(ctx, db, audit.Entry{Action: "item.delete", ObjectType: "item", ObjectID: id, SpaceID: &it.SpaceID,
-		Before: map[string]any{"key": it.Key, "title": it.Title}})
+	return Record(ctx, db, ItemChange{Kind: ChangeDeleted, Item: it})
 }
 
 // Children returns the direct children of an item.

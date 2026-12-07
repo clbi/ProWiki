@@ -470,14 +470,17 @@ func init() {
 }
 
 // onChange queues a push when a synced item changes, or when a new item's
-// type is sent to a tracker automatically.
-func onChange(ctx context.Context, db identity.DB, it items.Item, change string, fields []string) error {
+// type is sent to a tracker automatically. Deletes and comments are not
+// sent: a deleted item's issue stays as it is in the tracker.
+func onChange(ctx context.Context, db identity.DB, c items.ItemChange) error {
 	// Changes made by the sync itself, and bulk changes such as an import,
 	// are not sent.
 	if v, _ := ctx.Value(fromSyncKey{}).(bool); v || outbound.Quiet(ctx) {
 		return nil
 	}
-	if change == items.ChangeCreated {
+	it := c.Item
+	switch c.Kind {
+	case items.ChangeCreated:
 		var connID string
 		err := db.QueryRow(ctx, `SELECT id FROM tracker_connections WHERE space_id = $1 AND enabled AND $2 = ANY (auto_types)
 			ORDER BY created_at LIMIT 1`, it.SpaceID, it.TypeKey).Scan(&connID)
@@ -488,10 +491,14 @@ func onChange(ctx context.Context, db identity.DB, it items.Item, change string,
 			return err
 		}
 		return jobs.Enqueue(ctx, db, JobPush, pushJob{ItemID: it.ID, ConnectionID: connID})
-	}
-	if change == items.ChangeUpdated && !slices.ContainsFunc(fields, func(f string) bool {
-		return f == "title" || f == "description" || f == "labels"
-	}) {
+	case items.ChangeUpdated:
+		if !slices.ContainsFunc(c.Fields(), func(f string) bool {
+			return f == "title" || f == "description" || f == "labels"
+		}) {
+			return nil
+		}
+	case items.ChangeTransitioned:
+	default:
 		return nil
 	}
 	var linked bool

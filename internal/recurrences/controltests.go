@@ -78,7 +78,14 @@ func SyncControlTests(ctx context.Context, tx pgx.Tx, controlID string, enabled 
 	return err
 }
 
-func init() { items.OnTransition(OnItemDone) }
+func init() {
+	items.OnChange(func(ctx context.Context, tx identity.DB, c items.ItemChange) error {
+		if c.Kind != items.ChangeTransitioned {
+			return nil
+		}
+		return OnItemDone(ctx, tx, c.Item)
+	})
+}
 
 // testResults maps a control test's result field to the control's effectiveness.
 var testResults = map[string]string{"Pass": "effective", "Pass with remarks": "partially_effective", "Fail": "ineffective"}

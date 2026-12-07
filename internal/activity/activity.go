@@ -24,6 +24,7 @@ import (
 var actions = []string{
 	"page.create", "page.update", "page.move", "page.restore", "page.approved", "page.labels", "page.properties",
 	"item.create", "item.update", "item.transition", "item.promote",
+	"risk.update", "risk.acceptance.approve", "risk.acceptance.reject",
 	"comment.create",
 	"space.create", "space.update",
 }
