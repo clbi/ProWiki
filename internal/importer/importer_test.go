@@ -16,6 +16,7 @@ import (
 	"github.com/clbi/prowiki/internal/importer"
 	"github.com/clbi/prowiki/internal/items"
 	"github.com/clbi/prowiki/internal/spaces"
+	"github.com/clbi/prowiki/internal/spacetypes"
 	"github.com/clbi/prowiki/internal/testdb"
 )
 
@@ -128,7 +129,7 @@ func TestImport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := items.SeedDefaults(ctx, pool, sp.ID, sp.Type); err != nil {
+	if err := spacetypes.SeedItems(ctx, pool, sp); err != nil {
 		t.Fatal(err)
 	}
 	srv := fakeAtlassian(t)

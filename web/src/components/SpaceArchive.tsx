@@ -4,7 +4,8 @@ import { Archive, ArchiveRestore, Trash2 } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { api, type Space, type SpaceContents } from '../lib/api'
 import { formatSize } from '../lib/attachments'
-import { archivedSpacesQuery, spaceTypeLabel } from '../lib/spaces'
+import { archivedSpacesQuery } from '../lib/spaces'
+import { SpaceTypeName } from './SpaceTypeName'
 import { Button, ErrorText, Input } from './ui'
 
 function useArchive(space: Space) {
@@ -175,7 +176,7 @@ function ArchivedRow({ space }: { space: Space }) {
       <Link to="/spaces/$key" params={{ key: space.key }} className="flex min-w-0 flex-1 items-center gap-2 hover:underline">
         <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs font-semibold text-slate-600">{space.key}</span>
         <span className="truncate font-medium">{space.name}</span>
-        <span className="text-xs text-slate-500">{spaceTypeLabel[space.type]}</span>
+        <span className="text-xs text-slate-500"><SpaceTypeName type={space.type} /></span>
       </Link>
       {space.archivedAt && <span className="text-xs text-slate-500">Archived {new Date(space.archivedAt).toLocaleDateString()}</span>}
       {space.canArchive && (

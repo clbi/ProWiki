@@ -70,6 +70,7 @@ export type {
   SpaceContents,
   SpaceRole,
   SpaceType,
+  SpaceTypeInfo,
   Status,
   TemplateProperties,
   Transition,

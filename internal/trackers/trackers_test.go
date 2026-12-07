@@ -21,6 +21,7 @@ import (
 	"github.com/clbi/prowiki/internal/jobs"
 	"github.com/clbi/prowiki/internal/secretbox"
 	"github.com/clbi/prowiki/internal/spaces"
+	"github.com/clbi/prowiki/internal/spacetypes"
 	"github.com/clbi/prowiki/internal/testdb"
 	"github.com/clbi/prowiki/internal/trackers"
 )
@@ -107,7 +108,7 @@ func TestGitLabSync(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := items.SeedDefaults(ctx, pool, sp.ID, sp.Type); err != nil {
+	if err := spacetypes.SeedItems(ctx, pool, sp); err != nil {
 		t.Fatal(err)
 	}
 	fake := &fakeGitLab{issues: map[int]map[string]any{}}

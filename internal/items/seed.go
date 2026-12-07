@@ -196,16 +196,22 @@ func simpleWorkflow() Workflow {
 	}
 }
 
-// SeedDefaults gives a new space a workflow and item types that suit its
-// type (spec 4.4: initiative > epic > story > task in product spaces).
-// Admins can change everything afterwards.
-func SeedDefaults(ctx context.Context, db identity.DB, spaceID, spaceType string) error {
-	var wf Workflow
-	var types []ItemType
-	switch spaceType {
-	case "product":
-		wf = deliveryWorkflow()
-		types = []ItemType{
+// Kit is the workflow and item types a new space starts with. Space types
+// (package spacetypes) pick one; admins can change everything afterwards.
+type Kit struct {
+	Workflow Workflow
+	Types    []ItemType
+	// Before and After seed extra types with workflows of their own,
+	// before or after the kit's types.
+	Before, After []func(ctx context.Context, db identity.DB, spaceID string) error
+}
+
+// ProductKit is for product development (spec 4.4: initiative > epic >
+// story > task), with discovery ideas.
+func ProductKit() Kit {
+	return Kit{
+		Workflow: deliveryWorkflow(),
+		Types: []ItemType{
 			{Key: "initiative", Name: "Initiative", Color: "violet", Level: 3},
 			{Key: "epic", Name: "Epic", Color: "blue", Level: 2},
 			{Key: "story", Name: "Story", Color: "green", Level: 1, Fields: []FieldDef{
@@ -218,10 +224,16 @@ func SeedDefaults(ctx context.Context, db identity.DB, spaceID, spaceType string
 			riskType(),
 			{Key: "milestone", Name: "Milestone", Color: "pink", Milestone: true,
 				Description: "A date to hit, such as a release or a launch. Shows as a diamond on the timeline."},
-		}
-	case "management-system":
-		wf = processWorkflow()
-		types = []ItemType{
+		},
+		After: []func(context.Context, identity.DB, string) error{SeedDiscovery},
+	}
+}
+
+// ManagementSystemKit is for ISMS, PIMS and other management systems.
+func ManagementSystemKit() Kit {
+	return Kit{
+		Workflow: processWorkflow(),
+		Types: []ItemType{
 			{Key: "task", Name: "Task", Color: "sky"},
 			{Key: "nonconformity", Name: "Nonconformity", Color: "orange", Fields: []FieldDef{
 				{Key: "severity", Name: "Severity", Type: "select", Options: []string{"Observation", "Minor", "Major"}, Required: true},
@@ -237,41 +249,55 @@ func SeedDefaults(ctx context.Context, db identity.DB, spaceID, spaceType string
 				{Key: "result", Name: "Result", Type: "select", Options: []string{"Pass", "Pass with remarks", "Fail"}},
 				{Key: "test_notes", Name: "Test notes", Type: "text"},
 			}},
-		}
-	case "vendors":
-		// Package vendors adds the vendor register, assessments and
-		// offboarding on top of these.
-		wf = processWorkflow()
-		types = []ItemType{{Key: "task", Name: "Task", Color: "sky"}, riskType()}
-	case "support":
-		wf = supportWorkflow()
-		types = []ItemType{TicketType()}
-	case "contracts":
-		// Contracts create follow-up tasks, so the task type comes first.
-		if err := seedTasks(ctx, db, spaceID); err != nil {
+		},
+	}
+}
+
+// ProcessKit is tasks and risks on the process workflow. Package vendors
+// adds the vendor register, assessments and offboarding on top of it.
+func ProcessKit() Kit {
+	return Kit{Workflow: processWorkflow(), Types: []ItemType{{Key: "task", Name: "Task", Color: "sky"}, riskType()}}
+}
+
+// SupportKit is tickets, plus tasks for follow-up work.
+func SupportKit() Kit {
+	return Kit{Workflow: supportWorkflow(), Types: []ItemType{TicketType()},
+		After: []func(context.Context, identity.DB, string) error{seedTasks}}
+}
+
+// ContractsKit is contracts. Contracts create follow-up tasks, so the
+// task type comes first.
+func ContractsKit() Kit {
+	return Kit{Workflow: ContractWorkflow(), Types: []ItemType{ContractType()},
+		Before: []func(context.Context, identity.DB, string) error{seedTasks}}
+}
+
+// SimpleKit is tasks on a to do, in progress, done workflow.
+func SimpleKit() Kit {
+	return Kit{Workflow: simpleWorkflow(), Types: []ItemType{{Key: "task", Name: "Task", Color: "sky"}}}
+}
+
+// SeedKit gives a new space the kit's workflow and item types.
+func SeedKit(ctx context.Context, db identity.DB, spaceID string, k Kit) error {
+	for _, f := range k.Before {
+		if err := f(ctx, db, spaceID); err != nil {
 			return err
 		}
-		wf = ContractWorkflow()
-		types = []ItemType{ContractType()}
-	default:
-		wf = simpleWorkflow()
-		types = []ItemType{{Key: "task", Name: "Task", Color: "sky"}}
 	}
-	w, err := CreateWorkflow(ctx, db, spaceID, wf)
+	w, err := CreateWorkflow(ctx, db, spaceID, k.Workflow)
 	if err != nil {
 		return fmt.Errorf("seed workflow: %w", err)
 	}
-	for _, t := range types {
+	for _, t := range k.Types {
 		t.WorkflowID = w.ID
 		if _, err := CreateType(ctx, db, spaceID, t); err != nil {
 			return fmt.Errorf("seed item type %s: %w", t.Key, err)
 		}
 	}
-	switch spaceType {
-	case "product":
-		return SeedDiscovery(ctx, db, spaceID)
-	case "support":
-		return seedTasks(ctx, db, spaceID)
+	for _, f := range k.After {
+		if err := f(ctx, db, spaceID); err != nil {
+			return err
+		}
 	}
 	return nil
 }

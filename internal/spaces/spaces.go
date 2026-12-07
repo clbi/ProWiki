@@ -19,9 +19,6 @@ import (
 	"github.com/clbi/prowiki/internal/identity"
 )
 
-// Space types decide default templates; any space can use any feature.
-var Types = []string{"product", "management-system", "team", "general", "support", "contracts", "vendors"}
-
 // Space is a container for pages and items.
 type Space struct {
 	ID          string     `json:"id"`
@@ -80,15 +77,11 @@ func (n *New) validate() error {
 	if n.Type == "" {
 		n.Type = "general"
 	}
-	for _, t := range Types {
-		if n.Type == t {
-			return nil
-		}
-	}
-	return fmt.Errorf("%w: type must be one of %s", identity.ErrInvalid, strings.Join(Types, ", "))
+	return nil
 }
 
-// Create creates a space and makes creatorID its admin.
+// Create creates an empty space and makes creatorID its admin. Use
+// spacetypes.Create for a space with the content its type starts with.
 func Create(ctx context.Context, db identity.DB, creatorID string, n New) (Space, error) {
 	if err := n.validate(); err != nil {
 		return Space{}, err
@@ -99,6 +92,9 @@ func Create(ctx context.Context, db identity.DB, creatorID string, n New) (Space
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		return Space{}, identity.ErrConflict
+	}
+	if errors.As(err, &pgErr) && pgErr.ConstraintName == "spaces_type_check" {
+		return Space{}, fmt.Errorf("%w: unknown space type %q", identity.ErrInvalid, n.Type)
 	}
 	if err != nil {
 		return Space{}, fmt.Errorf("create space: %w", err)

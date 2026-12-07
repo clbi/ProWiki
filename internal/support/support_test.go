@@ -20,6 +20,7 @@ import (
 	"github.com/clbi/prowiki/internal/jobs"
 	"github.com/clbi/prowiki/internal/secretbox"
 	"github.com/clbi/prowiki/internal/spaces"
+	"github.com/clbi/prowiki/internal/spacetypes"
 	"github.com/clbi/prowiki/internal/support"
 	"github.com/clbi/prowiki/internal/testdb"
 )
@@ -72,7 +73,7 @@ func setup(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := items.SeedDefaults(ctx, pool, s.ID, s.Type); err != nil {
+	if err := spacetypes.SeedItems(ctx, pool, s); err != nil {
 		t.Fatal(err)
 	}
 	if err := support.SeedSpace(ctx, pool, s.ID, s.Key, u.ID); err != nil {

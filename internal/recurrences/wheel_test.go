@@ -13,6 +13,7 @@ import (
 	"github.com/clbi/prowiki/internal/items"
 	"github.com/clbi/prowiki/internal/recurrences"
 	"github.com/clbi/prowiki/internal/spaces"
+	"github.com/clbi/prowiki/internal/spacetypes"
 	"github.com/clbi/prowiki/internal/testdb"
 )
 
@@ -34,7 +35,7 @@ func TestWheelHidesRestrictedContractDates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := items.SeedDefaults(ctx, pool, s.ID, s.Type); err != nil {
+	if err := spacetypes.SeedItems(ctx, pool, s); err != nil {
 		t.Fatal(err)
 	}
 	if err := spaces.SetMember(ctx, pool, s.ID, "user", viewerUser.ID, authz.RoleViewer); err != nil {

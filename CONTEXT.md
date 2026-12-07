@@ -3,3 +3,5 @@
 **Item**: one unit of work or GRC record in a space (story, task, bug, idea, risk, control test, incident, ROPA entry…). All share the `items` table (ADR 0005).
 
 **Item change**: one thing that happened to an item: created, updated, transitioned, commented or deleted. Every write to an item, including data kept beside it such as a risk assessment, ends by recording its item change (`items.Record`). Recording an item change is the only way history, change hooks, automation, outgoing webhooks, notifications and the audit log are reached for items. _Avoid_: event (that word is taken by automation jobs and webhook payloads).
+
+**Space type**: what a space is for (product, management system, support, contracts, vendor management…). It decides only what a new space starts with (workflow, item types, pages, recurring work) and which extra sections its navigation shows; any space can use any feature afterwards. All space types live in one registry (`internal/spacetypes`). _Avoid_: space kind, space template (a template is a management system starting point such as ISMS).
