@@ -166,6 +166,13 @@ func TestMCPServer(t *testing.T) {
 	if text, isErr := call(t, s, "link_items", map[string]any{"key": "PROD-1", "type": "blocks", "target": "PROD-99"}, nil); !isErr {
 		t.Fatalf("link to missing item: %s", text)
 	}
+	// Tools that call the item module directly report errors like the API.
+	if text, _ := call(t, s, "transition_item", map[string]any{"key": "PROD-99", "status": "Done"}, nil); text != "not found, or you do not have access" {
+		t.Fatalf("missing item: %q", text)
+	}
+	if text, isErr := call(t, s, "update_item", map[string]any{"key": "PROD-1", "priority": "urgent-ish"}, nil); !isErr || !strings.Contains(text, "priority") {
+		t.Fatalf("invalid priority: %q", text)
+	}
 
 	var found struct {
 		Items []struct{ Key, Priority string }

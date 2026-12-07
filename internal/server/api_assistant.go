@@ -141,7 +141,7 @@ func (a *api) handleAssistantChat(w http.ResponseWriter, r *http.Request) {
 	p.AI = true
 	actor := audit.Actor{ID: &p.User.ID, Type: audit.ActorAI, Source: audit.SourceAI}
 	asUser := auth.WithPrincipal(audit.WithActor(ctx, actor), p)
-	env := tools.Env{Caller: apiCaller{handler: a.mux}, BaseURL: a.baseURL}
+	env := tools.Env{Caller: apiCaller{handler: a.mux}, DB: a.pool, BaseURL: a.baseURL}
 	autoApply := map[string]bool{}
 	for _, n := range cfg.AutoApply {
 		autoApply[n] = true

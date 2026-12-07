@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/clbi/prowiki/internal/auth"
 	"github.com/clbi/prowiki/internal/authz"
@@ -243,4 +244,24 @@ func (c *Caller) VisibleLinks(ctx context.Context, db identity.DB, list []Contro
 		list[i].Links = kept
 	}
 	return nil
+}
+
+// RunDueTests creates the control's test items that are already due, so a
+// newly scheduled test shows up without waiting for the hourly run. Call
+// it after the transaction that scheduled the tests has committed.
+func RunDueTests(ctx context.Context, pool *pgxpool.Pool, controlID string, today time.Time) error {
+	var id string
+	err := pool.QueryRow(ctx, `SELECT id FROM recurrences WHERE control_id = $1 AND active`, controlID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	rec, err := recurrences.Get(ctx, pool, id, today)
+	if err != nil {
+		return err
+	}
+	_, err = recurrences.RunNow(ctx, pool, rec, today)
+	return err
 }

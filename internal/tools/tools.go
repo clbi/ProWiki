@@ -2,9 +2,10 @@
 // ProWiki (ADR 0007, backlog G-13). The MCP server and the in-app assistant
 // both build on it, so they offer the same tools.
 //
-// A tool never reads the database itself. It calls the REST API as the
-// calling user through a Caller, so every tool goes through exactly the same
-// permission checks, validation and audit logging as the web UI.
+// Tools act as the calling user and go through exactly the same permission
+// checks, validation and audit logging as the web UI. Item, risk and
+// control tools call those modules directly (direct.go); the others call
+// the REST API in-process through a Caller.
 package tools
 
 import (
@@ -14,6 +15,8 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/clbi/prowiki/internal/crm"
 )
@@ -42,6 +45,9 @@ func (e *Error) Error() string {
 // Env is what a tool runs with.
 type Env struct {
 	Caller Caller
+	// DB is the database, for tools that call domain modules directly
+	// (items, risks and controls; see direct.go).
+	DB *pgxpool.Pool
 	// BaseURL is the public URL of ProWiki, used for links in results. It may be empty.
 	BaseURL string
 }

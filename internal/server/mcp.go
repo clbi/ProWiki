@@ -86,7 +86,7 @@ func (a *api) newMCPServer(req mcpRequest, apiHandler http.Handler) *mcp.Server 
 	s := mcp.NewServer(&mcp.Implementation{Name: "prowiki", Title: "ProWiki", Version: a.version}, &mcp.ServerOptions{
 		Instructions: mcpInstructions,
 	})
-	env := tools.Env{Caller: apiCaller{handler: apiHandler}, BaseURL: a.baseURL}
+	env := tools.Env{Caller: apiCaller{handler: apiHandler}, DB: a.pool, BaseURL: a.baseURL}
 	actor := audit.Actor{ID: &req.principal.User.ID, Type: audit.ActorMCP, Source: audit.SourceMCP}
 	asUser := func(ctx context.Context) context.Context {
 		return auth.WithPrincipal(audit.WithActor(ctx, actor), req.principal)

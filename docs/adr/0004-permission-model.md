@@ -49,3 +49,6 @@ on every change. REST handlers are thin adapters over it. The package-level
 Risks and controls followed on 2026-12-07: `risks.Open(ctx, db, principal,
 key)` and `controls.As(principal)` apply the same rules, and both offer a
 partial update (`PATCH`) so MCP tools change only what they name.
+MCP and assistant tools for items, risks and controls call these modules
+directly as the user (no in-process HTTP round trip); other tools still
+call the REST API in-process.
