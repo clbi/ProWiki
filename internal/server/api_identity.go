@@ -254,6 +254,8 @@ func (a *api) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, http.StatusConflict, "version_conflict", strings.TrimPrefix(err.Error(), identity.ErrConflict.Error()+": "))
 	case errors.Is(err, identity.ErrConflict):
 		httpx.WriteError(w, http.StatusConflict, "conflict", strings.TrimPrefix(err.Error(), identity.ErrConflict.Error()+": "))
+	case errors.Is(err, authz.ErrDenied):
+		httpx.WriteError(w, http.StatusForbidden, "forbidden", strings.TrimPrefix(err.Error(), authz.ErrDenied.Error()+": "))
 	case errors.Is(err, identity.ErrInvalid):
 		httpx.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
 	default:

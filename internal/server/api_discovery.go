@@ -70,12 +70,10 @@ func (a *api) handlePortfolio(w http.ResponseWriter, r *http.Request) {
 	if truncated {
 		list = list[:maxPortfolio]
 	}
-	hidden, err := authz.HiddenFields(ctx, a.pool, p)
-	if err != nil {
+	if err := items.As(p).Redact(ctx, a.pool, list); err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	stripHidden(hidden, list)
 
 	// Types of the listed items, with their scoring models (for matrix axes).
 	types := []portfolioType{}

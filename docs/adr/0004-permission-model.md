@@ -36,3 +36,12 @@ where data goes, so they need a role above admin. Existing admins became
 superadmins in the migration, and the bootstrap admin is always a superadmin.
 An admin cannot change a superadmin's role, status or password, and the last
 active superadmin cannot be demoted.
+
+## Addendum 2026-12-07: items.Caller
+
+For items, the service-layer entry point is `items.As(principal)`. Its
+`Open` hides items the caller may not see (not found), and the returned
+`items.Opened` checks edit rights, type restrictions and restricted fields
+on every change. REST handlers are thin adapters over it. The package-level
+`items.Create`, `Update`, `Move` and `Delete` are for ProWiki's own writers
+(automation, recurrences, imports), which act as the system.

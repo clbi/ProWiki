@@ -85,6 +85,11 @@ func (r Role) Allows(a Action) bool {
 // that must not reveal whether an object exists should map it to 404.
 var ErrForbidden = errors.New("forbidden")
 
+// ErrDenied is returned when the principal may see an object but not do
+// what they asked. Unlike ErrForbidden it is shown as a refusal (403), with
+// the message that wraps it.
+var ErrDenied = errors.New("not allowed")
+
 // SpaceRole returns the principal's effective role in a space: global admins
 // are admins everywhere; others get the highest role granted to them or to
 // one of their groups. Archived spaces are read-only, so the role there is

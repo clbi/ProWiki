@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -258,7 +257,10 @@ func (a *api) queryItems(w http.ResponseWriter, r *http.Request, extra string, l
 	if truncated {
 		list = list[:limit]
 	}
-	stripHidden(sc.hidden, list)
+	if err := sc.caller.Redact(r.Context(), a.pool, list); err != nil {
+		a.fail(w, r, err)
+		return sc.p, nil, false, false
+	}
 	return sc.p, list, truncated, true
 }
 
@@ -269,7 +271,7 @@ type itemScope struct {
 	where   string // SQL condition on the aliases of items.SelectSQL
 	args    []any
 	orderBy string // from ORDER BY in the query; may be empty
-	hidden  map[string]map[string]bool
+	caller  *items.Caller
 }
 
 // itemScope resolves the space (path key or space parameter, else all
@@ -304,7 +306,8 @@ func (a *api) itemScope(w http.ResponseWriter, r *http.Request, extra string) (i
 	if extra != "" {
 		where += " AND (" + extra + ")"
 	}
-	hidden, err := authz.HiddenFields(r.Context(), a.pool, sc.p)
+	sc.caller = items.As(sc.p)
+	hidden, err := sc.caller.Hidden(r.Context(), a.pool)
 	if err != nil {
 		a.fail(w, r, err)
 		return sc, false
@@ -322,7 +325,6 @@ func (a *api) itemScope(w http.ResponseWriter, r *http.Request, extra string) (i
 	sc.where = where + " AND (" + q.Where + ")"
 	sc.args = append(args, q.Args...)
 	sc.orderBy = q.OrderBy
-	sc.hidden = hidden
 	return sc, true
 }
 
@@ -338,35 +340,8 @@ func byFieldKey(hidden map[string]map[string]bool) map[string][]string {
 	return out
 }
 
-// stripHidden removes custom field values the caller may not see.
-func stripHidden(hidden map[string]map[string]bool, list []items.Item) {
-	for i := range list {
-		keys := hidden[list[i].TypeID]
-		if len(keys) == 0 || len(list[i].Fields) == 0 {
-			continue
-		}
-		kept := map[string]any{}
-		for k, v := range list[i].Fields {
-			if !keys[k] {
-				kept[k] = v
-			}
-		}
-		list[i].Fields = kept
-	}
-}
-
-// checkFieldAccess rejects changes to custom fields hidden from the caller.
-func checkFieldAccess(hidden map[string]map[string]bool, typeID string, fields map[string]json.RawMessage) error {
-	for k := range fields {
-		if hidden[typeID][k] {
-			return fmt.Errorf("%w: you cannot change the field %q", identity.ErrInvalid, k)
-		}
-	}
-	return nil
-}
-
 func (a *api) handleCreateItem(w http.ResponseWriter, r *http.Request) {
-	p, s, role, ok := a.loadSpace(w, r, authz.EditContent)
+	p, s, _, ok := a.loadSpace(w, r, authz.EditContent)
 	if !ok {
 		return
 	}
@@ -374,28 +349,9 @@ func (a *api) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &body) {
 		return
 	}
-	if body.Type != "" {
-		typ, err := items.GetType(r.Context(), a.pool, s.ID, body.Type)
-		if err == nil {
-			var allowed bool
-			if allowed, err = authz.CanUseType(r.Context(), a.pool, p, role, typ.ID); err == nil && !allowed {
-				err = fmt.Errorf("%w: you cannot create %s items in this space", identity.ErrInvalid, typ.Name)
-			}
-		}
-		if err == nil {
-			var hidden map[string]map[string]bool
-			if hidden, err = authz.HiddenFields(r.Context(), a.pool, p); err == nil {
-				err = checkFieldAccess(hidden, typ.ID, body.Fields)
-			}
-		}
-		if err != nil && !errors.Is(err, identity.ErrNotFound) {
-			a.fail(w, r, err)
-			return
-		}
-	}
 	var it items.Item
 	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) (err error) {
-		it, err = items.Create(r.Context(), tx, s.ID, p.User.ID, body)
+		it, err = items.As(p).Create(r.Context(), tx, s.ID, body)
 		return err
 	}); err != nil {
 		a.fail(w, r, err)
@@ -404,40 +360,35 @@ func (a *api) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusCreated, it)
 }
 
-// loadItem finds the item in the {item} path value (a key such as ISMS-12)
-// and checks the caller's role in its space. Items the caller cannot view
-// are reported as not found.
-func (a *api) loadItem(w http.ResponseWriter, r *http.Request, action authz.Action) (auth.Principal, items.Item, authz.Role, bool) {
+// openItem opens the item in the {item} path value (a key such as
+// ISMS-12) for the caller. Items the caller cannot view are reported as
+// not found. Changes go through the returned items.Opened, which checks
+// that the caller may edit.
+func (a *api) openItem(w http.ResponseWriter, r *http.Request) (auth.Principal, items.Opened, bool) {
 	p, ok := requireUser(w, r)
 	if !ok {
-		return p, items.Item{}, authz.RoleNone, false
+		return p, items.Opened{}, false
 	}
-	it, err := items.GetByKey(r.Context(), a.pool, r.PathValue("item"))
+	o, err := items.As(p).Open(r.Context(), a.pool, r.PathValue("item"))
 	if err != nil {
 		a.fail(w, r, err)
-		return p, it, authz.RoleNone, false
+		return p, o, false
 	}
-	role, err := authz.SpaceRole(r.Context(), a.pool, p, it.SpaceID)
-	if err != nil {
-		a.fail(w, r, err)
-		return p, it, role, false
+	return p, o, true
+}
+
+// loadItem is openItem for handlers outside the item core: it also
+// requires the caller's space role to allow action.
+func (a *api) loadItem(w http.ResponseWriter, r *http.Request, action authz.Action) (auth.Principal, items.Item, authz.Role, bool) {
+	p, o, ok := a.openItem(w, r)
+	if !ok {
+		return p, o.Item, o.Role, false
 	}
-	if !role.Allows(authz.ViewSpace) {
-		a.fail(w, r, authz.ErrForbidden)
-		return p, it, role, false
+	if !o.Role.Allows(action) {
+		httpx.WriteError(w, http.StatusForbidden, "forbidden", "you cannot edit items in "+o.Item.SpaceKey)
+		return p, o.Item, o.Role, false
 	}
-	if visible, err := authz.CanViewItem(r.Context(), a.pool, p, it.ID); err != nil || !visible {
-		if err == nil {
-			err = authz.ErrForbidden
-		}
-		a.fail(w, r, err)
-		return p, it, role, false
-	}
-	if !role.Allows(action) {
-		httpx.WriteError(w, http.StatusForbidden, "forbidden", "you cannot edit items in "+it.SpaceKey)
-		return p, it, role, false
-	}
-	return p, it, role, true
+	return p, o.Item, o.Role, true
 }
 
 type nextStatus struct {
@@ -559,7 +510,8 @@ func (a *api) writeItem(w http.ResponseWriter, r *http.Request, p auth.Principal
 		a.fail(w, r, err)
 		return
 	}
-	hidden, err := authz.HiddenFields(ctx, a.pool, p)
+	caller := items.As(p)
+	hidden, err := caller.Hidden(ctx, a.pool)
 	if err != nil {
 		a.fail(w, r, err)
 		return
@@ -575,9 +527,15 @@ func (a *api) writeItem(w http.ResponseWriter, r *http.Request, p auth.Principal
 		return
 	}
 	one := []items.Item{it}
-	stripHidden(hidden, one)
+	if err := caller.Redact(ctx, a.pool, one); err != nil {
+		a.fail(w, r, err)
+		return
+	}
 	it = one[0]
-	stripHidden(hidden, children)
+	if err := caller.Redact(ctx, a.pool, children); err != nil {
+		a.fail(w, r, err)
+		return
+	}
 	if keys := hidden[typ.ID]; len(keys) > 0 {
 		defs := []items.FieldDef{}
 		for _, f := range typ.Fields {
@@ -600,7 +558,7 @@ func (a *api) writeItem(w http.ResponseWriter, r *http.Request, p auth.Principal
 }
 
 func (a *api) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
-	p, it, role, ok := a.loadItem(w, r, authz.EditContent)
+	p, o, ok := a.openItem(w, r)
 	if !ok {
 		return
 	}
@@ -608,34 +566,22 @@ func (a *api) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &patch) {
 		return
 	}
-	if raw, ok := patch["fields"]; ok {
-		var fields map[string]json.RawMessage
-		_ = json.Unmarshal(raw, &fields)
-		hidden, err := authz.HiddenFields(r.Context(), a.pool, p)
-		if err == nil {
-			err = checkFieldAccess(hidden, it.TypeID, fields)
-		}
-		if err != nil {
-			a.fail(w, r, err)
-			return
-		}
-	}
 	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
-		_, err := items.Update(r.Context(), tx, it.ID, patch)
+		_, err := o.Update(r.Context(), tx, patch)
 		return err
 	}); err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	a.writeItem(w, r, p, it.ID, role)
+	a.writeItem(w, r, p, o.Item.ID, o.Role)
 }
 
 func (a *api) handleDeleteItem(w http.ResponseWriter, r *http.Request) {
-	_, it, _, ok := a.loadItem(w, r, authz.EditContent)
+	_, o, ok := a.openItem(w, r)
 	if !ok {
 		return
 	}
-	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error { return items.Delete(r.Context(), tx, it.ID) }); err != nil {
+	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error { return o.Delete(r.Context(), tx) }); err != nil {
 		a.fail(w, r, err)
 		return
 	}
@@ -645,7 +591,7 @@ func (a *api) handleDeleteItem(w http.ResponseWriter, r *http.Request) {
 // handleTransitionItem moves an item to a status and, optionally, between
 // two neighbours in the target column (board drag and drop).
 func (a *api) handleTransitionItem(w http.ResponseWriter, r *http.Request) {
-	p, it, role, ok := a.loadItem(w, r, authz.EditContent)
+	p, o, ok := a.openItem(w, r)
 	if !ok {
 		return
 	}
@@ -659,47 +605,27 @@ func (a *api) handleTransitionItem(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
 		if body.Status != "" {
-			if _, err := items.Move(r.Context(), tx, it.ID, body.Status, role); err != nil {
+			if _, err := o.Move(r.Context(), tx, body.Status); err != nil {
 				return err
 			}
 		}
-		return items.Rank(r.Context(), tx, it.ID, body.After, body.Before)
+		return o.Rank(r.Context(), tx, body.After, body.Before)
 	}); err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	a.writeItem(w, r, p, it.ID, role)
+	a.writeItem(w, r, p, o.Item.ID, o.Role)
 }
 
 func (a *api) handleItemHistory(w http.ResponseWriter, r *http.Request) {
-	p, it, _, ok := a.loadItem(w, r, authz.ViewSpace)
+	_, o, ok := a.openItem(w, r)
 	if !ok {
 		return
 	}
-	list, err := items.History(r.Context(), a.pool, it.ID)
+	list, err := o.History(r.Context(), a.pool)
 	if err != nil {
 		a.fail(w, r, err)
 		return
-	}
-	hidden, err := authz.HiddenFields(r.Context(), a.pool, p)
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	if keys := hidden[it.TypeID]; len(keys) > 0 {
-		kept := list[:0]
-		for _, h := range list {
-			changes := h.Changes[:0]
-			for _, c := range h.Changes {
-				if k, ok := strings.CutPrefix(c.Field, "fields."); !ok || !keys[k] {
-					changes = append(changes, c)
-				}
-			}
-			if h.Changes = changes; len(changes) > 0 {
-				kept = append(kept, h)
-			}
-		}
-		list = kept
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"history": nonNil(list)})
 }
@@ -722,7 +648,7 @@ type commentBody struct {
 }
 
 func (a *api) handleAddComment(w http.ResponseWriter, r *http.Request) {
-	p, it, _, ok := a.loadItem(w, r, authz.EditContent)
+	_, o, ok := a.openItem(w, r)
 	if !ok {
 		return
 	}
@@ -732,7 +658,7 @@ func (a *api) handleAddComment(w http.ResponseWriter, r *http.Request) {
 	}
 	var c items.Comment
 	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) (err error) {
-		c, err = items.AddComment(r.Context(), tx, it, p.User.ID, body.Body)
+		c, err = o.Comment(r.Context(), tx, body.Body)
 		return err
 	}); err != nil {
 		a.fail(w, r, err)
