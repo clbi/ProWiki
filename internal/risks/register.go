@@ -2,12 +2,11 @@ package risks
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	"github.com/clbi/prowiki/internal/auth"
-	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/identity"
+	"github.com/clbi/prowiki/internal/items"
 )
 
 // Row is a risk in the register, with its item.
@@ -31,14 +30,8 @@ type Filter struct {
 // effective score first. Items of risk types without assessment are listed
 // too, so nothing hides from the register.
 func Register(ctx context.Context, db identity.DB, m Matrix, p auth.Principal, f Filter) ([]Row, error) {
-	cond, args := authz.ItemFilter(p, "i", "s", 0)
-	where := []string{"i.deleted_at IS NULL", cond}
-	if f.SpaceID != "" {
-		args = append(args, f.SpaceID)
-		where = append(where, fmt.Sprintf("s.id = $%d", len(args)))
-	} else {
-		where = append(where, authz.ActiveSpace("s"))
-	}
+	cond, args := items.As(p).Visible(items.Scope{SpaceID: f.SpaceID})
+	where := []string{cond}
 	if f.Open {
 		where = append(where, "st.category <> 'done'")
 	}

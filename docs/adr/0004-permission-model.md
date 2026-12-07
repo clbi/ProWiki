@@ -52,3 +52,9 @@ partial update (`PATCH`) so MCP tools change only what they name.
 MCP and assistant tools for items, risks and controls call these modules
 directly as the user (no in-process HTTP round trip); other tools still
 call the REST API in-process.
+
+Item lists followed: every query that lists, searches, counts or exports
+items takes its condition from `items.As(principal).Visible(items.Scope{…})`
+(not deleted, viewable space, item and type restrictions, archived spaces
+only when asked) and its hidden fields from `Caller.Hidden` or
+`HiddenByField`. Code outside `items` doesn't call `authz.ItemFilter`.
