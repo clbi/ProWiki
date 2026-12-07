@@ -1,0 +1,344 @@
+package sysconfig
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/clbi/prowiki/internal/identity"
+)
+
+// Setting names, as used in Patch, the API and Locked.
+const (
+	DefaultRole            = "defaultRole"
+	MembersCanCreateSpaces = "membersCanCreateSpaces"
+	SessionTTL             = "sessionTtlMinutes"
+	AttachmentMax          = "attachmentMaxMb"
+	DigestHour             = "digestHour"
+	LocalAccounts          = "localAccounts"
+	Email                  = "smtp"
+	Storage                = "s3"
+	AnthropicAPIKey        = "anthropicApiKey"
+	OpenAIAPIKey           = "openaiApiKey"
+	AzureOpenAIAPIKey      = "azureOpenaiApiKey"
+)
+
+// Sealed secrets that belong to a setting but have a name of their own.
+const (
+	smtpPassword = "smtpPassword"
+	s3Secret     = "s3SecretAccessKey"
+)
+
+// setting describes one system setting. Everything that differs between
+// settings is here; Store locks, saves, resets, audits and applies every
+// setting the same way.
+type setting struct {
+	name string
+	// env are the environment variables that lock the setting; the first
+	// is the one shown in the UI.
+	env []string
+	// secrets are the sealed secrets the setting owns; resetting the
+	// setting removes them.
+	secrets []string
+	// apply puts the saved value raw (nil when none is saved) into v.
+	// secret returns a sealed secret and whether one is saved.
+	apply func(v *Values, raw json.RawMessage, secret func(string) (string, bool)) error
+	// patch validates the new value raw and saves it in st.
+	patch func(s *Store, st *stored, raw json.RawMessage) error
+}
+
+// settings are the system settings, in the order the API lists them.
+var settings = []setting{
+	value(DefaultRole, "PROWIKI_DEFAULT_ROLE", func(v *Values) *string { return &v.DefaultRole }, func(r string) error {
+		if r != identity.RoleMember && r != identity.RoleGuest {
+			return invalid("the default role must be member or guest")
+		}
+		return nil
+	}),
+	value(MembersCanCreateSpaces, "PROWIKI_MEMBERS_CAN_CREATE_SPACES", func(v *Values) *bool { return &v.MembersCanCreateSpaces }, nil),
+	value(SessionTTL, "PROWIKI_SESSION_TTL", func(v *Values) *int { return &v.SessionTTLMinutes }, between(5, 60*24*90, "sessions must last 5 minutes to 90 days")),
+	value(AttachmentMax, "PROWIKI_ATTACHMENT_MAX_MB", func(v *Values) *int { return &v.AttachmentMaxMB }, between(1, 5120, "the attachment limit must be 1 to 5120 MB")),
+	value(DigestHour, "PROWIKI_DIGEST_HOUR", func(v *Values) *int { return &v.DigestHour }, between(0, 23, "the digest hour must be 0 to 23")),
+	localAccounts(),
+	{
+		name: Email, env: []string{"PROWIKI_SMTP_HOST"}, secrets: []string{smtpPassword},
+		apply: func(v *Values, raw json.RawMessage, secret func(string) (string, bool)) error {
+			if raw == nil {
+				return nil
+			}
+			v.SMTP = SMTP{}
+			if err := json.Unmarshal(raw, &v.SMTP); err != nil {
+				return err
+			}
+			v.SMTP.Password, _ = secret(smtpPassword)
+			return nil
+		},
+		patch: func(s *Store, st *stored, raw json.RawMessage) error {
+			var p SMTPPatch
+			if err := json.Unmarshal(raw, &p); err != nil {
+				return invalid("smtp: %s", err.Error())
+			}
+			m, err := validSMTP(p)
+			if err != nil {
+				return err
+			}
+			st.set(Email, m)
+			if m.Host == "" {
+				delete(st.Secrets, smtpPassword)
+				return nil
+			}
+			return s.setSecret(st, smtpPassword, p.Password)
+		},
+	},
+	{
+		name: Storage, env: []string{"PROWIKI_S3_BUCKET"}, secrets: []string{s3Secret},
+		apply: func(v *Values, raw json.RawMessage, secret func(string) (string, bool)) error {
+			if raw == nil {
+				return nil
+			}
+			v.S3 = S3{}
+			if err := json.Unmarshal(raw, &v.S3); err != nil {
+				return err
+			}
+			v.S3.SecretAccessKey, _ = secret(s3Secret)
+			return nil
+		},
+		patch: func(s *Store, st *stored, raw json.RawMessage) error {
+			var p S3Patch
+			if err := json.Unmarshal(raw, &p); err != nil {
+				return invalid("s3: %s", err.Error())
+			}
+			m, err := validS3(p)
+			if err != nil {
+				return err
+			}
+			st.set(Storage, m) // an empty bucket saved turns S3 off
+			if m.Bucket == "" {
+				delete(st.Secrets, s3Secret)
+				return nil
+			}
+			if err := s.setSecret(st, s3Secret, p.SecretAccessKey); err != nil {
+				return err
+			}
+			if _, ok := st.Secrets[s3Secret]; !ok {
+				return invalid("enter the secret access key")
+			}
+			return nil
+		},
+	},
+	apiKey(AnthropicAPIKey, "ANTHROPIC_API_KEY", func(v *Values) *string { return &v.AnthropicAPIKey }),
+	apiKey(OpenAIAPIKey, "OPENAI_API_KEY", func(v *Values) *string { return &v.OpenAIAPIKey }),
+	apiKey(AzureOpenAIAPIKey, "AZURE_OPENAI_API_KEY", func(v *Values) *string { return &v.AzureOpenAIAPIKey }),
+}
+
+// value is a setting with a plain JSON value, checked by valid (nil
+// accepts any value).
+func value[T any](name, env string, field func(*Values) *T, valid func(T) error) setting {
+	return setting{
+		name: name, env: []string{env},
+		apply: func(v *Values, raw json.RawMessage, _ func(string) (string, bool)) error {
+			if raw == nil {
+				return nil
+			}
+			return json.Unmarshal(raw, field(v))
+		},
+		patch: func(_ *Store, st *stored, raw json.RawMessage) error {
+			var x T
+			if err := json.Unmarshal(raw, &x); err != nil {
+				return invalid("%s: %s", name, err.Error())
+			}
+			if valid != nil {
+				if err := valid(x); err != nil {
+					return err
+				}
+			}
+			st.set(name, x)
+			return nil
+		},
+	}
+}
+
+func between(lo, hi int, msg string) func(int) error {
+	return func(n int) error {
+		if n < lo || n > hi {
+			return invalid("%s", msg)
+		}
+		return nil
+	}
+}
+
+// localAccounts is password sign-in. Unless saved or set by the
+// environment, it is on exactly when there is no identity provider.
+func localAccounts() setting {
+	d := value(LocalAccounts, "PROWIKI_LOCAL_ACCOUNTS", func(v *Values) *bool { return &v.LocalAccounts }, nil)
+	d.apply = func(v *Values, raw json.RawMessage, _ func(string) (string, bool)) error {
+		if raw == nil {
+			v.LocalAccounts = len(v.Providers) == 0
+			return nil
+		}
+		return json.Unmarshal(raw, &v.LocalAccounts)
+	}
+	return d
+}
+
+// apiKey is a model provider API key, kept only as a sealed secret. The
+// PROWIKI_ variable and the provider's own variable both lock it.
+func apiKey(name, env string, field func(*Values) *string) setting {
+	return setting{
+		name: name, env: []string{"PROWIKI_" + env, env}, secrets: []string{name},
+		apply: func(v *Values, _ json.RawMessage, secret func(string) (string, bool)) error {
+			if key, ok := secret(name); ok {
+				*field(v) = key
+			}
+			return nil
+		},
+		patch: func(s *Store, st *stored, raw json.RawMessage) error {
+			var key string
+			if err := json.Unmarshal(raw, &key); err != nil {
+				return invalid("%s: %s", name, err.Error())
+			}
+			key = strings.TrimSpace(key)
+			return s.setSecret(st, name, &key)
+		},
+	}
+}
+
+func lookup(name string) (setting, bool) {
+	i := slices.IndexFunc(settings, func(d setting) bool { return d.name == name })
+	if i < 0 {
+		return setting{}, false
+	}
+	return settings[i], true
+}
+
+// Names lists the system settings, in the order the API lists them.
+func Names() []string {
+	out := make([]string, len(settings))
+	for i, d := range settings {
+		out[i] = d.name
+	}
+	return out
+}
+
+// EnvVar returns the main environment variable of a setting.
+func EnvVar(name string) string {
+	if d, ok := lookup(name); ok {
+		return d.env[0]
+	}
+	return ""
+}
+
+// Patch changes system settings: each key is a setting name with its new
+// value (see the setting for its shape), and Reset lists settings to
+// return to their environment value. A null value leaves a setting as it
+// is. Secrets such as the SMTP password keep their saved value when left
+// out, and are removed when empty.
+type Patch struct {
+	Values map[string]json.RawMessage
+	Reset  []string
+}
+
+// UnmarshalJSON reads a patch object, refusing unknown settings.
+func (p *Patch) UnmarshalJSON(b []byte) error {
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(b, &m); err != nil {
+		return err
+	}
+	*p = Patch{Values: map[string]json.RawMessage{}}
+	for k, raw := range m {
+		switch {
+		case k == "reset":
+			if err := json.Unmarshal(raw, &p.Reset); err != nil {
+				return fmt.Errorf("reset: %w", err)
+			}
+		case string(raw) == "null":
+		default:
+			if _, ok := lookup(k); !ok {
+				return fmt.Errorf("unknown field %q", k)
+			}
+			p.Values[k] = raw
+		}
+	}
+	return nil
+}
+
+// stored is what the database holds: only the settings a superadmin has
+// set, by name, plus identity providers and sealed secrets. In JSON the
+// settings sit beside "providers" and "secrets" in one object.
+type stored struct {
+	Settings map[string]json.RawMessage
+	// Providers are the identity providers added in the app; their client
+	// secrets are in Secrets under "oidc:<id>".
+	Providers []storedProvider
+	// Secrets maps secret names (smtpPassword, API key names, oidc:<id>)
+	// to sealed values.
+	Secrets map[string][]byte
+}
+
+func (st *stored) set(name string, v any) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		panic(err) // settings are plain values
+	}
+	if st.Settings == nil {
+		st.Settings = map[string]json.RawMessage{}
+	}
+	st.Settings[name] = raw
+}
+
+func (st stored) MarshalJSON() ([]byte, error) {
+	m := map[string]any{}
+	for k, v := range st.Settings {
+		m[k] = v
+	}
+	if len(st.Providers) > 0 {
+		m["providers"] = st.Providers
+	}
+	if len(st.Secrets) > 0 {
+		m["secrets"] = st.Secrets
+	}
+	return json.Marshal(m)
+}
+
+func (st *stored) UnmarshalJSON(b []byte) error {
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(b, &m); err != nil {
+		return err
+	}
+	*st = stored{}
+	for k, raw := range m {
+		var err error
+		switch k {
+		case "providers":
+			err = json.Unmarshal(raw, &st.Providers)
+		case "secrets":
+			err = json.Unmarshal(raw, &st.Secrets)
+		default:
+			if string(raw) != "null" {
+				if st.Settings == nil {
+					st.Settings = map[string]json.RawMessage{}
+				}
+				st.Settings[k] = raw
+			}
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w", k, err)
+		}
+	}
+	return nil
+}
+
+// TurnsOffS3 reports whether the patch turns S3 attachment storage off,
+// by saving an empty bucket or resetting the setting.
+func (p Patch) TurnsOffS3() bool {
+	if slices.Contains(p.Reset, Storage) {
+		return true
+	}
+	raw, ok := p.Values[Storage]
+	if !ok {
+		return false
+	}
+	var s3 S3Patch
+	return json.Unmarshal(raw, &s3) == nil && strings.TrimSpace(s3.Bucket) == ""
+}
