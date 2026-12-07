@@ -14,6 +14,7 @@ import (
 
 	"github.com/clbi/prowiki/internal/audit"
 	"github.com/clbi/prowiki/internal/auth"
+	"github.com/clbi/prowiki/internal/crm"
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/settings"
 	"github.com/clbi/prowiki/internal/tools"
@@ -26,7 +27,10 @@ import (
 const mcpInstructions = `ProWiki is a process wiki with issue tracking, workflows and GRC (risks, controls, ISMS/PIMS).
 Content lives in spaces (list_spaces). Spaces hold wiki pages (get_page, by id) and items such as stories, tasks, bugs,
 ideas, risks and control tests (get_item, by key such as PROD-12). Use search for free text and query_items for
-structured filters (count_items for counts and breakdowns). Everything you see and do is limited by the permissions of the user whose token you use, and
+structured filters (count_items for counts and breakdowns). Risk work: list_risks, get_risk_matrix, assess_risk and
+decide_risk_acceptance; controls and compliance: list_controls, get_control, create_control, update_control, link_control,
+list_frameworks, get_soa, set_applicability and compliance_overview; get_annual_wheel shows recurring work. Users with a
+CRM role also get crm_* tools for organizations, contacts, deals and activities. Everything you see and do is limited by the permissions of the user whose token you use, and
 every change is recorded in the audit log as made through MCP.`
 
 type mcpCtxKey struct{}
@@ -34,6 +38,7 @@ type mcpCtxKey struct{}
 type mcpRequest struct {
 	principal auth.Principal
 	writes    bool
+	crmRole   string
 }
 
 // mcpHandler returns the /mcp endpoint. api is the handler for /api/v1
@@ -67,7 +72,12 @@ func (a *api) mcpHandler(apiHandler http.Handler) http.Handler {
 			return
 		}
 		p.AI = true // spaces that opted out of AI stay hidden
-		req := mcpRequest{principal: p, writes: s.MCPWriteAllowed(p.GroupIDs) && !p.ReadOnly}
+		crmRole, err := crm.RoleOf(r.Context(), a.pool, p.User.ID)
+		if err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		req := mcpRequest{principal: p, writes: s.MCPWriteAllowed(p.GroupIDs) && !p.ReadOnly, crmRole: crmRole}
 		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), mcpCtxKey{}, req)))
 	})
 }
@@ -82,7 +92,7 @@ func (a *api) newMCPServer(req mcpRequest, apiHandler http.Handler) *mcp.Server 
 		return auth.WithPrincipal(audit.WithActor(ctx, actor), req.principal)
 	}
 
-	for _, t := range tools.Available(req.writes) {
+	for _, t := range tools.Available(req.writes, req.crmRole) {
 		destructive := t.Write
 		s.AddTool(&mcp.Tool{
 			Name:        t.Name,

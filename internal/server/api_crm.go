@@ -14,7 +14,8 @@ import (
 
 // The CRM is a separate module with its own access list. Superadmins grant
 // CRM roles; nobody else, admins included, sees the CRM without one. AI
-// clients (the assistant and MCP) never reach it.
+// clients (the assistant and MCP) act as their user, so they reach the CRM
+// only when that user has a CRM role, and only within it.
 func (a *api) crmRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/crm/access", a.handleCRMListAccess)
 	mux.HandleFunc("PUT /api/v1/crm/access/{user}", a.handleCRMGrant)
@@ -55,10 +56,6 @@ func (a *api) crmRoutes(mux *http.ServeMux) {
 func (a *api) requireCRM(w http.ResponseWriter, r *http.Request, min string) (auth.Principal, bool) {
 	p, ok := requireUser(w, r)
 	if !ok {
-		return p, false
-	}
-	if p.AI {
-		httpx.WriteError(w, http.StatusForbidden, "forbidden", "the CRM is not available to AI clients")
 		return p, false
 	}
 	role, err := crm.RoleOf(r.Context(), a.pool, p.User.ID)

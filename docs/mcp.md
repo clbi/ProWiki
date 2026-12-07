@@ -76,6 +76,51 @@ authorization specification:
 | `create_page` | yes | Create a wiki page, optionally under a parent (Markdown) |
 | `update_page` | yes | Change a page's title, or replace or append to its text (Markdown); pages that need approval get a draft |
 
+### Risks, controls and compliance
+
+| Tool | Writes | What it does |
+|---|---|---|
+| `get_risk_matrix` | | Likelihood and impact scales, levels and risk appetite |
+| `list_frameworks` | | Installed frameworks and their keys |
+| `search_requirements` | | Framework requirements by reference or title |
+| `get_control` | | A control with requirements, linked risks, evidence and policy pages |
+| `get_soa` | | A space's Statement of Applicability for a framework, optionally only gaps |
+| `compliance_overview` | | Coverage per space and framework, controls and overdue tests |
+| `list_pending_approvals` | | Page drafts waiting for approval |
+| `get_annual_wheel` | | The annual wheel for a year: recurring work, reviews and contract dates |
+| `list_recurrences` | | Recurring work of a space |
+| `assess_risk` | yes | Set likelihood and impact (inherent and residual), treatment and plan, owner, review date; only passed fields change |
+| `decide_risk_acceptance` | yes | Approve or reject an accepted risk |
+| `create_control` | yes | Add a control, mapped to requirements written `framework:ref` |
+| `update_control` | yes | Record a test, change status, effectiveness or evidence, map or unmap requirements |
+| `link_control` | yes | Link a control to a risk it mitigates, an evidence item or a policy page |
+| `set_applicability` | yes | Mark a requirement applicable or not, with justification |
+| `decide_page_approval` | yes | Approve or reject a page draft (approvers only) |
+| `create_recurrence` | yes | Add recurring work (iCalendar RRULE) to a space and the annual wheel |
+
+### Sales CRM
+
+Only for users a superadmin has given a CRM role (Administration > CRM access).
+Without a role the tools are not offered at all; a CRM viewer gets the read
+tools, editors and managers also the write tools. Deleting records and changing
+the pipeline stages stay in the web UI.
+
+| Tool | Writes | What it does |
+|---|---|---|
+| `crm_pipeline` | | Stages with probability, open deals and open value |
+| `crm_list_organizations` | | Organizations, optionally searched |
+| `crm_get_organization` | | An organization (id or name) with contacts, deals and open activities |
+| `crm_list_contacts` | | Contacts, optionally at one organization |
+| `crm_list_deals` | | Deals filtered by status, stage, organization, contact or owner |
+| `crm_get_deal` | | A deal with all its activities |
+| `crm_list_activities` | | Calls, meetings, emails, tasks and notes |
+| `crm_save_organization` | yes | Create or change an organization |
+| `crm_save_contact` | yes | Create or change a contact |
+| `crm_save_deal` | yes | Create or change a deal: stage, value, won or lost |
+| `crm_save_activity` | yes | Log or plan an activity, or mark it done |
+
+Organizations, contacts and stages can be named instead of passing ids.
+
 Resources: `prowiki://spaces`, `prowiki://pages/{id}` and `prowiki://items/{key}`.
 
 ## Permissions and audit
@@ -88,6 +133,7 @@ Resources: `prowiki://spaces`, `prowiki://pages/{id}` and `prowiki://items/{key}
   through MCP: every user, or only members of chosen groups (local, IdP or
   SCIM groups). Everyone else gets only the read tools. This grant comes on
   top of the user's own space and page permissions, never instead of them.
+- CRM tools additionally need the user's CRM role, checked again on every call.
 - Every change is recorded in the audit log with source `mcp`.
 
 The tools live in one registry (`internal/tools`) that the in-app assistant

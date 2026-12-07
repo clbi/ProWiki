@@ -312,8 +312,11 @@ Modeled after Confluence, with one model for pages and items.
   through the IdP.
 - Tools: `search`, `get_page`, `get_item`, `query_items`, `count_items`,
   `create_item`, `update_item`, `transition_item`, `add_comment`, `link_items`,
-  `create_page`, `update_page`, `list_risks`, `list_controls`. Write tools
-  can be turned off by an admin, or limited to members of chosen groups.
+  `create_page`, `update_page`, `list_risks`, `list_controls`, plus risk
+  assessment and acceptance, controls, frameworks and the SoA, page approvals,
+  the annual wheel and (for users with a CRM role) the sales CRM; see
+  `docs/mcp.md`. Write tools can be turned off by an admin, or limited to
+  members of chosen groups.
 - Resources: spaces, pages and items addressable by URI.
 - Same permission checks and audit logging as the REST API.
 

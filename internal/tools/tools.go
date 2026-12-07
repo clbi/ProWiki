@@ -12,7 +12,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
+
+	"github.com/clbi/prowiki/internal/crm"
 )
 
 // Caller performs a REST API request as the user in ctx and returns the
@@ -69,6 +72,10 @@ type Tool struct {
 	// Write is true for tools that change data. An admin can turn them off,
 	// and read-only tokens never see them.
 	Write bool
+	// CRM is the lowest CRM role (viewer or editor) a user needs for a CRM
+	// tool. Users without that role never see the tool. Empty for tools
+	// outside the CRM.
+	CRM string
 	// Schema is the JSON Schema (2020-12) of the arguments object.
 	Schema map[string]any
 	// Run executes the tool. args is the raw arguments object.
@@ -97,14 +104,22 @@ func Get(name string) (Tool, bool) {
 	return Tool{}, false
 }
 
-// Available returns the tools a caller may use: all of them, or only the
-// read tools when writes are off.
-func Available(writes bool) []Tool {
+// registry holds every tool, read tools first within each group.
+var registry = slices.Concat(coreTools, grcTools, crmTools)
+
+// Available returns the tools a caller may use: only the read tools when
+// writes are off, and CRM tools only up to the caller's CRM role (none
+// without a role).
+func Available(writes bool, crmRole string) []Tool {
 	var out []Tool
 	for _, t := range registry {
-		if writes || !t.Write {
-			out = append(out, t)
+		if t.Write && !writes {
+			continue
 		}
+		if t.CRM != "" && !crm.Allows(crmRole, t.CRM) {
+			continue
+		}
+		out = append(out, t)
 	}
 	return out
 }
@@ -146,4 +161,14 @@ func integer(desc string, minimum, maximum int) map[string]any {
 
 func strList(desc string) map[string]any {
 	return map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": desc}
+}
+
+func boolean(desc string) map[string]any {
+	return map[string]any{"type": "boolean", "description": desc}
+}
+
+func number(desc string) map[string]any { return map[string]any{"type": "number", "description": desc} }
+
+func enum(desc string, values ...string) map[string]any {
+	return map[string]any{"type": "string", "enum": values, "description": desc}
 }
