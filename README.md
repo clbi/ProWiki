@@ -133,10 +133,13 @@ For each id in `PROWIKI_OIDC_PROVIDERS`, set `PROWIKI_OIDC_<ID>_...`:
 | `CLIENT_ID`, `CLIENT_SECRET` | Client registered at the IdP. |
 | `GROUPS_CLAIM` | Claim holding groups, default `groups`. Dotted paths work, e.g. `realm_access.roles`. |
 | `GRAPH_SYNC` | Entra only: `true` syncs mapped group members from Microsoft Graph hourly and on group overage. Needs the `GroupMember.Read.All` application permission. |
+| `TRUST_EMAIL` | `true` treats the email in a token without an `email_verified` claim as verified. Defaults to `true` for Entra (which leaves the claim out but only issues addresses its admins manage) and `false` otherwise. Leave it off when users can change their own email at the provider, as in Keycloak by default. |
 | `NAME` | Button label on the sign-in page. |
 | `SCOPES` | Override requested scopes (default `openid profile email`). |
 
 Register the redirect URI `<PROWIKI_BASE_URL>/auth/callback/<id>` at the IdP.
+
+A first sign-in through a provider connects to an existing user with the same email (for example one made by SCIM, an invite or a local account) only when the email is verified and that user does not already sign in through another provider. A first sign-in with an unverified email is refused, and only a verified email matches `PROWIKI_BOOTSTRAP_ADMIN_EMAIL`. This stops someone who can choose their email at one provider from taking over another user's account.
 
 - **Entra ID:** add a "groups" claim to the ID token (Token configuration > Add groups claim). Group
   values are object ids; map them to ProWiki groups under `/api/v1/admin/group-mappings`. If a user is

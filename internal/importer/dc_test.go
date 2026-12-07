@@ -84,11 +84,11 @@ func fakeDataCenter(t *testing.T) *httptest.Server {
 
 func TestImportDataCenter(t *testing.T) {
 	pool := testdb.New(t)
-	me, err := identity.UpsertLogin(ctx, pool, identity.Login{Provider: "t", Subject: "me", Email: "me@x.se", Name: "Importer"}, identity.LoginOptions{})
+	me, err := identity.UpsertLogin(ctx, pool, identity.Login{EmailVerified: true, Provider: "t", Subject: "me", Email: "me@x.se", Name: "Importer"}, identity.LoginOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ada, err := identity.UpsertLogin(ctx, pool, identity.Login{Provider: "t", Subject: "ada", Email: "ada@x.se", Name: "Ada Lovelace"}, identity.LoginOptions{})
+	ada, err := identity.UpsertLogin(ctx, pool, identity.Login{EmailVerified: true, Provider: "t", Subject: "ada", Email: "ada@x.se", Name: "Ada Lovelace"}, identity.LoginOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

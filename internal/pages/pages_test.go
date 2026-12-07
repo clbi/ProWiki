@@ -43,7 +43,7 @@ func setup(t *testing.T) fixture {
 }
 
 func newUser(t *testing.T, pool *pgxpool.Pool, email string) identity.User {
-	u, err := identity.UpsertLogin(ctx, pool, identity.Login{Provider: "t", Subject: email, Email: email}, identity.LoginOptions{})
+	u, err := identity.UpsertLogin(ctx, pool, identity.Login{EmailVerified: true, Provider: "t", Subject: email, Email: email}, identity.LoginOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

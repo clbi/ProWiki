@@ -4159,6 +4159,7 @@ components:
         groupsClaim: { type: string, description: "Claim with the user's groups, such as groups or realm_access.roles" }
         scopes: { type: array, items: { type: string } }
         graphSync: { type: boolean, description: Read group members from Microsoft Graph (Entra) }
+        trustEmail: { type: boolean, description: "Treat emails in tokens without an email_verified claim as verified. Only verified emails link a first sign-in to an existing user" }
         fromEnv: { type: boolean, description: Set with environment variables; read-only here }
         callbackUrl: { type: string, description: Redirect URI to register at the provider }
     IdentityProviderInput:
@@ -4174,6 +4175,7 @@ components:
         groupsClaim: { type: string }
         scopes: { type: array, items: { type: string }, description: "Defaults to openid, profile and email" }
         graphSync: { type: boolean }
+        trustEmail: { type: boolean, nullable: true, description: "Leave out for the default: true for Entra, false otherwise" }
     SystemSettingsPatch:
       type: object
       description: Only the given settings change.

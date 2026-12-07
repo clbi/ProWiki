@@ -355,7 +355,10 @@ function ProviderForm({
     groupsClaim: initial?.groupsClaim ?? '',
     scopes: initial?.scopes.join(' ') ?? '',
     graphSync: initial?.graphSync ?? false,
+    // null follows the default for the type: trusted for Entra only.
+    trustEmail: (initial?.trustEmail ?? null) as boolean | null,
   })
+  const trustEmail = f.trustEmail ?? type === 'entra'
   const [secret, setSecret] = useState('')
   const save = useMutation({
     mutationFn: () => {
@@ -369,6 +372,7 @@ function ProviderForm({
         groupsClaim: f.groupsClaim,
         scopes: f.scopes.split(/[\s,]+/).filter(Boolean),
         graphSync: type === 'entra' && f.graphSync,
+        trustEmail,
       }
       return api<Settings>(`/admin/system-settings/providers/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) })
     },
@@ -454,6 +458,16 @@ function ProviderForm({
           Sync group members from Microsoft Graph every hour (the app needs the GroupMember.Read.All application permission)
         </label>
       )}
+      <label className="mt-3 flex items-start gap-2 text-sm">
+        <input type="checkbox" className="mt-1" checked={trustEmail} onChange={(e) => setF({ ...f, trustEmail: e.target.checked })} />
+        <span>
+          Trust email addresses from this provider
+          <span className="block text-xs text-slate-500">
+            Counts an email as verified when the token does not say. Only a verified email can connect a first sign-in to an existing user.
+            Leave it off if users can change their own email at the provider, as they can in Keycloak by default.
+          </span>
+        </span>
+      </label>
       <p className="mt-3 text-xs text-slate-500">
         Register this redirect URI at the provider: <code className="select-all">{`${window.location.origin}/auth/callback/${id}`}</code>
       </p>

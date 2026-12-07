@@ -375,6 +375,14 @@ func (s *Service) finishLogin(w http.ResponseWriter, r *http.Request, login iden
 	case errors.Is(err, identity.ErrDisabled):
 		redirectLoginError(w, r, "disabled")
 		return
+	case errors.Is(err, identity.ErrEmailUnverified):
+		s.log.WarnContext(ctx, "sign-in refused: unverified email", "provider", login.Provider, "subject", login.Subject)
+		redirectLoginError(w, r, "email_unverified")
+		return
+	case errors.Is(err, identity.ErrAccountLinked):
+		s.log.WarnContext(ctx, "sign-in refused: email belongs to a user of another provider", "provider", login.Provider, "subject", login.Subject)
+		redirectLoginError(w, r, "account_linked")
+		return
 	case err != nil:
 		s.log.ErrorContext(ctx, "login failed", "provider", login.Provider, "error", err)
 		redirectLoginError(w, r, "internal")
@@ -420,7 +428,7 @@ func (s *Service) handleDevLogin(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusBadRequest, "invalid", "email is required")
 		return
 	}
-	login := identity.Login{Provider: "dev", Subject: strings.ToLower(body.Email), Email: body.Email, Name: body.Name, Groups: body.Groups}
+	login := identity.Login{Provider: "dev", Subject: strings.ToLower(body.Email), Email: body.Email, EmailVerified: true, Name: body.Name, Groups: body.Groups}
 	s.finishLogin(w, r, login, "/")
 }
 

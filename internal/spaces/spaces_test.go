@@ -16,7 +16,7 @@ var ctx = audit.WithActor(context.Background(), audit.SystemActor)
 
 func TestCreateValidation(t *testing.T) {
 	pool := testdb.New(t)
-	u, err := identity.UpsertLogin(ctx, pool, identity.Login{Provider: "t", Subject: "a", Email: "a@x.se"}, identity.LoginOptions{})
+	u, err := identity.UpsertLogin(ctx, pool, identity.Login{EmailVerified: true, Provider: "t", Subject: "a", Email: "a@x.se"}, identity.LoginOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,8 +45,8 @@ func TestCreateValidation(t *testing.T) {
 
 func TestLastAdminIsProtected(t *testing.T) {
 	pool := testdb.New(t)
-	a, _ := identity.UpsertLogin(ctx, pool, identity.Login{Provider: "t", Subject: "a", Email: "a@x.se"}, identity.LoginOptions{})
-	b, _ := identity.UpsertLogin(ctx, pool, identity.Login{Provider: "t", Subject: "b", Email: "b@x.se"}, identity.LoginOptions{})
+	a, _ := identity.UpsertLogin(ctx, pool, identity.Login{EmailVerified: true, Provider: "t", Subject: "a", Email: "a@x.se"}, identity.LoginOptions{})
+	b, _ := identity.UpsertLogin(ctx, pool, identity.Login{EmailVerified: true, Provider: "t", Subject: "b", Email: "b@x.se"}, identity.LoginOptions{})
 	s, err := spaces.Create(ctx, pool, a.ID, spaces.New{Key: "PAY", Name: "Payments"})
 	if err != nil {
 		t.Fatal(err)

@@ -10,6 +10,8 @@ const errorText: Record<string, string> = {
   provider_error: 'The identity provider rejected the sign-in.',
   invalid_token: 'The sign-in response could not be verified.',
   exchange_failed: 'The sign-in could not be completed.',
+  email_unverified: 'Your identity provider has not verified your email address. Verify it there, or ask an administrator.',
+  account_linked: 'This email address already signs in another way. Use that sign-in, or ask an administrator.',
   internal: 'Something went wrong. Please try again.',
 }
 

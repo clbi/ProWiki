@@ -29,3 +29,23 @@ func TestStringsAt(t *testing.T) {
 		t.Errorf("overage not detected: %v", err)
 	}
 }
+
+func TestEmailVerified(t *testing.T) {
+	for _, c := range []struct {
+		claim any
+		trust bool
+		want  bool
+	}{
+		{true, false, true},
+		{"true", false, true},
+		{false, true, false},
+		{"false", true, false},
+		{nil, true, true},
+		{nil, false, false},
+		{1.0, true, false},
+	} {
+		if got := emailVerified(c.claim, c.trust); got != c.want {
+			t.Errorf("emailVerified(%v, %v) = %v, want %v", c.claim, c.trust, got, c.want)
+		}
+	}
+}

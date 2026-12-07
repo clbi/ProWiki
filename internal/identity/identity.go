@@ -58,6 +58,12 @@ var (
 	ErrNotFound = errors.New("not found")
 	// ErrDisabled is returned when a disabled user tries to sign in.
 	ErrDisabled = errors.New("user is disabled")
+	// ErrEmailUnverified is returned when a first sign-in brings an email
+	// address the identity provider has not verified.
+	ErrEmailUnverified = errors.New("the identity provider has not verified the email address")
+	// ErrAccountLinked is returned when a first sign-in brings the email of
+	// a user who already signs in through another identity provider.
+	ErrAccountLinked = errors.New("the user already signs in through another identity provider")
 	// ErrConflict is returned when a unique value is already taken.
 	ErrConflict = errors.New("already exists")
 	// ErrInvalid wraps validation errors; the message is safe to show to users.
@@ -85,7 +91,13 @@ type Login struct {
 	Provider string
 	Subject  string
 	Email    string
-	Name     string
+	// EmailVerified is true when the identity provider vouches for Email.
+	// Only a verified email links a first sign-in to an existing user,
+	// creates a user, replaces the stored email or matches the bootstrap
+	// admin, so a user who can set any address at their provider cannot
+	// take over someone else's account.
+	EmailVerified bool
+	Name          string
 	// Groups are the external group identifiers from the IdP token.
 	Groups []string
 }
@@ -112,7 +124,7 @@ func UpsertLogin(ctx context.Context, db DB, l Login, opts LoginOptions) (User, 
 	if !ValidRole(role) {
 		role = RoleMember
 	}
-	isBootstrap := opts.BootstrapAdminEmail != "" && strings.EqualFold(opts.BootstrapAdminEmail, l.Email)
+	isBootstrap := l.EmailVerified && opts.BootstrapAdminEmail != "" && strings.EqualFold(opts.BootstrapAdminEmail, l.Email)
 	name := l.Name
 	if name == "" {
 		name = l.Email
@@ -126,7 +138,10 @@ func UpsertLogin(ctx context.Context, db DB, l Login, opts LoginOptions) (User, 
 	switch {
 	case errors.Is(err, ErrNotFound):
 		// First login with this identity: link to an existing user with the
-		// same email, or create a new one.
+		// same email, or create a new one. Both need a verified email.
+		if !l.EmailVerified {
+			return User{}, ErrEmailUnverified
+		}
 		u, err = scanUser(db.QueryRow(ctx, `SELECT `+userColumns+` FROM users WHERE lower(email) = lower($1)`, l.Email))
 		if errors.Is(err, ErrNotFound) {
 			if isBootstrap {
@@ -136,6 +151,14 @@ func UpsertLogin(ctx context.Context, db DB, l Login, opts LoginOptions) (User, 
 				INSERT INTO users (email, display_name, global_role) VALUES ($1, $2, $3)
 				RETURNING `+userColumns, l.Email, name, role))
 			created = true
+		} else if err == nil {
+			// A user who already signs in through another provider is never
+			// taken over by a new one, even with the same verified email.
+			// Users made by SCIM, invites or local accounts have none yet.
+			var linked bool
+			if err = db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM user_identities WHERE user_id = $1)`, u.ID).Scan(&linked); err == nil && linked {
+				return User{}, ErrAccountLinked
+			}
 		}
 		if err != nil {
 			return User{}, fmt.Errorf("identity: find or create user: %w", err)
@@ -156,10 +179,14 @@ func UpsertLogin(ctx context.Context, db DB, l Login, opts LoginOptions) (User, 
 	if isBootstrap {
 		newRole = RoleSuperadmin
 	}
+	email := u.Email
+	if l.EmailVerified {
+		email = l.Email // keep the stored address when the new one is unverified
+	}
 	before := u
 	u, err = scanUser(db.QueryRow(ctx, `
 		UPDATE users SET email = $2, display_name = $3, global_role = $4, last_login_at = now(), updated_at = now()
-		WHERE id = $1 RETURNING `+userColumns, u.ID, l.Email, name, newRole))
+		WHERE id = $1 RETURNING `+userColumns, u.ID, email, name, newRole))
 	if err != nil {
 		return User{}, fmt.Errorf("identity: update user: %w", err)
 	}

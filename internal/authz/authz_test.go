@@ -24,7 +24,7 @@ func TestPermissionMatrix(t *testing.T) {
 		if admin {
 			opts.BootstrapAdminEmail = email
 		}
-		u, err := identity.UpsertLogin(ctx, pool, identity.Login{Provider: "t", Subject: email, Email: email}, opts)
+		u, err := identity.UpsertLogin(ctx, pool, identity.Login{EmailVerified: true, Provider: "t", Subject: email, Email: email}, opts)
 		if err != nil {
 			t.Fatal(err)
 		}

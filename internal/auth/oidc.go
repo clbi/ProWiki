@@ -73,10 +73,11 @@ func (p *provider) claims(tok *oidc.IDToken) (l identity.Login, groupOverage boo
 		}
 	}
 	l = identity.Login{
-		Provider: p.cfg.ID,
-		Subject:  tok.Subject,
-		Email:    email,
-		Name:     str("name"),
+		Provider:      p.cfg.ID,
+		Subject:       tok.Subject,
+		Email:         email,
+		EmailVerified: emailVerified(raw["email_verified"], p.cfg.TrustEmail),
+		Name:          str("name"),
 	}
 	// Entra uses the stable object id (oid) rather than the pairwise sub.
 	if p.cfg.Type == "entra" && str("oid") != "" {
@@ -92,6 +93,21 @@ func (p *provider) claims(tok *oidc.IDToken) (l identity.Login, groupOverage boo
 	}
 	l.Groups = groups
 	return l, false, nil
+}
+
+// emailVerified reads the email_verified claim. Some providers send it as
+// the string "true". Without the claim, the email counts as verified only
+// when the provider is trusted to issue only addresses it manages.
+func emailVerified(claim any, trust bool) bool {
+	switch v := claim.(type) {
+	case bool:
+		return v
+	case string:
+		return strings.EqualFold(v, "true")
+	case nil:
+		return trust
+	}
+	return false
 }
 
 // errGroupOverage means Entra left out the groups claim because the user is
