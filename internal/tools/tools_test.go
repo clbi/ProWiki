@@ -28,8 +28,45 @@ func TestRegistry(t *testing.T) {
 			t.Fatalf("missing tool %s", name)
 		}
 	}
-	if len(Available(false)) != len(All())-writes || writes != 7 {
-		t.Fatalf("read tools: %d of %d", len(Available(false)), len(All()))
+	crmTotal, crmWrites := 0, 0
+	for _, tl := range All() {
+		if tl.CRM != "" {
+			crmTotal++
+			if tl.Write {
+				crmWrites++
+			}
+			if tl.Write != (tl.CRM == "editor") {
+				t.Fatalf("%s: CRM write tools need the editor role, read tools the viewer role", tl.Name)
+			}
+		}
+	}
+	nonCRM := len(All()) - crmTotal
+	if got := len(Available(false, "")); got != nonCRM-(writes-crmWrites) {
+		t.Fatalf("read tools without CRM: %d of %d", got, len(All()))
+	}
+	if got := len(Available(true, "")); got != nonCRM {
+		t.Fatalf("tools without CRM: %d", got)
+	}
+	if got := len(Available(true, "viewer")); got != nonCRM+crmTotal-crmWrites {
+		t.Fatalf("tools for a CRM viewer: %d", got)
+	}
+	if got := len(Available(true, "manager")); got != len(All()) {
+		t.Fatalf("tools for a CRM manager: %d", got)
+	}
+	if got := len(Available(false, "manager")); got != len(All())-writes {
+		t.Fatalf("read tools for a CRM manager: %d", got)
+	}
+}
+
+func TestParseDue(t *testing.T) {
+	if d, err := parseDue("2026-12-10"); err != nil || d.Format("2006-01-02T15:04") != "2026-12-10T09:00" {
+		t.Fatalf("%v %v", d, err)
+	}
+	if _, err := parseDue("2026-12-10T14:30:00+01:00"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := parseDue("tomorrow"); err == nil {
+		t.Fatal("want error")
 	}
 }
 

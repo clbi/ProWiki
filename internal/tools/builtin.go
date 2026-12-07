@@ -18,7 +18,7 @@ const queryHelp = `Query language: field = value, field != value, field in (a, b
 	`reporter, priority, label, due, start, created, updated, parent and custom field keys. ` +
 	`Dates accept YYYY-MM-DD or relative values such as -7d. Example: type = story and statusCategory != done order by priority desc.`
 
-var registry = []Tool{
+var coreTools = []Tool{
 	{
 		Name:        "list_spaces",
 		Title:       "List spaces",

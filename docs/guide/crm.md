@@ -4,8 +4,9 @@ The sales CRM is a small module beside the wiki for keeping track of customers a
 the people you talk to, deals that move through a pipeline of stages, and the calls, meetings, emails,
 tasks and notes around them.
 
-It is deliberately **separate from spaces**. CRM records do not show up in search, the activity feed, the
-assistant or MCP, and space roles do not give access to it.
+It is deliberately **separate from spaces**. CRM records do not show up in search or the activity feed, and space
+roles do not give access to it. The assistant and MCP clients act as their user, so they reach the CRM
+only for people with a CRM role, within that role (see [MCP](../mcp.md#sales-crm)).
 
 ## Access
 

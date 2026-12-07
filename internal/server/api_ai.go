@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/clbi/prowiki/internal/crm"
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/settings"
 	"github.com/clbi/prowiki/internal/tools"
@@ -47,11 +48,16 @@ func (a *api) handleMCPInfo(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
+	crmRole, err := crm.RoleOf(r.Context(), a.pool, p.User.ID)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
 		"enabled": s.MCPEnabled,
 		"write":   s.MCPWriteAllowed(p.GroupIDs),
 		"url":     a.baseURL + "/mcp",
-		"tools":   toolInfos(tools.Available(s.MCPWriteAllowed(p.GroupIDs))),
+		"tools":   toolInfos(tools.Available(s.MCPWriteAllowed(p.GroupIDs), crmRole)),
 	})
 }
 
