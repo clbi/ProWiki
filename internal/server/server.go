@@ -192,6 +192,7 @@ func New(d Deps) http.Handler {
 			a.support.Files = a.files
 		}
 		a.supportRoutes(mux)
+		a.crmRoutes(mux)
 		a.graphSyncRoutes(mux)
 		a.importRoutes(mux)
 		a.viewRoutes(mux)
