@@ -13,7 +13,7 @@ import (
 	"github.com/clbi/prowiki/internal/ai"
 	"github.com/clbi/prowiki/internal/audit"
 	"github.com/clbi/prowiki/internal/auth"
-	"github.com/clbi/prowiki/internal/crm"
+	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/settings"
 	"github.com/clbi/prowiki/internal/tools"
@@ -147,7 +147,7 @@ func (a *api) handleAssistantChat(w http.ResponseWriter, r *http.Request) {
 		autoApply[n] = true
 	}
 	var loopTools []ai.Tool
-	crmRole, err := crm.RoleOf(ctx, a.pool, p.User.ID)
+	crmRole, err := authz.CRMRole(ctx, a.pool, p)
 	if err != nil {
 		a.fail(w, r, err)
 		return

@@ -18,7 +18,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/clbi/prowiki/internal/crm"
+	"github.com/clbi/prowiki/internal/authz"
 )
 
 // Caller performs a REST API request as the user in ctx and returns the
@@ -78,10 +78,10 @@ type Tool struct {
 	// Write is true for tools that change data. An admin can turn them off,
 	// and read-only tokens never see them.
 	Write bool
-	// CRM is the lowest CRM role (viewer or editor) a user needs for a CRM
-	// tool. Users without that role never see the tool. Empty for tools
-	// outside the CRM.
-	CRM string
+	// CRM is the CRM action a CRM tool does (authz.CRMView or CRMEdit).
+	// Users whose CRM role doesn't allow it never see the tool. Zero for
+	// tools outside the CRM.
+	CRM authz.CRMAction
 	// Schema is the JSON Schema (2020-12) of the arguments object.
 	Schema map[string]any
 	// Run executes the tool. args is the raw arguments object.
@@ -122,7 +122,7 @@ func Available(writes bool, crmRole string) []Tool {
 		if t.Write && !writes {
 			continue
 		}
-		if t.CRM != "" && !crm.Allows(crmRole, t.CRM) {
+		if t.CRM != 0 && !authz.CRMAllows(crmRole, t.CRM) {
 			continue
 		}
 		out = append(out, t)

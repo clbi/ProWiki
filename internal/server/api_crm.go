@@ -7,15 +7,14 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/clbi/prowiki/internal/auth"
+	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/crm"
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/httpx"
 )
 
-// The CRM is a separate module with its own access list. Superadmins grant
-// CRM roles; nobody else, admins included, sees the CRM without one. AI
-// clients (the assistant and MCP) act as their user, so they reach the CRM
-// only when that user has a CRM role, and only within it.
+// The CRM is a separate module with its own access list (see authz/crm.go
+// for the roles and what each may do). Superadmins grant CRM roles.
 func (a *api) crmRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/crm/access", a.handleCRMListAccess)
 	mux.HandleFunc("PUT /api/v1/crm/access/{user}", a.handleCRMGrant)
@@ -51,24 +50,15 @@ func (a *api) crmRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/v1/crm/activities/{id}", a.handleCRMDeleteActivity)
 }
 
-// requireCRM writes 401 or 403 and returns false unless the caller has at
-// least the CRM role min.
-func (a *api) requireCRM(w http.ResponseWriter, r *http.Request, min string) (auth.Principal, bool) {
+// requireCRM writes 401 or 403 and returns false unless the caller may do
+// the action in the CRM (authz.RequireCRM).
+func (a *api) requireCRM(w http.ResponseWriter, r *http.Request, action authz.CRMAction) (auth.Principal, bool) {
 	p, ok := requireUser(w, r)
 	if !ok {
 		return p, false
 	}
-	role, err := crm.RoleOf(r.Context(), a.pool, p.User.ID)
-	if err != nil {
+	if err := authz.RequireCRM(r.Context(), a.pool, p, action); err != nil {
 		a.fail(w, r, err)
-		return p, false
-	}
-	if !crm.Allows(role, min) {
-		msg := "CRM access required; a superadmin grants it"
-		if role != "" {
-			msg = "your CRM role does not allow this"
-		}
-		httpx.WriteError(w, http.StatusForbidden, "forbidden", msg)
 		return p, false
 	}
 	return p, true
@@ -121,7 +111,7 @@ func (a *api) handleCRMRevoke(w http.ResponseWriter, r *http.Request) {
 
 // handleCRMUsers lists the people with CRM access, for owner pickers.
 func (a *api) handleCRMUsers(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.requireCRM(w, r, crm.RoleViewer); !ok {
+	if _, ok := a.requireCRM(w, r, authz.CRMView); !ok {
 		return
 	}
 	list, err := crm.ListAccess(r.Context(), a.pool)
@@ -137,7 +127,7 @@ func (a *api) handleCRMUsers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) handleCRMStages(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.requireCRM(w, r, crm.RoleViewer); !ok {
+	if _, ok := a.requireCRM(w, r, authz.CRMView); !ok {
 		return
 	}
 	list, err := crm.ListStages(r.Context(), a.pool)
@@ -149,7 +139,7 @@ func (a *api) handleCRMStages(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) handleCRMCreateStage(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.requireCRM(w, r, crm.RoleManager); !ok {
+	if _, ok := a.requireCRM(w, r, authz.CRMPipeline); !ok {
 		return
 	}
 	var in crm.StageInput
@@ -169,7 +159,7 @@ func (a *api) handleCRMCreateStage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) handleCRMUpdateStage(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.requireCRM(w, r, crm.RoleManager); !ok {
+	if _, ok := a.requireCRM(w, r, authz.CRMPipeline); !ok {
 		return
 	}
 	var in crm.StageInput
@@ -189,12 +179,12 @@ func (a *api) handleCRMUpdateStage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) handleCRMDeleteStage(w http.ResponseWriter, r *http.Request) {
-	a.crmDelete(w, r, crm.RoleManager, crm.DeleteStage)
+	a.crmDelete(w, r, authz.CRMPipeline, crm.DeleteStage)
 }
 
-// crmDelete runs del on the path id for callers with role min.
-func (a *api) crmDelete(w http.ResponseWriter, r *http.Request, min string, del func(ctx context.Context, tx crm.DB, id string) error) {
-	if _, ok := a.requireCRM(w, r, min); !ok {
+// crmDelete runs del on the path id for callers who may do the action.
+func (a *api) crmDelete(w http.ResponseWriter, r *http.Request, action authz.CRMAction, del func(ctx context.Context, tx crm.DB, id string) error) {
+	if _, ok := a.requireCRM(w, r, action); !ok {
 		return
 	}
 	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
@@ -209,7 +199,7 @@ func (a *api) crmDelete(w http.ResponseWriter, r *http.Request, min string, del 
 // crmSave decodes an input, saves it in a transaction and writes the
 // result: 201 for a POST, 200 for a PATCH.
 func crmSave[In, Out any](a *api, w http.ResponseWriter, r *http.Request, save func(ctx context.Context, tx crm.DB, id string, in In, actor string) (Out, error)) {
-	p, ok := a.requireCRM(w, r, crm.RoleEditor)
+	p, ok := a.requireCRM(w, r, authz.CRMEdit)
 	if !ok {
 		return
 	}
@@ -236,7 +226,7 @@ func crmSave[In, Out any](a *api, w http.ResponseWriter, r *http.Request, save f
 
 // crmGet writes the record with the path id.
 func crmGet[Out any](a *api, w http.ResponseWriter, r *http.Request, get func(ctx context.Context, db crm.DB, id string) (Out, error)) {
-	if _, ok := a.requireCRM(w, r, crm.RoleViewer); !ok {
+	if _, ok := a.requireCRM(w, r, authz.CRMView); !ok {
 		return
 	}
 	out, err := get(r.Context(), a.pool, r.PathValue("id"))
@@ -248,7 +238,7 @@ func crmGet[Out any](a *api, w http.ResponseWriter, r *http.Request, get func(ct
 }
 
 func (a *api) handleCRMListOrgs(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.requireCRM(w, r, crm.RoleViewer); !ok {
+	if _, ok := a.requireCRM(w, r, authz.CRMView); !ok {
 		return
 	}
 	list, err := crm.ListOrganizations(r.Context(), a.pool, r.URL.Query().Get("q"))
@@ -268,11 +258,11 @@ func (a *api) handleCRMSaveOrg(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) handleCRMDeleteOrg(w http.ResponseWriter, r *http.Request) {
-	a.crmDelete(w, r, crm.RoleManager, crm.DeleteOrganization)
+	a.crmDelete(w, r, authz.CRMDelete, crm.DeleteOrganization)
 }
 
 func (a *api) handleCRMListContacts(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.requireCRM(w, r, crm.RoleViewer); !ok {
+	if _, ok := a.requireCRM(w, r, authz.CRMView); !ok {
 		return
 	}
 	q := r.URL.Query()
@@ -293,11 +283,11 @@ func (a *api) handleCRMSaveContact(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) handleCRMDeleteContact(w http.ResponseWriter, r *http.Request) {
-	a.crmDelete(w, r, crm.RoleManager, crm.DeleteContact)
+	a.crmDelete(w, r, authz.CRMDelete, crm.DeleteContact)
 }
 
 func (a *api) handleCRMListDeals(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.requireCRM(w, r, crm.RoleViewer)
+	p, ok := a.requireCRM(w, r, authz.CRMView)
 	if !ok {
 		return
 	}
@@ -324,11 +314,11 @@ func (a *api) handleCRMSaveDeal(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) handleCRMDeleteDeal(w http.ResponseWriter, r *http.Request) {
-	a.crmDelete(w, r, crm.RoleManager, crm.DeleteDeal)
+	a.crmDelete(w, r, authz.CRMDelete, crm.DeleteDeal)
 }
 
 func (a *api) handleCRMListActivities(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.requireCRM(w, r, crm.RoleViewer)
+	p, ok := a.requireCRM(w, r, authz.CRMView)
 	if !ok {
 		return
 	}
@@ -351,5 +341,5 @@ func (a *api) handleCRMSaveActivity(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) handleCRMDeleteActivity(w http.ResponseWriter, r *http.Request) {
-	a.crmDelete(w, r, crm.RoleEditor, crm.DeleteActivity)
+	a.crmDelete(w, r, authz.CRMEdit, crm.DeleteActivity)
 }

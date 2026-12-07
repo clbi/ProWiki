@@ -1,6 +1,8 @@
 package tools
 
 import (
+	"github.com/clbi/prowiki/internal/authz"
+
 	"encoding/json"
 	"testing"
 )
@@ -30,13 +32,13 @@ func TestRegistry(t *testing.T) {
 	}
 	crmTotal, crmWrites := 0, 0
 	for _, tl := range All() {
-		if tl.CRM != "" {
+		if tl.CRM != 0 {
 			crmTotal++
 			if tl.Write {
 				crmWrites++
 			}
-			if tl.Write != (tl.CRM == "editor") {
-				t.Fatalf("%s: CRM write tools need the editor role, read tools the viewer role", tl.Name)
+			if tl.Write != (tl.CRM == authz.CRMEdit) {
+				t.Fatalf("%s: CRM write tools edit, read tools view", tl.Name)
 			}
 		}
 	}
