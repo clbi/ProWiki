@@ -183,16 +183,24 @@ type storedProvider struct {
 	Scopes      []string `json:"scopes"`
 	TenantID    string   `json:"tenantId,omitempty"`
 	GraphSync   bool     `json:"graphSync,omitempty"`
+	// TrustEmail is nil for providers saved before it existed, which get
+	// the default for their type.
+	TrustEmail *bool `json:"trustEmail,omitempty"`
 }
 
 func (p storedProvider) config(secret string) config.OIDCProvider {
+	trust := config.DefaultTrustEmail(p.Type)
+	if p.TrustEmail != nil {
+		trust = *p.TrustEmail
+	}
 	return config.OIDCProvider{ID: p.ID, Type: p.Type, Name: p.Name, Issuer: p.Issuer, ClientID: p.ClientID, ClientSecret: secret,
-		GroupsClaim: p.GroupsClaim, Scopes: p.Scopes, TenantID: p.TenantID, GraphSync: p.GraphSync}
+		GroupsClaim: p.GroupsClaim, Scopes: p.Scopes, TenantID: p.TenantID, GraphSync: p.GraphSync, TrustEmail: trust}
 }
 
 func storeProvider(c config.OIDCProvider) storedProvider {
+	trust := c.TrustEmail
 	return storedProvider{ID: c.ID, Type: c.Type, Name: c.Name, Issuer: c.Issuer, ClientID: c.ClientID, GroupsClaim: c.GroupsClaim,
-		Scopes: c.Scopes, TenantID: c.TenantID, GraphSync: c.GraphSync}
+		Scopes: c.Scopes, TenantID: c.TenantID, GraphSync: c.GraphSync, TrustEmail: &trust}
 }
 
 // Store keeps the settings in effect. It is safe for concurrent use.
@@ -436,6 +444,8 @@ type ProviderInput struct {
 	GroupsClaim  string   `json:"groupsClaim"`
 	Scopes       []string `json:"scopes"`
 	GraphSync    bool     `json:"graphSync"`
+	// TrustEmail nil uses the default for the type (true for Entra).
+	TrustEmail *bool `json:"trustEmail"`
 }
 
 // SaveProvider adds or replaces an identity provider set in the app.
@@ -446,7 +456,10 @@ func (s *Store) SaveProvider(ctx context.Context, db identity.DB, in ProviderInp
 			return invalid("the provider %s is set by environment variables", in.ID)
 		}
 		c := config.OIDCProvider{ID: in.ID, Type: in.Type, Name: in.Name, Issuer: in.Issuer, TenantID: in.TenantID, ClientID: in.ClientID,
-			GroupsClaim: in.GroupsClaim, GraphSync: in.GraphSync}
+			GroupsClaim: in.GroupsClaim, GraphSync: in.GraphSync, TrustEmail: config.DefaultTrustEmail(in.Type)}
+		if in.TrustEmail != nil {
+			c.TrustEmail = *in.TrustEmail
+		}
 		for _, sc := range in.Scopes {
 			if sc = strings.TrimSpace(sc); sc != "" {
 				c.Scopes = append(c.Scopes, sc)

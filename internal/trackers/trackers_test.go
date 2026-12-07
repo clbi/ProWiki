@@ -99,7 +99,7 @@ func runJobs(t *testing.T, w *jobs.Worker) {
 
 func TestGitLabSync(t *testing.T) {
 	pool := testdb.New(t)
-	u, err := identity.UpsertLogin(ctx, pool, identity.Login{Provider: "t", Subject: "a", Email: "a@x.se"}, identity.LoginOptions{})
+	u, err := identity.UpsertLogin(ctx, pool, identity.Login{EmailVerified: true, Provider: "t", Subject: "a", Email: "a@x.se"}, identity.LoginOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -17,7 +17,7 @@ func TestUpsertLoginCreatesAndLinks(t *testing.T) {
 	pool := testdb.New(t)
 	opts := identity.LoginOptions{DefaultRole: identity.RoleMember}
 
-	u1, err := identity.UpsertLogin(ctx, pool, identity.Login{Provider: "entra", Subject: "s1", Email: "Ada@Example.com", Name: "Ada"}, opts)
+	u1, err := identity.UpsertLogin(ctx, pool, identity.Login{EmailVerified: true, Provider: "entra", Subject: "s1", Email: "Ada@Example.com", Name: "Ada"}, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,13 +25,13 @@ func TestUpsertLoginCreatesAndLinks(t *testing.T) {
 		t.Fatalf("unexpected user %+v", u1)
 	}
 
-	// Same email through another provider links to the same user.
-	u2, err := identity.UpsertLogin(ctx, pool, identity.Login{Provider: "keycloak", Subject: "k1", Email: "ada@example.com", Name: "Ada L"}, opts)
+	// Signing in again refreshes the profile.
+	u2, err := identity.UpsertLogin(ctx, pool, identity.Login{EmailVerified: true, Provider: "entra", Subject: "s1", Email: "ada@example.com", Name: "Ada L"}, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if u2.ID != u1.ID || u2.DisplayName != "Ada L" {
-		t.Fatalf("expected linked user, got %+v", u2)
+		t.Fatalf("expected the same user, got %+v", u2)
 	}
 
 	var n int
@@ -40,9 +40,62 @@ func TestUpsertLoginCreatesAndLinks(t *testing.T) {
 	}
 }
 
+func TestFirstLoginLinksUserWithoutIdentity(t *testing.T) {
+	pool := testdb.New(t)
+	// A user made by SCIM, an invite or a local account has no identity yet.
+	var id string
+	if err := pool.QueryRow(ctx, `INSERT INTO users (email, display_name) VALUES ('ada@example.com', 'Ada') RETURNING id`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	u, err := identity.UpsertLogin(ctx, pool, identity.Login{EmailVerified: true, Provider: "entra", Subject: "s1", Email: "Ada@example.com"}, identity.LoginOptions{})
+	if err != nil || u.ID != id {
+		t.Fatalf("expected the provisioned user, got %+v %v", u, err)
+	}
+}
+
+func TestLoginCannotTakeOverAccounts(t *testing.T) {
+	pool := testdb.New(t)
+	opts := identity.LoginOptions{BootstrapAdminEmail: "boss@example.com"}
+	boss, err := identity.UpsertLogin(ctx, pool, identity.Login{EmailVerified: true, Provider: "entra", Subject: "e1", Email: "boss@example.com"}, opts)
+	if err != nil || boss.GlobalRole != identity.RoleSuperadmin {
+		t.Fatalf("got %+v %v", boss, err)
+	}
+
+	// An unverified email never links to the existing user.
+	_, err = identity.UpsertLogin(ctx, pool, identity.Login{Provider: "keycloak", Subject: "k1", Email: "boss@example.com"}, opts)
+	if !errors.Is(err, identity.ErrEmailUnverified) {
+		t.Fatalf("unverified email: got %v", err)
+	}
+	// Nor does a verified one from another provider: the user already has one.
+	_, err = identity.UpsertLogin(ctx, pool, identity.Login{EmailVerified: true, Provider: "keycloak", Subject: "k1", Email: "BOSS@example.com"}, opts)
+	if !errors.Is(err, identity.ErrAccountLinked) {
+		t.Fatalf("other provider: got %v", err)
+	}
+	// An unverified email on a new account is refused too, so it cannot be
+	// claimed before its owner signs in.
+	_, err = identity.UpsertLogin(ctx, pool, identity.Login{Provider: "keycloak", Subject: "k2", Email: "new@example.com"}, opts)
+	if !errors.Is(err, identity.ErrEmailUnverified) {
+		t.Fatalf("new account: got %v", err)
+	}
+
+	// A linked user who changes to an unverified bootstrap email at the
+	// provider neither becomes superadmin nor gets the address.
+	mallory, err := identity.UpsertLogin(ctx, pool, identity.Login{EmailVerified: true, Provider: "keycloak", Subject: "m1", Email: "mallory@example.com"}, identity.LoginOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := identity.UpsertLogin(ctx, pool, identity.Login{Provider: "keycloak", Subject: "m1", Email: "boss@example.com"}, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.ID != mallory.ID || m.GlobalRole != identity.RoleMember || m.Email != "mallory@example.com" {
+		t.Fatalf("unverified email changed the user: %+v", m)
+	}
+}
+
 func TestBootstrapAdmin(t *testing.T) {
 	pool := testdb.New(t)
-	l := identity.Login{Provider: "entra", Subject: "s1", Email: "boss@example.com"}
+	l := identity.Login{EmailVerified: true, Provider: "entra", Subject: "s1", Email: "boss@example.com"}
 
 	u, err := identity.UpsertLogin(ctx, pool, l, identity.LoginOptions{})
 	if err != nil || u.GlobalRole != identity.RoleMember {
@@ -54,9 +107,22 @@ func TestBootstrapAdmin(t *testing.T) {
 	}
 }
 
+func TestBootstrapAdminNeedsVerifiedEmail(t *testing.T) {
+	pool := testdb.New(t)
+	l := identity.Login{EmailVerified: true, Provider: "entra", Subject: "s1", Email: "boss@example.com"}
+	if _, err := identity.UpsertLogin(ctx, pool, l, identity.LoginOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	l.EmailVerified = false
+	u, err := identity.UpsertLogin(ctx, pool, l, identity.LoginOptions{BootstrapAdminEmail: "boss@example.com"})
+	if err != nil || u.IsAdmin() {
+		t.Fatalf("expected no admin role, got %+v %v", u, err)
+	}
+}
+
 func TestDisabledUserCannotLogin(t *testing.T) {
 	pool := testdb.New(t)
-	l := identity.Login{Provider: "entra", Subject: "s1", Email: "x@example.com"}
+	l := identity.Login{EmailVerified: true, Provider: "entra", Subject: "s1", Email: "x@example.com"}
 	u, err := identity.UpsertLogin(ctx, pool, l, identity.LoginOptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -96,7 +162,7 @@ func TestIdPGroupSync(t *testing.T) {
 		t.Fatalf("expected conflict for duplicate name, got %v", err)
 	}
 
-	login := identity.Login{Provider: "entra", Subject: "s1", Email: "dev@example.com", Groups: []string{"g-eng", "unknown"}}
+	login := identity.Login{EmailVerified: true, Provider: "entra", Subject: "s1", Email: "dev@example.com", Groups: []string{"g-eng", "unknown"}}
 	u, err := identity.UpsertLogin(ctx, pool, login, identity.LoginOptions{})
 	if err != nil {
 		t.Fatal(err)

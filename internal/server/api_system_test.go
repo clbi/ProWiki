@@ -228,7 +228,7 @@ func TestSystemSettingsSignIn(t *testing.T) {
 
 	type provider struct {
 		ID, Type, Name, Issuer, ClientID, CallbackURL string
-		FromEnv                                       bool
+		FromEnv, TrustEmail                           bool
 	}
 	var view struct {
 		LocalAccounts bool
@@ -251,6 +251,9 @@ func TestSystemSettingsSignIn(t *testing.T) {
 	}
 	if len(view.Providers) != 2 || view.Providers[1].Issuer != issuer || view.Providers[1].CallbackURL != "http://prowiki.test/auth/callback/kc" || !view.LocalAccounts {
 		t.Fatalf("added: %+v", view)
+	}
+	if view.Providers[1].TrustEmail {
+		t.Fatalf("keycloak should not trust emails by default: %+v", view.Providers[1])
 	}
 	var stored string
 	if err := pool.QueryRow(ctx, `SELECT value::text FROM app_settings WHERE key = 'system'`).Scan(&stored); err != nil || strings.Contains(stored, "kc-secret-789") {
@@ -282,6 +285,17 @@ func TestSystemSettingsSignIn(t *testing.T) {
 	}
 	if p, ok := other.Current().Provider("kc"); !ok || p.ClientSecret != "kc-secret-789" || p.Name != "SSO" {
 		t.Fatalf("reloaded: %+v", p)
+	}
+
+	// Trusting the provider's emails is a choice that survives a reload.
+	if code := root.do("PUT", "/api/v1/admin/system-settings/providers/kc", `{"type":"keycloak","name":"SSO","issuer":"`+issuer+`","clientId":"prowiki","trustEmail":true}`, &view); code != 200 || !view.Providers[1].TrustEmail {
+		t.Fatalf("trust email: %d %+v", code, view.Providers)
+	}
+	if err := other.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := other.Current().Provider("kc"); !p.TrustEmail {
+		t.Fatalf("reloaded trust email: %+v", p)
 	}
 
 	// Password sign-in can be turned off now that providers exist; its

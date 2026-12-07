@@ -213,6 +213,13 @@ PROWIKI_OIDC_KEYCLOAK_NAME=Keycloak
 To map realm roles instead of groups, set
 `PROWIKI_OIDC_KEYCLOAK_GROUPS_CLAIM=realm_access.roles`.
 
+Keycloak sends `email_verified` in its tokens. ProWiki only accepts a first
+sign-in when that is `true`, so turn on **Verify email** in the realm's login
+settings, or mark imported users' emails as verified. A user whose email is
+not verified sees "Your identity provider has not verified your email
+address". Only set `PROWIKI_OIDC_KEYCLOAK_TRUST_EMAIL=true` if users cannot
+change their own email in the realm.
+
 Any other OpenID Connect provider works with `TYPE=generic` and its issuer URL.
 
 ## 4. Run the container

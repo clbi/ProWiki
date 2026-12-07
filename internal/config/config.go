@@ -96,7 +96,17 @@ type OIDCProvider struct {
 	// hourly for mapped groups, and at sign-in when the token has too many
 	// groups to list them.
 	GraphSync bool
+	// TrustEmail treats the email in a token without an email_verified
+	// claim as verified. Entra leaves that claim out but only issues
+	// addresses its administrators manage, so it defaults to true there and
+	// to false for other types. A token with email_verified false is never
+	// trusted. Only a verified email links a sign-in to an existing user or
+	// matches the bootstrap admin.
+	TrustEmail bool
 }
+
+// DefaultTrustEmail is TrustEmail for a provider type when it is not set.
+func DefaultTrustEmail(typ string) bool { return typ == "entra" }
 
 // SecureCookies reports whether cookies should be marked Secure.
 func (c Config) SecureCookies() bool { return strings.HasPrefix(c.BaseURL, "https://") }
@@ -230,6 +240,9 @@ func loadProviders(getenv func(string) string) ([]OIDCProvider, error) {
 		var err error
 		if p.GraphSync, err = parseBool(key("GRAPH_SYNC"), false); err != nil {
 			return nil, fmt.Errorf("PROWIKI_OIDC_%s_GRAPH_SYNC: %w", strings.ToUpper(id), err)
+		}
+		if p.TrustEmail, err = parseBool(key("TRUST_EMAIL"), DefaultTrustEmail(p.Type)); err != nil {
+			return nil, fmt.Errorf("PROWIKI_OIDC_%s_TRUST_EMAIL: %w", strings.ToUpper(id), err)
 		}
 		if extra := key("SCOPES"); extra != "" {
 			p.Scopes = strings.Fields(strings.ReplaceAll(extra, ",", " "))

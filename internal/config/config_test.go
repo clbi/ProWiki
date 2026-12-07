@@ -92,6 +92,24 @@ func TestLoadProviders(t *testing.T) {
 	if k.Issuer != "https://kc.example.com/realms/acme" || k.Name != "Keycloak" || k.GroupsClaim != "roles" {
 		t.Fatalf("keycloak: %+v", k)
 	}
+	if !e.TrustEmail || k.TrustEmail {
+		t.Fatalf("trust email defaults: entra %v, keycloak %v", e.TrustEmail, k.TrustEmail)
+	}
+}
+
+func TestLoadProviderTrustEmail(t *testing.T) {
+	c, err := load(env(map[string]string{
+		"PROWIKI_DATABASE_URL":          "x",
+		"PROWIKI_OIDC_PROVIDERS":        "kc",
+		"PROWIKI_OIDC_KC_TYPE":          "keycloak",
+		"PROWIKI_OIDC_KC_ISSUER":        "https://kc.example.com/realms/acme",
+		"PROWIKI_OIDC_KC_CLIENT_ID":     "prowiki",
+		"PROWIKI_OIDC_KC_CLIENT_SECRET": "s",
+		"PROWIKI_OIDC_KC_TRUST_EMAIL":   "true",
+	}))
+	if err != nil || !c.OIDCProviders[0].TrustEmail {
+		t.Fatalf("got %+v %v", c.OIDCProviders, err)
+	}
 }
 
 func TestLoadProvidersErrors(t *testing.T) {

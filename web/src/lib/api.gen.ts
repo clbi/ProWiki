@@ -338,6 +338,8 @@ export type IdentityProvider = {
   scopes: string[]
   /** Read group members from Microsoft Graph (Entra) */
   graphSync: boolean
+  /** Treat emails in tokens without an email_verified claim as verified. Only verified emails link a first sign-in to an existing user */
+  trustEmail: boolean
   /** Set with environment variables; read-only here */
   fromEnv: boolean
   /** Redirect URI to register at the provider */
@@ -357,6 +359,8 @@ export type IdentityProviderInput = {
   /** Defaults to openid, profile and email */
   scopes?: string[]
   graphSync?: boolean
+  /** Leave out for the default: true for Entra, false otherwise */
+  trustEmail?: boolean | null
 }
 
 export type Import = {

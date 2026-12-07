@@ -39,6 +39,7 @@ type providerView struct {
 	GroupsClaim string   `json:"groupsClaim"`
 	Scopes      []string `json:"scopes"`
 	GraphSync   bool     `json:"graphSync"`
+	TrustEmail  bool     `json:"trustEmail"`
 	// FromEnv marks providers set with environment variables.
 	FromEnv bool `json:"fromEnv"`
 	// CallbackURL is the redirect URI to register at the provider.
@@ -113,7 +114,7 @@ func (a *api) systemSettingsView(ctx context.Context) systemSettingsView {
 	}
 	for _, p := range v.Providers {
 		out.Providers = append(out.Providers, providerView{ID: p.ID, Type: p.Type, Name: p.Name, Issuer: p.Issuer, TenantID: p.TenantID,
-			ClientID: p.ClientID, GroupsClaim: p.GroupsClaim, Scopes: nonNil(p.Scopes), GraphSync: p.GraphSync, FromEnv: p.FromEnv,
+			ClientID: p.ClientID, GroupsClaim: p.GroupsClaim, Scopes: nonNil(p.Scopes), GraphSync: p.GraphSync, TrustEmail: p.TrustEmail, FromEnv: p.FromEnv,
 			CallbackURL: a.baseURL + "/auth/callback/" + p.ID})
 	}
 	if out.SMTP.TLS == "" {

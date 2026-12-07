@@ -64,7 +64,7 @@ type env struct {
 
 func setup(t *testing.T) *env {
 	pool := testdb.New(t)
-	u, err := identity.UpsertLogin(ctx, pool, identity.Login{Provider: "t", Subject: "a", Email: "agent@acme.se", Name: "Agent"}, identity.LoginOptions{})
+	u, err := identity.UpsertLogin(ctx, pool, identity.Login{EmailVerified: true, Provider: "t", Subject: "a", Email: "agent@acme.se", Name: "Agent"}, identity.LoginOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

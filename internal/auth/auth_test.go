@@ -165,7 +165,7 @@ func TestOIDCLoginFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cookie, loc := e.login(t, map[string]any{"sub": "u1", "email": "ada@example.com", "name": "Ada", "groups": []string{"/security"}}, "/spaces/PAY")
+	cookie, loc := e.login(t, map[string]any{"sub": "u1", "email": "ada@example.com", "email_verified": true, "name": "Ada", "groups": []string{"/security"}}, "/spaces/PAY")
 	if cookie == nil {
 		t.Fatalf("no session cookie, redirected to %s", loc)
 	}
@@ -200,7 +200,7 @@ func TestOIDCRejectsReplayAndBadNonce(t *testing.T) {
 
 	e.idp.mu.Lock()
 	e.idp.nonce = "wrong"
-	e.idp.claims = map[string]any{"sub": "u1", "email": "a@example.com"}
+	e.idp.claims = map[string]any{"sub": "u1", "email": "a@example.com", "email_verified": true}
 	e.idp.mu.Unlock()
 	rec = e.do(t, "GET", "/auth/callback/kc?code=good-code&state="+state, nil)
 	if loc := rec.Header().Get("Location"); loc != "/login?error=invalid_token" {
@@ -215,7 +215,7 @@ func TestOIDCRejectsReplayAndBadNonce(t *testing.T) {
 
 func TestOpenRedirectIsBlocked(t *testing.T) {
 	e := setup(t, nil)
-	_, loc := e.login(t, map[string]any{"sub": "u1", "email": "a@example.com"}, "https://evil.example.com")
+	_, loc := e.login(t, map[string]any{"sub": "u1", "email": "a@example.com", "email_verified": true}, "https://evil.example.com")
 	if loc != "/" {
 		t.Fatalf("redirect = %q", loc)
 	}
@@ -228,7 +228,7 @@ func TestOpenRedirectIsBlocked(t *testing.T) {
 
 func TestCSRFAndTokens(t *testing.T) {
 	e := setup(t, nil)
-	cookie, _ := e.login(t, map[string]any{"sub": "u1", "email": "a@example.com"}, "/")
+	cookie, _ := e.login(t, map[string]any{"sub": "u1", "email": "a@example.com", "email_verified": true}, "/")
 
 	if rec := e.do(t, "POST", "/whoami", func(r *http.Request) { r.AddCookie(cookie) }); rec.Code != http.StatusForbidden {
 		t.Fatalf("cookie POST without CSRF header: %d", rec.Code)
@@ -287,7 +287,7 @@ func TestDevLoginOnlyInDevMode(t *testing.T) {
 }
 
 func TestEntraClaims(t *testing.T) {
-	e := setup(t, func(c *config.Config) { c.OIDCProviders[0].Type = "entra" })
+	e := setup(t, func(c *config.Config) { c.OIDCProviders[0].Type, c.OIDCProviders[0].TrustEmail = "entra", true })
 	cookie, _ := e.login(t, map[string]any{"sub": "pairwise", "oid": "object-id", "preferred_username": "Ada@Contoso.com"}, "/")
 	if cookie == nil {
 		t.Fatal("login failed")
@@ -300,5 +300,27 @@ func TestEntraClaims(t *testing.T) {
 	}
 	if subject != "object-id" || email != "Ada@Contoso.com" {
 		t.Fatalf("subject %q email %q", subject, email)
+	}
+}
+
+func TestUnverifiedEmailCannotSignIn(t *testing.T) {
+	e := setup(t, nil)
+	for _, claims := range []map[string]any{
+		{"sub": "u1", "email": "a@example.com"},
+		{"sub": "u1", "email": "a@example.com", "email_verified": false},
+		{"sub": "u1", "preferred_username": "a@example.com"},
+	} {
+		cookie, loc := e.login(t, claims, "/")
+		if cookie != nil || loc != "/login?error=email_unverified" {
+			t.Fatalf("%v: cookie %v, redirect %q", claims, cookie, loc)
+		}
+	}
+	// A provider trusted to issue verified addresses may leave the claim out.
+	e = setup(t, func(c *config.Config) { c.OIDCProviders[0].TrustEmail = true })
+	if cookie, loc := e.login(t, map[string]any{"sub": "u1", "email": "a@example.com"}, "/"); cookie == nil {
+		t.Fatalf("trusted provider: redirect %q", loc)
+	}
+	if cookie, loc := e.login(t, map[string]any{"sub": "u2", "email": "b@example.com", "email_verified": false}, "/"); cookie != nil {
+		t.Fatalf("email_verified false must win over trust: redirect %q", loc)
 	}
 }
