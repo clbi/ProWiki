@@ -3,7 +3,6 @@ package server
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -295,24 +294,17 @@ func (a *api) itemScope(w http.ResponseWriter, r *http.Request, extra string) (i
 			return sc, false
 		}
 	}
-	filter, args := authz.ItemFilter(sc.p, "i", "s", 0)
-	where := "i.deleted_at IS NULL AND " + filter
-	if spaceID == "" {
-		where += " AND " + authz.ActiveSpace("s")
-	} else {
-		args = append(args, spaceID)
-		where += fmt.Sprintf(" AND i.space_id = $%d", len(args))
-	}
+	sc.caller = items.As(sc.p)
+	where, args := sc.caller.Visible(items.Scope{SpaceID: spaceID})
 	if extra != "" {
 		where += " AND (" + extra + ")"
 	}
-	sc.caller = items.As(sc.p)
-	hidden, err := sc.caller.Hidden(r.Context(), a.pool)
+	hidden, err := sc.caller.HiddenByField(r.Context(), a.pool)
 	if err != nil {
 		a.fail(w, r, err)
 		return sc, false
 	}
-	q, err := query.Compile(r.URL.Query().Get("q"), query.Env{UserID: sc.p.User.ID, Now: time.Now(), ArgOffset: len(args), HiddenFields: byFieldKey(hidden)})
+	q, err := query.Compile(r.URL.Query().Get("q"), query.Env{UserID: sc.p.User.ID, Now: time.Now(), ArgOffset: len(args), HiddenFields: hidden})
 	if err != nil {
 		var qe *query.Error
 		if errors.As(err, &qe) {
@@ -326,18 +318,6 @@ func (a *api) itemScope(w http.ResponseWriter, r *http.Request, extra string) (i
 	sc.args = append(args, q.Args...)
 	sc.orderBy = q.OrderBy
 	return sc, true
-}
-
-// byFieldKey turns authz.HiddenFields (type id to field keys) into field key
-// to type ids, as query.Env wants it.
-func byFieldKey(hidden map[string]map[string]bool) map[string][]string {
-	out := map[string][]string{}
-	for typeID, keys := range hidden {
-		for k := range keys {
-			out[k] = append(out[k], typeID)
-		}
-	}
-	return out
 }
 
 func (a *api) handleCreateItem(w http.ResponseWriter, r *http.Request) {
@@ -462,13 +442,14 @@ func (a *api) writeItem(w http.ResponseWriter, r *http.Request, p auth.Principal
 			next = append(next, nextStatus{ID: s.ID, Name: s.Name, Category: s.Category, Label: label})
 		}
 	}
-	childFilter, childArgs := authz.ItemFilter(p, "i", "s", 1)
+	caller := items.As(p)
+	childFilter, childArgs := caller.Visible(items.Scope{ArgOffset: 1, IncludeArchived: true})
 	children, err := items.Children(ctx, a.pool, it.ID, childFilter, childArgs)
 	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	filter, args := authz.ItemFilter(p, "o", "s", 1)
+	filter, args := caller.Visible(items.Scope{Item: "o", ArgOffset: 1, IncludeArchived: true})
 	links, err := items.Links(ctx, a.pool, it.ID, filter, args)
 	if err != nil {
 		a.fail(w, r, err)
@@ -510,7 +491,6 @@ func (a *api) writeItem(w http.ResponseWriter, r *http.Request, p auth.Principal
 		a.fail(w, r, err)
 		return
 	}
-	caller := items.As(p)
 	hidden, err := caller.Hidden(ctx, a.pool)
 	if err != nil {
 		a.fail(w, r, err)

@@ -46,14 +46,9 @@ func (a *api) handlePortfolio(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	filter, args := authz.ItemFilter(p, "i", "s", 0)
-	where := "i.deleted_at IS NULL AND t.scoring IS NOT NULL AND " + filter
-	if key := r.URL.Query().Get("space"); key != "" {
-		args = append(args, key)
-		where += fmt.Sprintf(" AND s.key = $%d", len(args))
-	} else {
-		where += " AND " + authz.ActiveSpace("s")
-	}
+	caller := items.As(p)
+	where, args := caller.Visible(items.Scope{SpaceKey: r.URL.Query().Get("space")})
+	where += " AND t.scoring IS NOT NULL"
 	ctx := r.Context()
 	rows, err := a.pool.Query(ctx, items.SelectSQL(false)+" WHERE "+where+
 		fmt.Sprintf(" ORDER BY i.score DESC NULLS LAST, i.created_at DESC LIMIT %d", maxPortfolio+1), args...)
@@ -70,7 +65,7 @@ func (a *api) handlePortfolio(w http.ResponseWriter, r *http.Request) {
 	if truncated {
 		list = list[:maxPortfolio]
 	}
-	if err := items.As(p).Redact(ctx, a.pool, list); err != nil {
+	if err := caller.Redact(ctx, a.pool, list); err != nil {
 		a.fail(w, r, err)
 		return
 	}

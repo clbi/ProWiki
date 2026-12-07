@@ -17,6 +17,7 @@ import (
 	"github.com/clbi/prowiki/internal/auth"
 	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/identity"
+	"github.com/clbi/prowiki/internal/items"
 )
 
 // Kinds of results.
@@ -168,15 +169,8 @@ func scope(p auth.Principal, q Query, args []any) (string, []any) {
 // itemScope is scope plus item restrictions for alias i. Rows without an
 // item (page comments) pass the item part.
 func itemScope(p auth.Principal, q Query, args []any) (string, []any) {
-	filter, fargs := authz.ItemFilter(p, "i", "s", len(args))
-	args = append(args, fargs...)
-	if q.SpaceKey != "" {
-		args = append(args, strings.ToUpper(q.SpaceKey))
-		filter += " AND s.key = $" + strconv.Itoa(len(args))
-	} else {
-		filter += " AND " + authz.ActiveSpace("s") // archived spaces only when searched directly
-	}
-	return filter, args
+	filter, fargs := items.As(p).Visible(items.Scope{ArgOffset: len(args), SpaceKey: q.SpaceKey})
+	return filter, append(args, fargs...)
 }
 
 // arg appends v to args and returns its placeholder.

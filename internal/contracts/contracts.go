@@ -137,14 +137,9 @@ type Row struct {
 // nearest notice deadline first. Field values the principal may not see
 // are left out.
 func Register(ctx context.Context, q identity.DB, p auth.Principal, spaceID string, today time.Time) ([]Row, error) {
-	cond, args := authz.ItemFilter(p, "i", "s", 0)
-	where := []string{"i.deleted_at IS NULL", "t.key = '" + TypeKey + "'", cond}
-	if spaceID != "" {
-		args = append(args, spaceID)
-		where = append(where, fmt.Sprintf("s.id = $%d", len(args)))
-	} else {
-		where = append(where, authz.ActiveSpace("s"))
-	}
+	caller := items.As(p)
+	cond, args := caller.Visible(items.Scope{SpaceID: spaceID})
+	where := []string{"t.key = '" + TypeKey + "'", cond}
 	rows, err := q.Query(ctx, `SELECT i.id, i.type_id, s.key || '-' || i.number, i.title, s.key, st.name, st.category, i.fields,
 			coalesce(o.id, a.id)::text, coalesce(o.display_name, a.display_name), coalesce(o.email, a.email)
 		FROM items i JOIN item_types t ON t.id = i.type_id JOIN spaces s ON s.id = i.space_id JOIN statuses st ON st.id = i.status_id
@@ -155,7 +150,7 @@ func Register(ctx context.Context, q identity.DB, p auth.Principal, spaceID stri
 	if err != nil {
 		return nil, err
 	}
-	hidden, err := authz.HiddenFields(ctx, q, p)
+	hidden, err := caller.Hidden(ctx, q)
 	if err != nil {
 		rows.Close()
 		return nil, err
@@ -208,10 +203,10 @@ func Register(ctx context.Context, q identity.DB, p auth.Principal, spaceID stri
 		return out, nil
 	}
 	// Linked vendors the principal can see.
-	lcond, largs := authz.ItemFilter(p, "v", "s", 1)
+	lcond, largs := caller.Visible(items.Scope{Item: "v", ArgOffset: 1, IncludeArchived: true})
 	lrows, err := q.Query(ctx, `SELECT l.source_id::text, s.key || '-' || v.number, v.title
 		FROM item_links l JOIN items v ON v.id = l.target_id JOIN spaces s ON s.id = v.space_id
-		WHERE l.type = 'contract_for' AND l.source_id = ANY($1::uuid[]) AND v.deleted_at IS NULL AND `+lcond+`
+		WHERE l.type = 'contract_for' AND l.source_id = ANY($1::uuid[]) AND `+lcond+`
 		ORDER BY v.title`, append([]any{ids}, largs...)...)
 	if err != nil {
 		return nil, err
