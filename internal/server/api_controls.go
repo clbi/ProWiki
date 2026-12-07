@@ -12,7 +12,6 @@ import (
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/identity"
-	"github.com/clbi/prowiki/internal/recurrences"
 )
 
 // Frameworks, controls and the Statement of Applicability (G-04..G-06).
@@ -227,15 +226,7 @@ func (a *api) runControlTests(r *http.Request, controlID string, enabled bool) {
 	if !enabled {
 		return
 	}
-	var id string
-	if err := a.pool.QueryRow(r.Context(), `SELECT id FROM recurrences WHERE control_id = $1 AND active`, controlID).Scan(&id); err != nil {
-		return
-	}
-	rec, err := recurrences.Get(r.Context(), a.pool, id, today())
-	if err == nil {
-		_, err = recurrences.RunNow(r.Context(), a.pool, rec, today())
-	}
-	if err != nil {
+	if err := controls.RunDueTests(r.Context(), a.pool, controlID, today()); err != nil {
 		a.log.WarnContext(r.Context(), "control test run failed", "control", controlID, "error", err)
 	}
 }

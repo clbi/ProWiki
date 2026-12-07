@@ -3,6 +3,12 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"github.com/clbi/prowiki/internal/auth"
+	"github.com/clbi/prowiki/internal/controls"
+	"github.com/clbi/prowiki/internal/identity"
+	"github.com/clbi/prowiki/internal/risks"
+	"github.com/clbi/prowiki/internal/spaces"
+	"github.com/jackc/pgx/v5"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -275,7 +281,6 @@ func assessRisk(ctx context.Context, env Env, args json.RawMessage) (any, error)
 	if err := required("key", a.Key); err != nil {
 		return nil, err
 	}
-	path := "/items/" + esc(a.Key) + "/risk"
 	// Only the attributes given are sent; the server keeps the others.
 	in := map[string]any{}
 	score := func(name string, v *int) {
@@ -305,11 +310,13 @@ func assessRisk(ctx context.Context, env Env, args json.RawMessage) (any, error)
 		}
 		in["ownerId"] = id
 	}
-	var out map[string]any
-	if err := env.call(ctx, http.MethodPatch, path, in, &out); err != nil {
+	v, err := withRisk(ctx, env, a.Key, func(tx pgx.Tx, o risks.Opened) (risks.View, error) {
+		return o.Patch(ctx, tx, raw(in))
+	})
+	if err != nil {
 		return nil, err
 	}
-	return riskResult(env, a.Key, out), nil
+	return riskResult(env, a.Key, asMap(v)), nil
 }
 
 func decideRiskAcceptance(ctx context.Context, env Env, args json.RawMessage) (any, error) {
@@ -327,11 +334,13 @@ func decideRiskAcceptance(ctx context.Context, env Env, args json.RawMessage) (a
 	if a.Approve == nil {
 		return nil, argErr("approve is required")
 	}
-	var out map[string]any
-	if err := env.call(ctx, http.MethodPost, "/items/"+esc(a.Key)+"/risk/decision", map[string]any{"approve": *a.Approve, "note": a.Note}, &out); err != nil {
+	v, err := withRisk(ctx, env, a.Key, func(tx pgx.Tx, o risks.Opened) (risks.View, error) {
+		return o.Decide(ctx, tx, *a.Approve, a.Note)
+	})
+	if err != nil {
 		return nil, err
 	}
-	return riskResult(env, a.Key, out), nil
+	return riskResult(env, a.Key, asMap(v)), nil
 }
 
 func riskResult(env Env, key string, r map[string]any) map[string]any {
@@ -472,11 +481,25 @@ func getControl(ctx context.Context, env Env, args json.RawMessage) (any, error)
 	if err != nil {
 		return nil, err
 	}
-	var c map[string]any
-	if err := env.call(ctx, http.MethodGet, "/controls/"+esc(id), nil, &c); err != nil {
+	p, err := principal(ctx)
+	if err != nil {
 		return nil, err
 	}
-	return controlResult(env, c), nil
+	var c controls.Control
+	err = env.read(func(db identity.DB) error {
+		o, err := controls.As(p).Open(ctx, db, id)
+		if err != nil {
+			return err
+		}
+		list := []controls.Control{o.Control}
+		err = controls.As(p).VisibleLinks(ctx, db, list)
+		c = list[0]
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return controlResult(env, asMap(c)), nil
 }
 
 type controlArgs struct {
@@ -550,11 +573,27 @@ func createControl(ctx context.Context, env Env, args json.RawMessage) (any, err
 		ids = append(ids, id)
 	}
 	in["requirementIds"] = ids
-	var c map[string]any
-	if err := env.call(ctx, http.MethodPost, "/spaces/"+esc(a.Space)+"/controls", in, &c); err != nil {
+	var ci controls.Input
+	if err := json.Unmarshal(mustJSON(in), &ci); err != nil {
+		return nil, argErr("invalid arguments: %v", err)
+	}
+	p, err := principal(ctx)
+	if err != nil {
 		return nil, err
 	}
-	return controlResult(env, c), nil
+	var c controls.Control
+	err = env.tx(ctx, func(tx pgx.Tx) error {
+		s, err := spaces.GetByKey(ctx, tx, strings.TrimSpace(a.Space))
+		if err != nil {
+			return err
+		}
+		c, err = controls.As(p).Create(ctx, tx, s.ID, ci, today())
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return env.controlAfterWrite(ctx, p, c.ID, ci.ScheduleTests)
 }
 
 func updateControl(ctx context.Context, env Env, args json.RawMessage) (any, error) {
@@ -585,11 +624,23 @@ func updateControl(ctx context.Context, env Env, args json.RawMessage) (any, err
 			in[name] = ids
 		}
 	}
-	var c map[string]any
-	if err := env.call(ctx, http.MethodPatch, "/controls/"+esc(id), in, &c); err != nil {
+	p, err := principal(ctx)
+	if err != nil {
 		return nil, err
 	}
-	return controlResult(env, c), nil
+	var ci controls.Input
+	err = env.tx(ctx, func(tx pgx.Tx) error {
+		o, err := controls.As(p).Open(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		_, ci, err = o.Patch(ctx, tx, controls.Patch(raw(in)), today())
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return env.controlAfterWrite(ctx, p, id, ci.ScheduleTests)
 }
 
 func linkControl(ctx context.Context, env Env, args json.RawMessage) (any, error) {
@@ -604,18 +655,21 @@ func linkControl(ctx context.Context, env Env, args json.RawMessage) (any, error
 	if err := required("kind", a.Kind); err != nil {
 		return nil, err
 	}
-	body := map[string]any{"kind": a.Kind}
-	if a.Item != "" {
-		body["item"] = strings.TrimSpace(a.Item)
-	}
-	if a.PageID != "" {
-		body["pageId"] = strings.TrimSpace(a.PageID)
-	}
-	var c map[string]any
-	if err := env.call(ctx, http.MethodPost, "/controls/"+esc(id)+"/links", body, &c); err != nil {
+	p, err := principal(ctx)
+	if err != nil {
 		return nil, err
 	}
-	return controlResult(env, c), nil
+	err = env.tx(ctx, func(tx pgx.Tx) error {
+		o, err := controls.As(p).Open(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		return o.Link(ctx, tx, a.Kind, strings.TrimSpace(a.Item), strings.TrimSpace(a.PageID))
+	})
+	if err != nil {
+		return nil, err
+	}
+	return env.controlAfterWrite(ctx, p, id, false)
 }
 
 type soaRow struct {
@@ -853,4 +907,48 @@ func optionalUser(ctx context.Context, env Env, who string) (any, error) {
 		return nil, nil
 	}
 	return resolveUser(ctx, env, who)
+}
+
+// withRisk opens the risk on the item with the given key as the user in
+// ctx and runs f on it in a transaction.
+func withRisk[T any](ctx context.Context, env Env, key string, f func(pgx.Tx, risks.Opened) (T, error)) (T, error) {
+	var out T
+	p, err := principal(ctx)
+	if err != nil {
+		return out, err
+	}
+	err = env.tx(ctx, func(tx pgx.Tx) error {
+		o, err := risks.Open(ctx, tx, p, strings.TrimSpace(key))
+		if err != nil {
+			return err
+		}
+		out, err = f(tx, o)
+		return err
+	})
+	return out, err
+}
+
+// controlAfterWrite runs due control tests once a change has committed and
+// returns the control as the caller sees it.
+func (e Env) controlAfterWrite(ctx context.Context, p auth.Principal, id string, scheduled bool) (any, error) {
+	if scheduled {
+		// Like the REST API, a failed run is not the tool's failure: the
+		// hourly run creates the tests later.
+		_ = controls.RunDueTests(ctx, e.DB, id, today())
+	}
+	var c controls.Control
+	err := e.read(func(db identity.DB) error {
+		var err error
+		if c, err = controls.Get(ctx, db, id); err != nil {
+			return err
+		}
+		list := []controls.Control{c}
+		err = controls.As(p).VisibleLinks(ctx, db, list)
+		c = list[0]
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return controlResult(e, asMap(c)), nil
 }

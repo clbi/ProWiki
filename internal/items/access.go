@@ -235,3 +235,27 @@ func spaceKeyOf(ctx context.Context, db identity.DB, spaceID string) string {
 	_ = db.QueryRow(ctx, `SELECT key FROM spaces WHERE id = $1`, spaceID).Scan(&key)
 	return key
 }
+
+// Link links the item to another item the caller may see. A target the
+// caller may not see is reported as not found (identity.ErrInvalid).
+func (o Opened) Link(ctx context.Context, db identity.DB, linkType, targetKey string) (string, error) {
+	if !o.CanEdit() {
+		return "", readOnly(o.Item.SpaceKey)
+	}
+	target, err := o.c.Open(ctx, db, strings.TrimSpace(targetKey))
+	if errors.Is(err, identity.ErrNotFound) {
+		return "", fmt.Errorf("%w: item %s not found", identity.ErrInvalid, targetKey)
+	}
+	if err != nil {
+		return "", err
+	}
+	return AddLink(ctx, db, o.Item, target.Item, linkType, o.c.p.User.ID)
+}
+
+// Unlink removes one of the item's links.
+func (o Opened) Unlink(ctx context.Context, db identity.DB, linkID string) error {
+	if !o.CanEdit() {
+		return readOnly(o.Item.SpaceKey)
+	}
+	return RemoveLink(ctx, db, o.Item, linkID)
+}

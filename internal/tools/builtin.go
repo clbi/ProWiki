@@ -9,7 +9,11 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
+
+	"github.com/clbi/prowiki/internal/items"
 	"github.com/clbi/prowiki/internal/pages"
+	"github.com/clbi/prowiki/internal/spaces"
 )
 
 const queryHelp = `Query language: field = value, field != value, field in (a, b), text ~ "words", ` +
@@ -500,11 +504,27 @@ func createItem(ctx context.Context, env Env, args json.RawMessage) (any, error)
 			body[k] = *v
 		}
 	}
-	var it map[string]any
-	if err := env.call(ctx, http.MethodPost, "/spaces/"+esc(a.Space)+"/items", body, &it); err != nil {
+	var n items.New
+	if err := json.Unmarshal(mustJSON(body), &n); err != nil {
+		return nil, argErr("invalid arguments: %v", err)
+	}
+	p, err := principal(ctx)
+	if err != nil {
 		return nil, err
 	}
-	return itemResult(env, it), nil
+	var it items.Item
+	err = env.tx(ctx, func(tx pgx.Tx) error {
+		s, err := spaces.GetByKey(ctx, tx, strings.TrimSpace(a.Space))
+		if err != nil {
+			return err
+		}
+		it, err = items.As(p).Create(ctx, tx, s.ID, n)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return itemResult(env, asMap(it)), nil
 }
 
 func updateItem(ctx context.Context, env Env, args json.RawMessage) (any, error) {
@@ -558,11 +578,13 @@ func updateItem(ctx context.Context, env Env, args json.RawMessage) (any, error)
 	if len(patch) == 0 {
 		return nil, argErr("nothing to change: pass at least one field")
 	}
-	var v map[string]any
-	if err := env.call(ctx, http.MethodPatch, "/items/"+esc(a.Key), patch, &v); err != nil {
+	it, err := withItem(ctx, env, a.Key, func(tx pgx.Tx, o items.Opened) (items.Item, error) {
+		return o.Update(ctx, tx, items.Patch(raw(patch)))
+	})
+	if err != nil {
 		return nil, err
 	}
-	return itemResult(env, v), nil
+	return itemResult(env, asMap(it)), nil
 }
 
 func transitionItem(ctx context.Context, env Env, args json.RawMessage) (any, error) {
@@ -579,11 +601,13 @@ func transitionItem(ctx context.Context, env Env, args json.RawMessage) (any, er
 	if err := required("status", a.Status); err != nil {
 		return nil, err
 	}
-	var v map[string]any
-	if err := env.call(ctx, http.MethodPost, "/items/"+esc(a.Key)+"/transition", map[string]any{"status": a.Status}, &v); err != nil {
+	it, err := withItem(ctx, env, a.Key, func(tx pgx.Tx, o items.Opened) (items.Item, error) {
+		return o.Move(ctx, tx, a.Status)
+	})
+	if err != nil {
 		return nil, err
 	}
-	return itemResult(env, v), nil
+	return itemResult(env, asMap(it)), nil
 }
 
 func addComment(ctx context.Context, env Env, args json.RawMessage) (any, error) {
@@ -604,10 +628,13 @@ func addComment(ctx context.Context, env Env, args json.RawMessage) (any, error)
 	body := map[string]any{"body": pages.DocFromMarkdown(a.Body, "")}
 	var c map[string]any
 	if a.Key != "" {
-		if err := env.call(ctx, http.MethodPost, "/items/"+esc(a.Key)+"/comments", body, &c); err != nil {
+		cm, err := withItem(ctx, env, a.Key, func(tx pgx.Tx, o items.Opened) (items.Comment, error) {
+			return o.Comment(ctx, tx, mustJSON(body["body"]))
+		})
+		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"commented": true, "id": c["id"], "url": env.link(itemPath(a.Key))}, nil
+		return map[string]any{"commented": true, "id": cm.ID, "url": env.link(itemPath(a.Key))}, nil
 	}
 	var pg struct {
 		SpaceKey string `json:"spaceKey"`
@@ -635,8 +662,9 @@ func linkItems(ctx context.Context, env Env, args json.RawMessage) (any, error) 
 			return nil, err
 		}
 	}
-	body := map[string]any{"type": a.Type, "target": strings.TrimSpace(a.Target)}
-	if err := env.call(ctx, http.MethodPost, "/items/"+esc(a.Key)+"/links", body, nil); err != nil {
+	if _, err := withItem(ctx, env, a.Key, func(tx pgx.Tx, o items.Opened) (string, error) {
+		return o.Link(ctx, tx, a.Type, a.Target)
+	}); err != nil {
 		return nil, err
 	}
 	return map[string]any{"linked": true, "key": a.Key, "type": a.Type, "target": a.Target, "url": env.link(itemPath(a.Key))}, nil
@@ -917,4 +945,28 @@ func deref(s *string) string {
 		return ""
 	}
 	return *s
+}
+
+// withItem opens the item with the given key as the user in ctx and runs f
+// on it in a transaction.
+func withItem[T any](ctx context.Context, env Env, key string, f func(pgx.Tx, items.Opened) (T, error)) (T, error) {
+	var out T
+	p, err := principal(ctx)
+	if err != nil {
+		return out, err
+	}
+	err = env.tx(ctx, func(tx pgx.Tx) error {
+		o, err := items.As(p).Open(ctx, tx, strings.TrimSpace(key))
+		if err != nil {
+			return err
+		}
+		out, err = f(tx, o)
+		return err
+	})
+	return out, err
+}
+
+func mustJSON(v any) []byte {
+	b, _ := json.Marshal(v)
+	return b
 }

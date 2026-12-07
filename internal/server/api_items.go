@@ -722,7 +722,7 @@ func (a *api) handleDeleteComment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) handleAddLink(w http.ResponseWriter, r *http.Request) {
-	p, it, role, ok := a.loadItem(w, r, authz.EditContent)
+	p, o, ok := a.openItem(w, r)
 	if !ok {
 		return
 	}
@@ -733,49 +733,26 @@ func (a *api) handleAddLink(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &body) {
 		return
 	}
-	target, err := items.GetByKey(r.Context(), a.pool, body.Target)
-	if err == nil {
-		var trole authz.Role
-		if trole, err = authz.SpaceRole(r.Context(), a.pool, p, target.SpaceID); err == nil && !trole.Allows(authz.ViewSpace) {
-			err = identity.ErrNotFound
-		}
-		if err == nil {
-			if ok, verr := authz.CanViewItem(r.Context(), a.pool, p, target.ID); verr != nil || !ok {
-				err = verr
-				if err == nil {
-					err = identity.ErrNotFound
-				}
-			}
-		}
-	}
-	if errors.Is(err, identity.ErrNotFound) {
-		httpx.WriteError(w, http.StatusBadRequest, "invalid", "item "+body.Target+" not found")
-		return
-	}
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
 	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
-		_, err := items.AddLink(r.Context(), tx, it, target, body.Type, p.User.ID)
+		_, err := o.Link(r.Context(), tx, body.Type, body.Target)
 		return err
 	}); err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	a.writeItem(w, r, p, it.ID, role)
+	a.writeItem(w, r, p, o.Item.ID, o.Role)
 }
 
 func (a *api) handleRemoveLink(w http.ResponseWriter, r *http.Request) {
-	p, it, role, ok := a.loadItem(w, r, authz.EditContent)
+	p, o, ok := a.openItem(w, r)
 	if !ok {
 		return
 	}
 	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
-		return items.RemoveLink(r.Context(), tx, it, r.PathValue("id"))
+		return o.Unlink(r.Context(), tx, r.PathValue("id"))
 	}); err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	a.writeItem(w, r, p, it.ID, role)
+	a.writeItem(w, r, p, o.Item.ID, o.Role)
 }
