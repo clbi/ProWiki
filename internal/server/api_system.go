@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/mail"
-	"slices"
 	"strings"
 	"time"
 
@@ -90,9 +89,6 @@ type systemSettingsView struct {
 	SecretsEnabled bool `json:"secretsEnabled"`
 }
 
-var systemSettingNames = []string{sysconfig.DefaultRole, sysconfig.MembersCanCreateSpaces, sysconfig.SessionTTL, sysconfig.AttachmentMax,
-	sysconfig.DigestHour, sysconfig.LocalAccounts, sysconfig.Email, sysconfig.Storage, sysconfig.AnthropicAPIKey, sysconfig.OpenAIAPIKey, sysconfig.AzureOpenAIAPIKey}
-
 func (a *api) systemSettingsView(ctx context.Context) systemSettingsView {
 	v := a.sys.Current()
 	out := systemSettingsView{
@@ -120,7 +116,7 @@ func (a *api) systemSettingsView(ctx context.Context) systemSettingsView {
 	if out.SMTP.TLS == "" {
 		out.SMTP.TLS = "starttls"
 	}
-	for _, name := range systemSettingNames {
+	for _, name := range sysconfig.Names() {
 		if a.sys.Locked(name) {
 			out.Locked[name] = sysconfig.EnvVar(name)
 		}
@@ -144,8 +140,7 @@ func (a *api) handleSetSystemSettings(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &body) {
 		return
 	}
-	turnsOffS3 := (body.S3 != nil && strings.TrimSpace(body.S3.Bucket) == "") || slices.Contains(body.Reset, sysconfig.Storage)
-	if turnsOffS3 && a.sys.Current().S3.Bucket != "" && a.s3FileCount(r.Context()) > 0 {
+	if body.TurnsOffS3() && a.sys.Current().S3.Bucket != "" && a.s3FileCount(r.Context()) > 0 {
 		httpx.WriteError(w, http.StatusBadRequest, "invalid",
 			"attachments are stored in the S3 bucket; they would no longer open without it, so S3 cannot be turned off")
 		return

@@ -110,67 +110,6 @@ func (v Values) SessionTTL() time.Duration { return time.Duration(v.SessionTTLMi
 // AttachmentMaxBytes is AttachmentMaxMB in bytes.
 func (v Values) AttachmentMaxBytes() int64 { return int64(v.AttachmentMaxMB) << 20 }
 
-// Setting names, as used in Patch, the API and Locked.
-const (
-	DefaultRole            = "defaultRole"
-	MembersCanCreateSpaces = "membersCanCreateSpaces"
-	SessionTTL             = "sessionTtlMinutes"
-	AttachmentMax          = "attachmentMaxMb"
-	DigestHour             = "digestHour"
-	LocalAccounts          = "localAccounts"
-	Email                  = "smtp"
-	Storage                = "s3"
-	AnthropicAPIKey        = "anthropicApiKey"
-	OpenAIAPIKey           = "openaiApiKey"
-	AzureOpenAIAPIKey      = "azureOpenaiApiKey"
-)
-
-// envVars names the environment variables that lock each setting.
-var envVars = map[string][]string{
-	DefaultRole:            {"PROWIKI_DEFAULT_ROLE"},
-	MembersCanCreateSpaces: {"PROWIKI_MEMBERS_CAN_CREATE_SPACES"},
-	SessionTTL:             {"PROWIKI_SESSION_TTL"},
-	AttachmentMax:          {"PROWIKI_ATTACHMENT_MAX_MB"},
-	DigestHour:             {"PROWIKI_DIGEST_HOUR"},
-	LocalAccounts:          {"PROWIKI_LOCAL_ACCOUNTS"},
-	Email:                  {"PROWIKI_SMTP_HOST"},
-	Storage:                {"PROWIKI_S3_BUCKET"},
-	AnthropicAPIKey:        {"PROWIKI_ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY"},
-	OpenAIAPIKey:           {"PROWIKI_OPENAI_API_KEY", "OPENAI_API_KEY"},
-	AzureOpenAIAPIKey:      {"PROWIKI_AZURE_OPENAI_API_KEY", "AZURE_OPENAI_API_KEY"},
-}
-
-// EnvVar returns the main environment variable of a setting.
-func EnvVar(name string) string {
-	if v := envVars[name]; len(v) > 0 {
-		return v[0]
-	}
-	return ""
-}
-
-// stored is what the database holds: only the settings a superadmin has
-// set, and the sealed secrets.
-type stored struct {
-	DefaultRole            *string `json:"defaultRole,omitempty"`
-	MembersCanCreateSpaces *bool   `json:"membersCanCreateSpaces,omitempty"`
-	SessionTTLMinutes      *int    `json:"sessionTtlMinutes,omitempty"`
-	AttachmentMaxMB        *int    `json:"attachmentMaxMb,omitempty"`
-	DigestHour             *int    `json:"digestHour,omitempty"`
-	SMTP                   *SMTP   `json:"smtp,omitempty"`
-	LocalAccounts          *bool   `json:"localAccounts,omitempty"`
-	S3                     *S3     `json:"s3,omitempty"`
-	// Providers are the identity providers added in the app; their client
-	// secrets are in Secrets under "oidc:<id>".
-	Providers []storedProvider `json:"providers,omitempty"`
-	// Secrets maps smtpPassword and the API key names to sealed values.
-	Secrets map[string][]byte `json:"secrets,omitempty"`
-}
-
-const (
-	smtpPassword = "smtpPassword"
-	s3Secret     = "s3SecretAccessKey"
-)
-
 func providerSecret(id string) string { return "oidc:" + id }
 
 type storedProvider struct {
@@ -220,10 +159,10 @@ type Store struct {
 // what is saved in the database.
 func New(cfg config.Config, getenv func(string) string, db identity.DB, log *slog.Logger) *Store {
 	s := &Store{db: db, box: secretbox.New(cfg.SecretKey), log: log, locked: map[string]bool{}, env: FromConfig(cfg)}
-	for name, vars := range envVars {
-		for _, v := range vars {
+	for _, d := range settings {
+		for _, v := range d.env {
 			if strings.TrimSpace(getenv(v)) != "" {
-				s.locked[name] = true
+				s.locked[d.name] = true
 			}
 		}
 	}
@@ -323,55 +262,37 @@ func (s *Store) read(ctx context.Context, db identity.DB) (stored, error) {
 // apply computes the values in effect from the environment and st.
 func (s *Store) apply(st stored) error {
 	v := s.env
-	set := func(name string, ok bool, fn func()) {
-		if ok && !s.locked[name] {
-			fn()
-		}
-	}
-	set(DefaultRole, st.DefaultRole != nil, func() { v.DefaultRole = *st.DefaultRole })
-	set(MembersCanCreateSpaces, st.MembersCanCreateSpaces != nil, func() { v.MembersCanCreateSpaces = *st.MembersCanCreateSpaces })
-	set(SessionTTL, st.SessionTTLMinutes != nil, func() { v.SessionTTLMinutes = *st.SessionTTLMinutes })
-	set(AttachmentMax, st.AttachmentMaxMB != nil, func() { v.AttachmentMaxMB = *st.AttachmentMaxMB })
-	set(DigestHour, st.DigestHour != nil, func() { v.DigestHour = *st.DigestHour })
 	var errs []error
-	open := func(name string) string {
+	secret := func(name string) (string, bool) {
 		sealed, ok := st.Secrets[name]
 		if !ok {
-			return ""
+			return "", false
 		}
 		plain, err := s.box.Open(sealed, []byte(Key+":"+name))
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", name, err))
-			return ""
+			return "", false
 		}
-		return string(plain)
+		return string(plain), true
 	}
-	set(Email, st.SMTP != nil, func() {
-		v.SMTP = *st.SMTP
-		v.SMTP.Password = open(smtpPassword)
-	})
-	set(Storage, st.S3 != nil, func() {
-		v.S3 = *st.S3
-		v.S3.SecretAccessKey = open(s3Secret)
-	})
+	// Providers come first: whether password sign-in is on by default
+	// depends on them.
 	v.Providers = append([]Provider(nil), s.env.Providers...)
 	for _, sp := range st.Providers {
 		if _, taken := s.env.Provider(sp.ID); taken {
 			continue // the environment wins
 		}
-		v.Providers = append(v.Providers, Provider{OIDCProvider: sp.config(open(providerSecret(sp.ID)))})
+		clientSecret, _ := secret(providerSecret(sp.ID))
+		v.Providers = append(v.Providers, Provider{OIDCProvider: sp.config(clientSecret)})
 	}
-	switch {
-	case s.locked[LocalAccounts]:
-	case st.LocalAccounts != nil:
-		v.LocalAccounts = *st.LocalAccounts
-	default:
-		// As with the environment: on when there is no identity provider.
-		v.LocalAccounts = len(v.Providers) == 0
+	for _, d := range settings {
+		if s.locked[d.name] {
+			continue
+		}
+		if err := d.apply(&v, st.Settings[d.name], secret); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", d.name, err))
+		}
 	}
-	set(AnthropicAPIKey, st.Secrets[AnthropicAPIKey] != nil, func() { v.AnthropicAPIKey = open(AnthropicAPIKey) })
-	set(OpenAIAPIKey, st.Secrets[OpenAIAPIKey] != nil, func() { v.OpenAIAPIKey = open(OpenAIAPIKey) })
-	set(AzureOpenAIAPIKey, st.Secrets[AzureOpenAIAPIKey] != nil, func() { v.AzureOpenAIAPIKey = open(AzureOpenAIAPIKey) })
 	s.stored = st
 	s.cur.Store(&v)
 	return errors.Join(errs...)
@@ -398,24 +319,6 @@ type S3Patch struct {
 	SecretAccessKey *string `json:"secretAccessKey"`
 	PathStyle       bool    `json:"pathStyle"`
 	Prefix          string  `json:"prefix"`
-}
-
-// Patch changes some settings; nil fields stay as they are. For the API
-// keys, an empty string removes the saved key.
-type Patch struct {
-	DefaultRole            *string    `json:"defaultRole"`
-	MembersCanCreateSpaces *bool      `json:"membersCanCreateSpaces"`
-	SessionTTLMinutes      *int       `json:"sessionTtlMinutes"`
-	AttachmentMaxMB        *int       `json:"attachmentMaxMb"`
-	DigestHour             *int       `json:"digestHour"`
-	LocalAccounts          *bool      `json:"localAccounts"`
-	SMTP                   *SMTPPatch `json:"smtp"`
-	S3                     *S3Patch   `json:"s3"`
-	AnthropicAPIKey        *string    `json:"anthropicApiKey"`
-	OpenAIAPIKey           *string    `json:"openaiApiKey"`
-	AzureOpenAIAPIKey      *string    `json:"azureOpenaiApiKey"`
-	// Reset lists settings to return to their default, such as smtp.
-	Reset []string `json:"reset"`
 }
 
 // ErrInvalid wraps validation errors; the message is safe to show.
@@ -491,9 +394,8 @@ func (s *Store) SaveProvider(ctx context.Context, db identity.DB, in ProviderInp
 		}
 		// Adding the first provider must not turn password sign-in off by
 		// default, or the superadmin could lock themselves out.
-		if st.LocalAccounts == nil && !s.locked[LocalAccounts] {
-			on := s.Current().LocalAccounts
-			st.LocalAccounts = &on
+		if _, saved := st.Settings[LocalAccounts]; !saved && !s.locked[LocalAccounts] {
+			st.set(LocalAccounts, s.Current().LocalAccounts)
 		}
 		if idx >= 0 {
 			st.Providers[idx] = storeProvider(c)
@@ -597,113 +499,31 @@ func (s *Store) publicStored(st stored) map[string]any {
 }
 
 func (s *Store) patch(st *stored, p Patch) error {
-	check := func(name string, changed bool) error {
-		if changed && s.locked[name] {
-			return invalid("%s is set by the environment variable %s", name, EnvVar(name))
-		}
-		return nil
-	}
-	for _, name := range p.Reset {
-		if _, ok := envVars[name]; !ok {
-			return invalid("unknown setting %q", name)
-		}
-		switch name {
-		case DefaultRole:
-			st.DefaultRole = nil
-		case MembersCanCreateSpaces:
-			st.MembersCanCreateSpaces = nil
-		case SessionTTL:
-			st.SessionTTLMinutes = nil
-		case AttachmentMax:
-			st.AttachmentMaxMB = nil
-		case DigestHour:
-			st.DigestHour = nil
-		case LocalAccounts:
-			st.LocalAccounts = nil
-		case Email:
-			st.SMTP = nil
-			delete(st.Secrets, smtpPassword)
-		case Storage:
-			st.S3 = nil
-			delete(st.Secrets, s3Secret)
-		default:
-			delete(st.Secrets, name)
-		}
-	}
-	if err := errors.Join(check(DefaultRole, p.DefaultRole != nil), check(MembersCanCreateSpaces, p.MembersCanCreateSpaces != nil),
-		check(SessionTTL, p.SessionTTLMinutes != nil), check(AttachmentMax, p.AttachmentMaxMB != nil), check(DigestHour, p.DigestHour != nil),
-		check(LocalAccounts, p.LocalAccounts != nil),
-		check(Email, p.SMTP != nil), check(Storage, p.S3 != nil), check(AnthropicAPIKey, p.AnthropicAPIKey != nil), check(OpenAIAPIKey, p.OpenAIAPIKey != nil),
-		check(AzureOpenAIAPIKey, p.AzureOpenAIAPIKey != nil)); err != nil {
-		return err
-	}
-	if p.DefaultRole != nil {
-		if *p.DefaultRole != identity.RoleMember && *p.DefaultRole != identity.RoleGuest {
-			return invalid("the default role must be member or guest")
-		}
-		st.DefaultRole = p.DefaultRole
-	}
-	if p.MembersCanCreateSpaces != nil {
-		st.MembersCanCreateSpaces = p.MembersCanCreateSpaces
-	}
-	if p.SessionTTLMinutes != nil {
-		if n := *p.SessionTTLMinutes; n < 5 || n > 60*24*90 {
-			return invalid("sessions must last 5 minutes to 90 days")
-		}
-		st.SessionTTLMinutes = p.SessionTTLMinutes
-	}
-	if p.AttachmentMaxMB != nil {
-		if n := *p.AttachmentMaxMB; n < 1 || n > 5120 {
-			return invalid("the attachment limit must be 1 to 5120 MB")
-		}
-		st.AttachmentMaxMB = p.AttachmentMaxMB
-	}
-	if p.DigestHour != nil {
-		if n := *p.DigestHour; n < 0 || n > 23 {
-			return invalid("the digest hour must be 0 to 23")
-		}
-		st.DigestHour = p.DigestHour
-	}
-	if p.LocalAccounts != nil {
-		st.LocalAccounts = p.LocalAccounts
-	}
 	if st.Secrets == nil {
 		st.Secrets = map[string][]byte{}
 	}
-	if p.SMTP != nil {
-		m, err := validSMTP(*p.SMTP)
-		if err != nil {
-			return err
+	for _, name := range p.Reset {
+		d, ok := lookup(name)
+		if !ok {
+			return invalid("unknown setting %q", name)
 		}
-		st.SMTP = &m
-		if m.Host == "" {
-			delete(st.Secrets, smtpPassword)
-		} else if err := s.setSecret(st, smtpPassword, p.SMTP.Password); err != nil {
-			return err
+		delete(st.Settings, name)
+		for _, sec := range d.secrets {
+			delete(st.Secrets, sec)
 		}
 	}
-	if p.S3 != nil {
-		m, err := validS3(*p.S3)
-		if err != nil {
-			return err
-		}
-		if m.Bucket == "" {
-			st.S3 = &S3{}
-			delete(st.Secrets, s3Secret)
-		} else {
-			st.S3 = &m
-			if err := s.setSecret(st, s3Secret, p.S3.SecretAccessKey); err != nil {
-				return err
-			}
-			if _, ok := st.Secrets[s3Secret]; !ok {
-				return invalid("enter the secret access key")
-			}
+	var errs []error
+	for _, name := range Names() {
+		if _, ok := p.Values[name]; ok && s.locked[name] {
+			errs = append(errs, invalid("%s is set by the environment variable %s", name, EnvVar(name)))
 		}
 	}
-	for name, v := range map[string]*string{AnthropicAPIKey: p.AnthropicAPIKey, OpenAIAPIKey: p.OpenAIAPIKey, AzureOpenAIAPIKey: p.AzureOpenAIAPIKey} {
-		if v != nil {
-			trimmed := strings.TrimSpace(*v)
-			if err := s.setSecret(st, name, &trimmed); err != nil {
+	if err := errors.Join(errs...); err != nil {
+		return err
+	}
+	for _, d := range settings {
+		if raw, ok := p.Values[d.name]; ok {
+			if err := d.patch(s, st, raw); err != nil {
 				return err
 			}
 		}
