@@ -7,10 +7,21 @@ import { ActivityFeed } from '../components/ActivityFeed'
 import { PageTree } from '../components/PageTree'
 import { ArchivedBanner } from '../components/SpaceArchive'
 import { Button, ErrorText, Input, Select } from '../components/ui'
-import { api, type Group, type Member, type SpaceRole, type User } from '../lib/api'
-import { spaceQuery, spaceTypeLabel } from '../lib/spaces'
+import { api, type Group, type Member, type SpaceRole, type SpaceTypeInfo, type User } from '../lib/api'
+import { spaceQuery, useSpaceType } from '../lib/spaces'
+import { SpaceTypeName } from '../components/SpaceTypeName'
 
 const roles: SpaceRole[] = ['viewer', 'editor', 'admin']
+
+type Section = SpaceTypeInfo['sections'][number]
+
+/** Navigation entries for the extra sections a space type declares. */
+const sectionLinks: Partial<Record<Section, readonly (readonly [string, string, typeof Settings])[]>> = {
+  controls: [['/controls', 'Controls', ShieldCheck]],
+  soa: [['/soa', 'Statement of Applicability', ClipboardCheck]],
+  faq: [['/faq', 'FAQ', BookOpen]],
+  contracts: [['/contracts', 'Contracts', FileSignature]],
+}
 
 /** Space shell: page tree on the left, the selected page or overview on the right. */
 export function SpaceLayout({ spaceKey }: { spaceKey: string }) {
@@ -20,6 +31,7 @@ export function SpaceLayout({ spaceKey }: { spaceKey: string }) {
   // On small screens the page tree folds away above the content.
   const [treeOpenAt, setTreeOpenAt] = useState<string | null>(null)
   const treeOpen = treeOpenAt === path
+  const sections = useSpaceType(space.data?.type)?.sections ?? []
 
   if (space.isError) return <p className="text-slate-600">This space does not exist or you do not have access.</p>
   if (!space.data) return null
@@ -51,14 +63,7 @@ export function SpaceLayout({ spaceKey }: { spaceKey: string }) {
               ['/timeline', 'Timeline', ChartGantt],
               ['/register', 'Page register', FileCheck2],
               ['/recurring', 'Recurring work', Repeat],
-              ...(s.type === 'management-system'
-                ? ([
-                    ['/controls', 'Controls', ShieldCheck],
-                    ['/soa', 'Statement of Applicability', ClipboardCheck],
-                  ] as const)
-                : []),
-              ...(s.type === 'support' ? ([['/faq', 'FAQ', BookOpen]] as const) : []),
-              ...(s.type === 'contracts' ? ([['/contracts', 'Contracts', FileSignature]] as const) : []),
+              ...sections.flatMap((x) => sectionLinks[x] ?? []),
               ...(s.myRole === 'admin' || s.canArchive || s.canDelete ? ([['/settings', 'Settings', Settings]] as const) : []),
             ] as const
           ).map(([sub, label, Icon]) => {
@@ -74,7 +79,7 @@ export function SpaceLayout({ spaceKey }: { spaceKey: string }) {
               </Link>
             )
           })}
-          {s.type === 'vendors' && (
+          {sections.includes('vendor-risks') && (
             <Link
               to="/risks"
               search={{ space: s.key }}
@@ -107,7 +112,7 @@ export function SpaceOverview({ spaceKey }: { spaceKey: string }) {
         <h1 className="text-2xl font-semibold tracking-tight">{s.name}</h1>
       </div>
       <p className="mt-1 text-sm text-slate-500">
-        {spaceTypeLabel[s.type]} space · your role: {s.myRole}
+        <SpaceTypeName type={s.type} /> space · your role: {s.myRole}
       </p>
       {s.description && <p className="mt-4 text-slate-700">{s.description}</p>}
       <p className="mt-6 rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">

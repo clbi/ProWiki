@@ -1,14 +1,17 @@
-import { queryOptions } from '@tanstack/react-query'
-import { api, type Space } from './api'
+import { queryOptions, useQuery } from '@tanstack/react-query'
+import { api, type Space, type SpaceTypeInfo } from './api'
 
-export const spaceTypeLabel: Record<Space['type'], string> = {
-  product: 'Product',
-  'management-system': 'Management system',
-  team: 'Team',
-  general: 'General',
-  support: 'Support',
-  contracts: 'Contracts',
-  vendors: 'Vendor management',
+/** The space types from the server's registry, in the order to offer them. */
+export const spaceTypesQuery = queryOptions({
+  queryKey: ['space-types'],
+  queryFn: () => api<{ types: SpaceTypeInfo[] }>('/space-types').then((r) => r.types),
+  staleTime: Infinity,
+})
+
+/** Looks up a space type; undefined while the types load. */
+export function useSpaceType(type: Space['type'] | undefined): SpaceTypeInfo | undefined {
+  const types = useQuery(spaceTypesQuery)
+  return types.data?.find((t) => t.key === type)
 }
 
 export const spacesQuery = queryOptions({

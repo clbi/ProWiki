@@ -6,7 +6,8 @@ import { ActivityFeed } from '../components/ActivityFeed'
 import { PriorityIcon, StatusPill, TypeIcon } from '../components/ItemBits'
 import { api, type Item, type Meta, type PendingApproval, type WheelEvent } from '../lib/api'
 import { meQuery } from '../lib/session'
-import { spacesQuery, spaceTypeLabel } from '../lib/spaces'
+import { spacesQuery } from '../lib/spaces'
+import { SpaceTypeName } from '../components/SpaceTypeName'
 
 const myWorkQuery = 'assignee = me() AND category != done ORDER BY due ASC, priority DESC'
 
@@ -127,7 +128,7 @@ export function Home() {
                   <span className="rounded bg-brand-50 px-1.5 py-0.5 font-mono text-xs font-semibold text-brand-700">{s.key}</span>
                   <span className="font-medium">{s.name}</span>
                 </div>
-                <div className="mt-1 text-xs text-slate-500">{spaceTypeLabel[s.type]}</div>
+                <div className="mt-1 text-xs text-slate-500"><SpaceTypeName type={s.type} /></div>
                 {s.description && <p className="mt-2 line-clamp-2 text-sm text-slate-600">{s.description}</p>}
               </Link>
             </li>

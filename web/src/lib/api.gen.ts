@@ -1256,6 +1256,16 @@ export type SpaceRole = 'viewer' | 'editor' | 'admin'
 
 export type SpaceType = 'product' | 'management-system' | 'team' | 'general' | 'support' | 'contracts' | 'vendors'
 
+export type SpaceTypeInfo = {
+  key: SpaceType
+  name: string
+  description: string
+  /** The type can start from a management system template (/space-templates) */
+  templates: boolean
+  /** Extra sections in the space's navigation */
+  sections: ('controls' | 'soa' | 'faq' | 'contracts' | 'vendor-risks')[]
+}
+
 export type Status = {
   /** Omit for a new status */
   id: string

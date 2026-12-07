@@ -6,7 +6,8 @@ import { type FormEvent, useState } from 'react'
 import { ArchivedSpaces } from '../components/SpaceArchive'
 import { Button, ErrorText, Input, Select } from '../components/ui'
 import { api, type Space, type SpaceTemplate, type SpaceType } from '../lib/api'
-import { spacesQuery, spaceTypeLabel, suggestKey } from '../lib/spaces'
+import { spacesQuery, spaceTypesQuery, suggestKey } from '../lib/spaces'
+import { SpaceTypeName } from '../components/SpaceTypeName'
 
 export function Spaces() {
   const spaces = useQuery(spacesQuery)
@@ -38,7 +39,7 @@ export function Spaces() {
               </span>
               <span className="font-medium">{s.name}</span>
             </div>
-            <div className="mt-1 text-xs text-slate-500">{spaceTypeLabel[s.type]}</div>
+            <div className="mt-1 text-xs text-slate-500"><SpaceTypeName type={s.type} /></div>
             {s.description && <p className="mt-2 line-clamp-2 text-sm text-slate-600">{s.description}</p>}
           </Link>
         ))}
@@ -69,14 +70,16 @@ function CreateSpace({ onCancel }: { onCancel: () => void }) {
   const [keyEdited, setKeyEdited] = useState(false)
   const [type, setType] = useState<SpaceType>('product')
   const [template, setTemplate] = useState('')
+  const types = useQuery(spaceTypesQuery)
+  const info = types.data?.find((t) => t.key === type)
   const templates = useQuery({
     queryKey: ['space-templates'],
     queryFn: () => api<{ templates: SpaceTemplate[] }>('/space-templates').then((r) => r.templates),
-    enabled: type === 'management-system',
+    enabled: !!info?.templates,
   })
 
   const create = useMutation({
-    mutationFn: () => api<Space>('/spaces', { method: 'POST', body: JSON.stringify({ name, key, type, template: type === 'management-system' ? template : '' }) }),
+    mutationFn: () => api<Space>('/spaces', { method: 'POST', body: JSON.stringify({ name, key, type, template: info?.templates ? template : '' }) }),
     onSuccess: (s) => {
       qc.invalidateQueries({ queryKey: ['spaces'] })
       navigate({ to: '/spaces/$key', params: { key: s.key } })
@@ -116,34 +119,17 @@ function CreateSpace({ onCancel }: { onCancel: () => void }) {
         <label className="text-sm">
           <span className="font-medium">Type</span>
           <Select value={type} onChange={(e) => setType(e.target.value as SpaceType)} className="mt-1 w-full">
-            {Object.entries(spaceTypeLabel).map(([v, l]) => (
-              <option key={v} value={v}>
-                {l}
+            {types.data?.map((t) => (
+              <option key={t.key} value={t.key}>
+                {t.name}
               </option>
             ))}
           </Select>
         </label>
       </div>
       <p className="text-xs text-slate-500">The key prefixes item numbers, for example {key || 'PAY'}-123.</p>
-      {type === 'support' && (
-        <p className="text-sm text-slate-600">
-          Tickets from email with replies sent from ProWiki, an FAQ, reply guidelines, and AI that drafts answers. Connect a mailbox in the space settings
-          (Mailboxes) once the space is created.
-        </p>
-      )}
-      {type === 'contracts' && (
-        <p className="text-sm text-slate-600">
-          A contract register with parties, value, term and notice period, an approval workflow, reminders before the notice deadline and automatic
-          renewal. Link contracts to suppliers with "is contract for".
-        </p>
-      )}
-      {type === 'vendors' && (
-        <p className="text-sm text-slate-600">
-          A vendor register with criticality, owners, services and data processed, due diligence with questionnaires, periodic reviews in the annual wheel,
-          vendor risks in the risk register, offboarding, and register views for DORA, NIS2 and processors.
-        </p>
-      )}
-      {type === 'management-system' && (
+      {info && !info.templates && <p className="text-sm text-slate-600">{info.description}</p>}
+      {info?.templates && (
         <fieldset className="min-w-0">
           <legend className="text-sm font-medium">Start from</legend>
           <div className="mt-2 grid gap-3 sm:grid-cols-3">

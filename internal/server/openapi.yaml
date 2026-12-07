@@ -3673,6 +3673,22 @@ paths:
           content:
             application/zip: {}
 
+  /space-types:
+    get:
+      operationId: listSpaceTypes
+      summary: The space types a new space can have, with what each starts with and its extra navigation sections
+      responses:
+        "200":
+          description: Space types, in the order to offer them
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  types:
+                    type: array
+                    items: { $ref: "#/components/schemas/SpaceTypeInfo" }
+
   /space-templates:
     get:
       operationId: listSpaceTemplates
@@ -4896,6 +4912,22 @@ components:
     SpaceType:
       type: string
       enum: [product, management-system, team, general, support, contracts, vendors]
+
+    SpaceTypeInfo:
+      type: object
+      properties:
+        key: { $ref: "#/components/schemas/SpaceType" }
+        name: { type: string }
+        description: { type: string }
+        templates:
+          type: boolean
+          description: The type can start from a management system template (/space-templates)
+        sections:
+          type: array
+          description: Extra sections in the space's navigation
+          items:
+            type: string
+            enum: [controls, soa, faq, contracts, vendor-risks]
 
     SpaceRole:
       type: string

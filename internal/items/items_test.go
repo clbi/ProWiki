@@ -14,6 +14,7 @@ import (
 	"github.com/clbi/prowiki/internal/identity"
 	"github.com/clbi/prowiki/internal/items"
 	"github.com/clbi/prowiki/internal/spaces"
+	"github.com/clbi/prowiki/internal/spacetypes"
 	"github.com/clbi/prowiki/internal/testdb"
 )
 
@@ -29,7 +30,7 @@ func setup(t *testing.T, typ string) (*pgxpool.Pool, spaces.Space, identity.User
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := items.SeedDefaults(ctx, pool, s.ID, s.Type); err != nil {
+	if err := spacetypes.SeedItems(ctx, pool, s); err != nil {
 		t.Fatal(err)
 	}
 	return pool, s, u
