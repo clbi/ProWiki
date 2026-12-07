@@ -117,7 +117,12 @@ func (a *api) handleItemStats(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	hiddenTypes := byFieldKey(sc.hidden)
+	hidden, err := sc.caller.Hidden(r.Context(), a.pool)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	hiddenTypes := byFieldKey(hidden)
 	args := sc.args
 	sum := "COALESCE(sum(i.estimate), 0)::float8"
 	if fieldMeasure != nil {

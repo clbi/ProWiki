@@ -122,7 +122,7 @@ const maxBulkItems = 200
 // handleBulkItems changes many items in one transaction: all changes are
 // applied or none. Each item gets its own history entry and audit record.
 func (a *api) handleBulkItems(w http.ResponseWriter, r *http.Request) {
-	p, s, role, ok := a.loadSpace(w, r, authz.EditContent)
+	p, s, _, ok := a.loadSpace(w, r, authz.EditContent)
 	if !ok {
 		return
 	}
@@ -153,16 +153,11 @@ func (a *api) handleBulkItems(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	updated := 0
+	caller := items.As(p)
 	err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
 		for _, key := range body.Keys {
-			it, err := items.GetByKey(r.Context(), tx, key)
-			if err == nil && it.SpaceID == s.ID {
-				var visible bool
-				if visible, err = authz.CanViewItem(r.Context(), tx, p, it.ID); err == nil && !visible {
-					err = identity.ErrNotFound
-				}
-			}
-			if err != nil || it.SpaceID != s.ID {
+			o, err := caller.Open(r.Context(), tx, key)
+			if err != nil || o.Item.SpaceID != s.ID {
 				return fmt.Errorf("%w: item %s is not in this space", identity.ErrInvalid, key)
 			}
 			patch := items.Patch{}
@@ -170,16 +165,16 @@ func (a *api) handleBulkItems(w http.ResponseWriter, r *http.Request) {
 				patch[k] = v
 			}
 			if len(body.LabelsAdd) > 0 || len(body.LabelsRemove) > 0 {
-				raw, _ := json.Marshal(editLabels(it.Labels, body.LabelsAdd, body.LabelsRemove))
+				raw, _ := json.Marshal(editLabels(o.Item.Labels, body.LabelsAdd, body.LabelsRemove))
 				patch["labels"] = raw
 			}
 			if len(patch) > 0 {
-				if _, err := items.Update(r.Context(), tx, it.ID, patch); err != nil {
+				if _, err := o.Update(r.Context(), tx, patch); err != nil {
 					return fmt.Errorf("%s: %w", key, err)
 				}
 			}
 			if body.Status != "" {
-				if _, err := items.Move(r.Context(), tx, it.ID, body.Status, role); err != nil {
+				if _, err := o.Move(r.Context(), tx, body.Status); err != nil {
 					return fmt.Errorf("%s: %w", key, err)
 				}
 			}
