@@ -16,6 +16,7 @@ system (Privacy).
 | [Management systems and the annual wheel](management-systems.md) | ISMS and PIMS templates, recurring work, reviews |
 | [Contract management](contracts.md) | Contract owners, purchasing and legal: the register, approval, notice reminders and renewal |
 | [Vendor management](vendors.md) | Procurement, security and privacy: the vendor register, due diligence, DORA and offboarding |
+| [Sales CRM](crm.md) | Sales: organizations, contacts, the deal pipeline and activities, behind its own access |
 | [Customer support](support.md) | Support teams: tickets from email, replies, the FAQ and AI drafts |
 | [Integrations and automation](integrations.md) | GitLab, webhooks, automation rules and exports |
 | [AI assistant and MCP](ai.md) | Using the assistant and connecting Copilot or Claude |

@@ -47,6 +47,7 @@ paths:
                   groupIds: { type: array, items: { type: string, format: uuid } }
                   hasPassword: { type: boolean, description: The user can sign in with a local password }
                   localAccounts: { type: boolean, description: Local password accounts are enabled on this install }
+                  crmRole: { type: string, enum: ["", viewer, editor, manager], description: "The caller's CRM role; empty without CRM access" }
         "401": { $ref: "#/components/responses/Error" }
 
   /me/tokens:
@@ -3694,6 +3695,365 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
 
+  /crm/access:
+    get:
+      operationId: crmListAccess
+      summary: Users with a CRM role (superadmins only)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [access]
+                properties:
+                  access: { type: array, items: { $ref: "#/components/schemas/CrmAccess" } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /crm/access/{user}:
+    parameters:
+      - { name: user, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      operationId: crmGrant
+      summary: Grant or change a user's CRM role (superadmins only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: { $ref: "#/components/schemas/CrmRole" }
+      responses:
+        "204": { description: Granted }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: crmRevoke
+      summary: Take a user's CRM role away (superadmins only)
+      responses:
+        "204": { description: Revoked }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /crm/users:
+    get:
+      operationId: crmUsers
+      summary: Users with CRM access, for owner pickers
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [users]
+                properties:
+                  users: { type: array, items: { $ref: "#/components/schemas/UserRef" } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /crm/stages:
+    get:
+      operationId: crmListStages
+      summary: Pipeline stages in order, with their open deals
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [stages]
+                properties:
+                  stages: { type: array, items: { $ref: "#/components/schemas/CrmStage" } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: crmCreateStage
+      summary: Add a stage (CRM managers)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CrmStageInput" } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/CrmStage" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /crm/stages/{id}:
+    parameters:
+      - $ref: "#/components/parameters/CrmId"
+    patch:
+      operationId: crmUpdateStage
+      summary: Rename, move or reweigh a stage (CRM managers)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CrmStageInput" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CrmStage" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: crmDeleteStage
+      summary: Delete a stage without deals (CRM managers)
+      responses:
+        "204": { description: Deleted }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /crm/organizations:
+    get:
+      operationId: crmListOrganizations
+      summary: Organizations, filtered by name
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [organizations]
+                properties:
+                  organizations: { type: array, items: { $ref: "#/components/schemas/CrmOrganization" } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: crmCreateOrganization
+      summary: Add an organization (CRM editors)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CrmOrganizationInput" } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/CrmOrganization" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /crm/organizations/{id}:
+    parameters:
+      - $ref: "#/components/parameters/CrmId"
+    get:
+      operationId: crmGetOrganization
+      summary: One organization
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CrmOrganization" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: crmUpdateOrganization
+      summary: Change an organization (CRM editors)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CrmOrganizationInput" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CrmOrganization" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: crmDeleteOrganization
+      summary: Delete an organization; its contacts and deals stay (CRM managers)
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /crm/contacts:
+    get:
+      operationId: crmListContacts
+      summary: Contacts, filtered by name, email or organization
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { name: organization, in: query, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [contacts]
+                properties:
+                  contacts: { type: array, items: { $ref: "#/components/schemas/CrmContact" } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: crmCreateContact
+      summary: Add a contact (CRM editors)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CrmContactInput" } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/CrmContact" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /crm/contacts/{id}:
+    parameters:
+      - $ref: "#/components/parameters/CrmId"
+    get:
+      operationId: crmGetContact
+      summary: One contact
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CrmContact" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: crmUpdateContact
+      summary: Change a contact (CRM editors)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CrmContactInput" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CrmContact" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: crmDeleteContact
+      summary: Delete a contact; their deals stay (CRM managers)
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /crm/deals:
+    get:
+      operationId: crmListDeals
+      summary: Deals by stage and position
+      parameters:
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/CrmDealStatus" } }
+        - { name: stage, in: query, schema: { type: string, format: uuid } }
+        - { name: organization, in: query, schema: { type: string, format: uuid } }
+        - { name: contact, in: query, schema: { type: string, format: uuid } }
+        - { name: owner, in: query, description: "A user id, or me", schema: { type: string } }
+        - { name: q, in: query, description: "Text in the title, organization or contact", schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deals]
+                properties:
+                  deals: { type: array, items: { $ref: "#/components/schemas/CrmDeal" } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: crmCreateDeal
+      summary: Add a deal (CRM editors); without a stage it starts in the first
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CrmDealInput" } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/CrmDeal" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /crm/deals/{id}:
+    parameters:
+      - $ref: "#/components/parameters/CrmId"
+    get:
+      operationId: crmGetDeal
+      summary: One deal
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CrmDeal" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: crmUpdateDeal
+      summary: Change, move, win, lose or reopen a deal (CRM editors)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CrmDealInput" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CrmDeal" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: crmDeleteDeal
+      summary: Delete a deal and its activities (CRM managers)
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /crm/activities:
+    get:
+      operationId: crmListActivities
+      summary: Activities, open ones by due date first
+      description: A contact's activities include those on their deals; an organization's those on its contacts and deals.
+      parameters:
+        - { name: deal, in: query, schema: { type: string, format: uuid } }
+        - { name: contact, in: query, schema: { type: string, format: uuid } }
+        - { name: organization, in: query, schema: { type: string, format: uuid } }
+        - { name: owner, in: query, description: "A user id, or me", schema: { type: string } }
+        - { name: open, in: query, schema: { type: boolean } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [activities]
+                properties:
+                  activities: { type: array, items: { $ref: "#/components/schemas/CrmActivity" } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: crmCreateActivity
+      summary: Add an activity on a deal, contact or organization (CRM editors)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CrmActivityInput" } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/CrmActivity" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /crm/activities/{id}:
+    parameters:
+      - $ref: "#/components/parameters/CrmId"
+    patch:
+      operationId: crmUpdateActivity
+      summary: Change or complete an activity (CRM editors)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CrmActivityInput" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CrmActivity" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: crmDeleteActivity
+      summary: Delete an activity (CRM editors)
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     session:
@@ -3705,6 +4065,12 @@ components:
       scheme: bearer
 
   parameters:
+    CrmId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+
     SpaceKey:
       name: key
       in: path
@@ -5224,3 +5590,181 @@ components:
         title: { type: string }
         state: { type: string }
         updatedAt: { type: string, format: date-time }
+
+    CrmRole:
+      type: string
+      enum: [viewer, editor, manager]
+      description: "viewer reads; editor also adds and changes records; manager also deletes and changes the pipeline"
+
+    CrmAccess:
+      type: object
+      required: [user, role, grantedAt]
+      properties:
+        user: { $ref: "#/components/schemas/UserRef" }
+        role: { $ref: "#/components/schemas/CrmRole" }
+        grantedAt: { type: string, format: date-time }
+
+    CrmRef:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+
+    CrmStage:
+      type: object
+      required: [id, name, position, probability, openDeals, openValue]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        position: { type: integer }
+        probability: { type: integer, description: Percent chance that a deal in this stage is won }
+        openDeals: { type: integer }
+        openValue: { type: number }
+
+    CrmStageInput:
+      type: object
+      properties:
+        name: { type: string }
+        position: { type: integer }
+        probability: { type: integer, minimum: 0, maximum: 100 }
+
+    CrmOrganization:
+      type: object
+      required: [id, name, website, phone, address, notes, owner, contacts, openDeals, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        website: { type: string }
+        phone: { type: string }
+        address: { type: string }
+        notes: { type: string }
+        owner: { oneOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
+        contacts: { type: integer }
+        openDeals: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    CrmOrganizationInput:
+      type: object
+      properties:
+        name: { type: string }
+        website: { type: string }
+        phone: { type: string }
+        address: { type: string }
+        notes: { type: string }
+        ownerId: { type: string, description: "A user id, or empty for none" }
+
+    CrmContact:
+      type: object
+      required: [id, name, email, phone, jobTitle, notes, organization, owner, openDeals, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        email: { type: string }
+        phone: { type: string }
+        jobTitle: { type: string }
+        notes: { type: string }
+        organization: { oneOf: [{ $ref: "#/components/schemas/CrmRef" }, { type: "null" }] }
+        owner: { oneOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
+        openDeals: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    CrmContactInput:
+      type: object
+      properties:
+        name: { type: string }
+        email: { type: string }
+        phone: { type: string }
+        jobTitle: { type: string }
+        notes: { type: string }
+        organizationId: { type: string, description: "An organization id, or empty for none" }
+        ownerId: { type: string, description: "A user id, or empty for none" }
+
+    CrmDealStatus:
+      type: string
+      enum: [open, won, lost]
+
+    CrmDeal:
+      type: object
+      required: [id, title, value, currency, stage, probability, status, lostReason, organization, contact, owner, expectedClose, position, notes, nextActivity, closedAt, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        value: { type: number }
+        currency: { type: string, description: Three-letter currency code }
+        stage: { $ref: "#/components/schemas/CrmRef" }
+        probability: { type: integer, description: The stage's win probability in percent }
+        status: { $ref: "#/components/schemas/CrmDealStatus" }
+        lostReason: { type: string }
+        organization: { oneOf: [{ $ref: "#/components/schemas/CrmRef" }, { type: "null" }] }
+        contact: { oneOf: [{ $ref: "#/components/schemas/CrmRef" }, { type: "null" }] }
+        owner: { oneOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
+        expectedClose: { type: [string, "null"], format: date }
+        position: { type: number, description: Order within the stage column }
+        notes: { type: string }
+        nextActivity:
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [subject, kind, dueAt]
+              properties:
+                subject: { type: string }
+                kind: { $ref: "#/components/schemas/CrmActivityKind" }
+                dueAt: { type: [string, "null"], format: date-time }
+        closedAt: { type: [string, "null"], format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    CrmDealInput:
+      type: object
+      properties:
+        title: { type: string }
+        value: { type: number, minimum: 0 }
+        currency: { type: string }
+        stageId: { type: string, format: uuid }
+        status: { $ref: "#/components/schemas/CrmDealStatus" }
+        lostReason: { type: string }
+        organizationId: { type: string, description: "An organization id, or empty for none" }
+        contactId: { type: string, description: "A contact id, or empty for none" }
+        ownerId: { type: string, description: "A user id, or empty for none" }
+        expectedClose: { type: string, description: "A date, or empty for none" }
+        position: { type: number }
+        notes: { type: string }
+
+    CrmActivityKind:
+      type: string
+      enum: [call, meeting, email, task, note]
+
+    CrmActivity:
+      type: object
+      required: [id, kind, subject, notes, dueAt, done, doneAt, deal, contact, organization, owner, createdBy, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/CrmActivityKind" }
+        subject: { type: string }
+        notes: { type: string }
+        dueAt: { type: [string, "null"], format: date-time }
+        done: { type: boolean }
+        doneAt: { type: [string, "null"], format: date-time }
+        deal: { oneOf: [{ $ref: "#/components/schemas/CrmRef" }, { type: "null" }] }
+        contact: { oneOf: [{ $ref: "#/components/schemas/CrmRef" }, { type: "null" }] }
+        organization: { oneOf: [{ $ref: "#/components/schemas/CrmRef" }, { type: "null" }] }
+        owner: { oneOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
+        createdBy: { oneOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
+        createdAt: { type: string, format: date-time }
+
+    CrmActivityInput:
+      type: object
+      properties:
+        kind: { $ref: "#/components/schemas/CrmActivityKind" }
+        subject: { type: string }
+        notes: { type: string }
+        dueAt: { type: string, format: date-time }
+        clearDue: { type: boolean, description: Removes the due date }
+        done: { type: boolean }
+        dealId: { type: string }
+        contactId: { type: string }
+        organizationId: { type: string }
+        ownerId: { type: string }

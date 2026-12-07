@@ -227,6 +227,167 @@ export type Conversation = {
   aiDrafts: boolean
 }
 
+export type CrmAccess = {
+  user: UserRef
+  role: CrmRole
+  grantedAt: string
+}
+
+export type CrmActivity = {
+  id: string
+  kind: CrmActivityKind
+  subject: string
+  notes: string
+  dueAt: string | null
+  done: boolean
+  doneAt: string | null
+  deal: CrmRef | null
+  contact: CrmRef | null
+  organization: CrmRef | null
+  owner: UserRef | null
+  createdBy: UserRef | null
+  createdAt: string
+}
+
+export type CrmActivityInput = {
+  kind?: CrmActivityKind
+  subject?: string
+  notes?: string
+  dueAt?: string
+  /** Removes the due date */
+  clearDue?: boolean
+  done?: boolean
+  dealId?: string
+  contactId?: string
+  organizationId?: string
+  ownerId?: string
+}
+
+export type CrmActivityKind = 'call' | 'meeting' | 'email' | 'task' | 'note'
+
+export type CrmContact = {
+  id: string
+  name: string
+  email: string
+  phone: string
+  jobTitle: string
+  notes: string
+  organization: CrmRef | null
+  owner: UserRef | null
+  openDeals: number
+  createdAt: string
+  updatedAt: string
+}
+
+export type CrmContactInput = {
+  name?: string
+  email?: string
+  phone?: string
+  jobTitle?: string
+  notes?: string
+  /** An organization id, or empty for none */
+  organizationId?: string
+  /** A user id, or empty for none */
+  ownerId?: string
+}
+
+export type CrmDeal = {
+  id: string
+  title: string
+  value: number
+  /** Three-letter currency code */
+  currency: string
+  stage: CrmRef
+  /** The stage's win probability in percent */
+  probability: number
+  status: CrmDealStatus
+  lostReason: string
+  organization: CrmRef | null
+  contact: CrmRef | null
+  owner: UserRef | null
+  expectedClose: string | null
+  /** Order within the stage column */
+  position: number
+  notes: string
+  nextActivity: null | {
+    subject: string
+    kind: CrmActivityKind
+    dueAt: string | null
+  }
+  closedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type CrmDealInput = {
+  title?: string
+  value?: number
+  currency?: string
+  stageId?: string
+  status?: CrmDealStatus
+  lostReason?: string
+  /** An organization id, or empty for none */
+  organizationId?: string
+  /** A contact id, or empty for none */
+  contactId?: string
+  /** A user id, or empty for none */
+  ownerId?: string
+  /** A date, or empty for none */
+  expectedClose?: string
+  position?: number
+  notes?: string
+}
+
+export type CrmDealStatus = 'open' | 'won' | 'lost'
+
+export type CrmOrganization = {
+  id: string
+  name: string
+  website: string
+  phone: string
+  address: string
+  notes: string
+  owner: UserRef | null
+  contacts: number
+  openDeals: number
+  createdAt: string
+  updatedAt: string
+}
+
+export type CrmOrganizationInput = {
+  name?: string
+  website?: string
+  phone?: string
+  address?: string
+  notes?: string
+  /** A user id, or empty for none */
+  ownerId?: string
+}
+
+export type CrmRef = {
+  id: string
+  name: string
+}
+
+/** viewer reads; editor also adds and changes records; manager also deletes and changes the pipeline */
+export type CrmRole = 'viewer' | 'editor' | 'manager'
+
+export type CrmStage = {
+  id: string
+  name: string
+  position: number
+  /** Percent chance that a deal in this stage is won */
+  probability: number
+  openDeals: number
+  openValue: number
+}
+
+export type CrmStageInput = {
+  name?: string
+  position?: number
+  probability?: number
+}
+
 /** Rich text document (TipTap/ProseMirror JSON) with type "doc". At most 1 MiB. */
 export type Document = {
   type: 'doc'
