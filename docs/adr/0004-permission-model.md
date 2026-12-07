@@ -45,3 +45,7 @@ For items, the service-layer entry point is `items.As(principal)`. Its
 on every change. REST handlers are thin adapters over it. The package-level
 `items.Create`, `Update`, `Move` and `Delete` are for ProWiki's own writers
 (automation, recurrences, imports), which act as the system.
+
+Risks and controls followed on 2026-12-07: `risks.Open(ctx, db, principal,
+key)` and `controls.As(principal)` apply the same rules, and both offer a
+partial update (`PATCH`) so MCP tools change only what they name.

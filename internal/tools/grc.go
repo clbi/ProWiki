@@ -253,22 +253,6 @@ func getRiskMatrix(ctx context.Context, env Env, args json.RawMessage) (any, err
 	return out["matrix"], nil
 }
 
-// riskState is a risk as the API returns it.
-type riskState struct {
-	Category           string               `json:"category"`
-	Owner              *struct{ ID string } `json:"owner"`
-	Threat             string               `json:"threat"`
-	Vulnerability      string               `json:"vulnerability"`
-	Assets             string               `json:"assets"`
-	Likelihood         *int                 `json:"likelihood"`
-	Impact             *int                 `json:"impact"`
-	Treatment          string               `json:"treatment"`
-	TreatmentPlan      string               `json:"treatmentPlan"`
-	ResidualLikelihood *int                 `json:"residualLikelihood"`
-	ResidualImpact     *int                 `json:"residualImpact"`
-	ReviewDate         *string              `json:"reviewDate"`
-}
-
 func assessRisk(ctx context.Context, env Env, args json.RawMessage) (any, error) {
 	var a struct {
 		Key                string  `json:"key"`
@@ -292,18 +276,8 @@ func assessRisk(ctx context.Context, env Env, args json.RawMessage) (any, error)
 		return nil, err
 	}
 	path := "/items/" + esc(a.Key) + "/risk"
-	var cur riskState
-	if err := env.call(ctx, http.MethodGet, path, nil, &cur); err != nil {
-		return nil, err
-	}
-	in := map[string]any{
-		"category": cur.Category, "threat": cur.Threat, "vulnerability": cur.Vulnerability, "assets": cur.Assets,
-		"likelihood": cur.Likelihood, "impact": cur.Impact, "treatment": cur.Treatment, "treatmentPlan": cur.TreatmentPlan,
-		"residualLikelihood": cur.ResidualLikelihood, "residualImpact": cur.ResidualImpact, "reviewDate": cur.ReviewDate,
-	}
-	if cur.Owner != nil {
-		in["ownerId"] = cur.Owner.ID
-	}
+	// Only the attributes given are sent; the server keeps the others.
+	in := map[string]any{}
 	score := func(name string, v *int) {
 		if v == nil {
 			return
@@ -332,7 +306,7 @@ func assessRisk(ctx context.Context, env Env, args json.RawMessage) (any, error)
 		in["ownerId"] = id
 	}
 	var out map[string]any
-	if err := env.call(ctx, http.MethodPut, path, in, &out); err != nil {
+	if err := env.call(ctx, http.MethodPatch, path, in, &out); err != nil {
 		return nil, err
 	}
 	return riskResult(env, a.Key, out), nil
@@ -592,65 +566,30 @@ func updateControl(ctx context.Context, env Env, args json.RawMessage) (any, err
 	if err != nil {
 		return nil, err
 	}
-	var cur struct {
-		Ref                 string               `json:"ref"`
-		Title               string               `json:"title"`
-		Description         string               `json:"description"`
-		Owner               *struct{ ID string } `json:"owner"`
-		Status              string               `json:"status"`
-		Effectiveness       string               `json:"effectiveness"`
-		TestFrequencyMonths *int                 `json:"testFrequencyMonths"`
-		LastTestedAt        *string              `json:"lastTestedAt"`
-		TestsScheduled      bool                 `json:"testsScheduled"`
-		Evidence            string               `json:"evidence"`
-		Requirements        []requirementRef     `json:"requirements"`
-	}
-	if err := env.call(ctx, http.MethodGet, "/controls/"+esc(id), nil, &cur); err != nil {
-		return nil, err
-	}
-	in := map[string]any{"ref": cur.Ref, "title": cur.Title, "description": cur.Description, "status": cur.Status,
-		"effectiveness": cur.Effectiveness, "testFrequencyMonths": cur.TestFrequencyMonths, "lastTestedAt": cur.LastTestedAt,
-		"evidence": cur.Evidence, "scheduleTests": cur.TestsScheduled}
-	if cur.Owner != nil {
-		in["ownerId"] = cur.Owner.ID
-	}
+	// Only what is given is sent; the server keeps the rest, so two
+	// changes at the same time don't undo each other.
+	in := map[string]any{}
 	if err := a.apply(ctx, env, in); err != nil {
 		return nil, err
 	}
-	ids := []string{}
-	remove := map[string]bool{}
-	for _, spec := range a.RemoveRequirements {
-		remove[strings.ToLower(strings.TrimSpace(spec))] = true
-	}
-	for _, r := range cur.Requirements {
-		if !remove[strings.ToLower(r.FrameworkKey+":"+r.Ref)] {
-			ids = append(ids, r.ID)
-		}
-	}
-	for _, spec := range a.AddRequirements {
-		rid, err := requirementID(ctx, env, spec)
-		if err != nil {
-			return nil, err
-		}
-		if !contains(ids, rid) {
+	for name, specs := range map[string][]string{"addRequirementIds": a.AddRequirements, "removeRequirementIds": a.RemoveRequirements} {
+		ids := []string{}
+		for _, spec := range specs {
+			rid, err := requirementID(ctx, env, spec)
+			if err != nil {
+				return nil, err
+			}
 			ids = append(ids, rid)
 		}
+		if len(ids) > 0 {
+			in[name] = ids
+		}
 	}
-	in["requirementIds"] = ids
 	var c map[string]any
-	if err := env.call(ctx, http.MethodPut, "/controls/"+esc(id), in, &c); err != nil {
+	if err := env.call(ctx, http.MethodPatch, "/controls/"+esc(id), in, &c); err != nil {
 		return nil, err
 	}
 	return controlResult(env, c), nil
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }
 
 func linkControl(ctx context.Context, env Env, args json.RawMessage) (any, error) {

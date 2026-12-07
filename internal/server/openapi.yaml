@@ -2834,6 +2834,22 @@ paths:
               schema: { $ref: "#/components/schemas/Risk" }
         "400": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: patchRisk
+      summary: Change only the given risk attributes; the others are kept. A null clears a score, the owner or the review date.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RiskInput" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Risk" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
 
   /items/{item}/risk/decision:
     parameters:
@@ -2996,6 +3012,18 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Control" } } } }
         "400": { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: patchControl
+      summary: Change only the given attributes of a control (editor); the others are kept
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ControlPatch" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Control" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
     delete:
       operationId: deleteControl
       summary: Delete a control (editor)
@@ -4629,6 +4657,14 @@ components:
         evidence: { type: string }
         requirementIds: { type: array, items: { type: string, format: uuid } }
         scheduleTests: { type: boolean, description: Create recurring test items every testFrequencyMonths }
+    ControlPatch:
+      description: Any ControlInput properties to change, and requirement ids to add to or remove from the mapping.
+      allOf:
+        - $ref: "#/components/schemas/ControlInput"
+        - type: object
+          properties:
+            addRequirementIds: { type: array, items: { type: string, format: uuid } }
+            removeRequirementIds: { type: array, items: { type: string, format: uuid } }
     ControlStatus:
       type: string
       enum: [planned, in_progress, implemented, not_applicable]

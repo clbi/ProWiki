@@ -1,15 +1,14 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/clbi/prowiki/internal/auth"
 	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/httpx"
-	"github.com/clbi/prowiki/internal/items"
 	"github.com/clbi/prowiki/internal/risks"
 	"github.com/clbi/prowiki/internal/spaces"
 )
@@ -21,6 +20,7 @@ func (a *api) riskRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/v1/risk-matrix", a.handleSaveRiskMatrix)
 	mux.HandleFunc("GET /api/v1/items/{item}/risk", a.handleGetRisk)
 	mux.HandleFunc("PUT /api/v1/items/{item}/risk", a.handleUpdateRisk)
+	mux.HandleFunc("PATCH /api/v1/items/{item}/risk", a.handlePatchRisk)
 	mux.HandleFunc("POST /api/v1/items/{item}/risk/decision", a.handleDecideRisk)
 	mux.HandleFunc("GET /api/v1/risks", a.handleRiskRegister)
 }
@@ -57,83 +57,76 @@ func (a *api) handleSaveRiskMatrix(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"matrix": m, "canEdit": true})
 }
 
-// riskView is a risk with what the caller may do with it.
-type riskView struct {
-	risks.Risk
-	CanDecide  bool `json:"canDecide"`
-	NeedsAdmin bool `json:"needsAdmin"`
-}
-
-func (a *api) loadRiskItem(w http.ResponseWriter, r *http.Request, action authz.Action) (items.Item, authz.Role, risks.Matrix, bool) {
-	_, it, role, ok := a.loadItem(w, r, action)
+// openRisk opens the risk on the item in the {item} path value.
+func (a *api) openRisk(w http.ResponseWriter, r *http.Request) (risks.Opened, bool) {
+	p, ok := requireUser(w, r)
 	if !ok {
-		return it, role, risks.Matrix{}, false
+		return risks.Opened{}, false
 	}
-	typ, err := items.GetType(r.Context(), a.pool, it.SpaceID, it.TypeID)
+	o, err := risks.Open(r.Context(), a.pool, p, r.PathValue("item"))
 	if err != nil {
 		a.fail(w, r, err)
-		return it, role, risks.Matrix{}, false
+		return o, false
 	}
-	if !typ.Risk {
-		httpx.WriteError(w, http.StatusBadRequest, "invalid", "items of type "+typ.Name+" are not risks")
-		return it, role, risks.Matrix{}, false
-	}
-	m, err := risks.GetMatrix(r.Context(), a.pool)
-	if err != nil {
-		a.fail(w, r, err)
-		return it, role, m, false
-	}
-	return it, role, m, true
-}
-
-func ref(it items.Item) risks.ItemRef {
-	return risks.ItemRef{ID: it.ID, SpaceID: it.SpaceID, SpaceKey: it.SpaceKey, Key: it.Key, Title: it.Title}
-}
-
-func (a *api) riskView(r *http.Request, role authz.Role, m risks.Matrix, risk risks.Risk) riskView {
-	p, _ := auth.PrincipalFrom(r.Context())
-	needsAdmin := risks.NeedsAdmin(m, risk)
-	can := risk.Acceptance.Status == "pending" && !p.ReadOnly &&
-		role.Allows(authz.AdminSpace) && (p.User.IsAdmin() || !needsAdmin)
-	return riskView{Risk: risk, CanDecide: can, NeedsAdmin: needsAdmin}
+	return o, true
 }
 
 func (a *api) handleGetRisk(w http.ResponseWriter, r *http.Request) {
-	it, role, m, ok := a.loadRiskItem(w, r, authz.ViewSpace)
+	o, ok := a.openRisk(w, r)
 	if !ok {
 		return
 	}
-	risk, err := risks.Get(r.Context(), a.pool, m, it.ID)
+	v, err := o.Get(r.Context(), a.pool)
 	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, a.riskView(r, role, m, risk))
+	httpx.WriteJSON(w, http.StatusOK, v)
 }
 
 func (a *api) handleUpdateRisk(w http.ResponseWriter, r *http.Request) {
-	it, role, m, ok := a.loadRiskItem(w, r, authz.EditContent)
+	o, ok := a.openRisk(w, r)
 	if !ok {
 		return
 	}
-	p, _ := auth.PrincipalFrom(r.Context())
 	var in risks.Input
 	if !httpx.DecodeJSON(w, r, &in) {
 		return
 	}
-	var risk risks.Risk
+	var v risks.View
 	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) (err error) {
-		risk, err = risks.Update(r.Context(), tx, m, ref(it), p.User.ID, in)
+		v, err = o.Assess(r.Context(), tx, in)
 		return err
 	}); err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, a.riskView(r, role, m, risk))
+	httpx.WriteJSON(w, http.StatusOK, v)
+}
+
+// handlePatchRisk changes only the risk attributes in the body.
+func (a *api) handlePatchRisk(w http.ResponseWriter, r *http.Request) {
+	o, ok := a.openRisk(w, r)
+	if !ok {
+		return
+	}
+	var patch map[string]json.RawMessage
+	if !httpx.DecodeJSON(w, r, &patch) {
+		return
+	}
+	var v risks.View
+	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) (err error) {
+		v, err = o.Patch(r.Context(), tx, patch)
+		return err
+	}); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, v)
 }
 
 func (a *api) handleDecideRisk(w http.ResponseWriter, r *http.Request) {
-	it, role, m, ok := a.loadRiskItem(w, r, authz.ViewSpace)
+	o, ok := a.openRisk(w, r)
 	if !ok {
 		return
 	}
@@ -148,33 +141,15 @@ func (a *api) handleDecideRisk(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusBadRequest, "invalid", "approve must be true or false")
 		return
 	}
-	current, err := risks.Get(r.Context(), a.pool, m, it.ID)
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	if v := a.riskView(r, role, m, current); !v.CanDecide {
-		msg := "only space admins can decide on accepting this risk"
-		if v.NeedsAdmin {
-			msg = "this risk is above the risk appetite; an admin must decide"
-		}
-		if current.Acceptance.Status != "pending" {
-			a.fail(w, r, risks.ErrNotPending)
-			return
-		}
-		httpx.WriteError(w, http.StatusForbidden, "forbidden", msg)
-		return
-	}
-	p, _ := auth.PrincipalFrom(r.Context())
-	var risk risks.Risk
+	var v risks.View
 	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) (err error) {
-		risk, err = risks.Decide(r.Context(), tx, m, ref(it), p.User.ID, *body.Approve, body.Note)
+		v, err = o.Decide(r.Context(), tx, *body.Approve, body.Note)
 		return err
 	}); err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, a.riskView(r, role, m, risk))
+	httpx.WriteJSON(w, http.StatusOK, v)
 }
 
 func (a *api) handleRiskRegister(w http.ResponseWriter, r *http.Request) {
