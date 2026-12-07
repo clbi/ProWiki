@@ -12,7 +12,6 @@ import (
 
 	"github.com/clbi/prowiki/internal/audit"
 	"github.com/clbi/prowiki/internal/identity"
-	"github.com/clbi/prowiki/internal/outbound"
 	"github.com/clbi/prowiki/internal/pages"
 )
 
@@ -183,17 +182,7 @@ func AddComment(ctx context.Context, db identity.DB, it Item, authorID string, b
 	if err != nil {
 		return Comment{}, err
 	}
-	if err := onComment(ctx, db, it, authorID, b, text); err != nil {
-		return Comment{}, err
-	}
-	if err := outbound.Emit(ctx, db, it.SpaceID, "item.commented", map[string]any{
-		"item":    map[string]any{"id": it.ID, "key": it.Key, "title": it.Title},
-		"comment": map[string]any{"id": c.ID, "author": c.Author, "text": text, "body": c.Body},
-	}); err != nil {
-		return Comment{}, err
-	}
-	return c, audit.Record(ctx, db, audit.Entry{Action: "comment.create", ObjectType: "comment", ObjectID: id, SpaceID: &it.SpaceID,
-		Metadata: map[string]any{"item": it.Key}})
+	return c, Record(ctx, db, ItemChange{Kind: ChangeCommented, Item: it, Comment: &c, CommentText: text})
 }
 
 func getComment(ctx context.Context, db identity.DB, itemID, id string) (Comment, error) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/clbi/prowiki/internal/audit"
 	"github.com/clbi/prowiki/internal/identity"
+	"github.com/clbi/prowiki/internal/items"
 	"github.com/clbi/prowiki/internal/notify"
 )
 
@@ -248,8 +250,7 @@ func Update(ctx context.Context, db identity.DB, m Matrix, it ItemRef, userID st
 	if err != nil {
 		return Risk{}, err
 	}
-	if err := audit.Record(ctx, db, audit.Entry{Action: "risk.update", ObjectType: "item", ObjectID: it.ID, SpaceID: &it.SpaceID,
-		Before: auditView(before), After: auditView(after)}); err != nil {
+	if err := record(ctx, db, it, before, after, &audit.Entry{Action: "risk.update", Before: auditView(before), After: auditView(after)}); err != nil {
 		return Risk{}, err
 	}
 	if requestAcceptance {
@@ -263,6 +264,48 @@ func Update(ctx context.Context, db identity.DB, m Matrix, it ItemRef, userID st
 		}
 	}
 	return after, nil
+}
+
+// record passes a risk change to the item change pipeline, so it reaches the
+// item's history, webhooks, hooks and the activity feed like any other
+// change to the item.
+func record(ctx context.Context, db identity.DB, ref ItemRef, before, after Risk, e *audit.Entry) error {
+	it, err := items.Get(ctx, db, ref.ID)
+	if err != nil {
+		return err
+	}
+	return items.Record(ctx, db, items.ItemChange{Kind: items.ChangeUpdated, Item: it, Changes: changes(before, after), Audit: e})
+}
+
+// changes lists what changed between two versions of a risk, as item
+// history entries named risk.<attribute>.
+func changes(before, after Risk) []items.Change {
+	var out []items.Change
+	add := func(field string, from, to any) {
+		if !reflect.DeepEqual(from, to) {
+			out = append(out, items.Change{Field: "risk." + field, From: from, To: to})
+		}
+	}
+	name := func(p *Person) any {
+		if p == nil {
+			return nil
+		}
+		return p.DisplayName
+	}
+	add("category", before.Category, after.Category)
+	add("owner", name(before.Owner), name(after.Owner))
+	add("threat", before.Threat, after.Threat)
+	add("vulnerability", before.Vulnerability, after.Vulnerability)
+	add("assets", before.Assets, after.Assets)
+	add("likelihood", before.Likelihood, after.Likelihood)
+	add("impact", before.Impact, after.Impact)
+	add("treatment", before.Treatment, after.Treatment)
+	add("treatmentPlan", before.TreatmentPlan, after.TreatmentPlan)
+	add("residualLikelihood", before.ResidualLikelihood, after.ResidualLikelihood)
+	add("residualImpact", before.ResidualImpact, after.ResidualImpact)
+	add("reviewDate", before.ReviewDate, after.ReviewDate)
+	add("acceptance", before.Acceptance.Status, after.Acceptance.Status)
+	return out
 }
 
 func auditView(r Risk) map[string]any {
@@ -323,7 +366,7 @@ func Decide(ctx context.Context, db identity.DB, m Matrix, it ItemRef, userID st
 	if err != nil {
 		return r, err
 	}
-	if err := audit.Record(ctx, db, audit.Entry{Action: action, ObjectType: "item", ObjectID: it.ID, SpaceID: &it.SpaceID,
+	if err := record(ctx, db, it, r, after, &audit.Entry{Action: action,
 		After: map[string]any{"score": after.Effective(), "appetite": m.Appetite, "note": note}}); err != nil {
 		return r, err
 	}

@@ -759,6 +759,19 @@ const fieldLabel: Record<string, string> = {
   status: 'changed the status',
   link: 'added a link',
   promoted: 'promoted the idea to',
+  'risk.category': 'changed the risk category',
+  'risk.owner': 'changed the risk owner',
+  'risk.threat': 'changed the threat',
+  'risk.vulnerability': 'changed the vulnerability',
+  'risk.assets': 'changed the affected assets',
+  'risk.likelihood': 'changed the likelihood',
+  'risk.impact': 'changed the impact',
+  'risk.treatment': 'changed the treatment',
+  'risk.treatmentPlan': 'changed the treatment plan',
+  'risk.residualLikelihood': 'changed the residual likelihood',
+  'risk.residualImpact': 'changed the residual impact',
+  'risk.reviewDate': 'changed the review date',
+  'risk.acceptance': 'changed the acceptance status',
 }
 
 function HistoryList({ itemKey }: { itemKey: string }) {
