@@ -24,5 +24,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test-setup.ts'],
+    // accent.test.ts reads the palette from index.css as text.
+    css: { include: [/index\.css/] },
   },
 })

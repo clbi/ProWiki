@@ -55,12 +55,19 @@ const DefaultPartSize = 32 << 20
 // beat is how often a running backup shows it is alive.
 var beat = time.Minute
 
-// errNoProgress fails a backup that stopped making progress.
-var errNoProgress = errors.New("the backup made no progress for 10 minutes (a storage call may hang); it was stopped")
-
 // stale is how long a running backup may go without a sign of life before
 // it counts as interrupted, such as when the server stopped.
 const stale = 10 * time.Minute
+
+// errNoProgress fails a backup that stopped making progress.
+var errNoProgress = fmt.Errorf("the backup made no progress for %d minutes (a storage call may hang); it was stopped", int(stale.Minutes()))
+
+// lockBackups takes the transaction lock that lets only one replica at a
+// time start a backup or report a failed scheduled one.
+func lockBackups(ctx context.Context, tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('prowiki.backup'))`)
+	return err
+}
 
 // window is how late a scheduled backup may still start, such as after
 // the server was down at the scheduled hour.
@@ -316,8 +323,8 @@ func (s *Service) claim(ctx context.Context, trigger, userID string, v sysconfig
 		return Run{}, err
 	}
 	var run Run
-	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('prowiki.backup'))`); err != nil {
+	err := db.WithTx(ctx, s.Pool, func(tx pgx.Tx) error {
+		if err := lockBackups(ctx, tx); err != nil {
 			return err
 		}
 		if err := failStale(ctx, tx); err != nil {
@@ -508,15 +515,17 @@ func (s *Service) write(ctx context.Context, run Run, st attachments.Store, pass
 			}
 		}
 	}()
-	stopped := func(err error) (*partWriter, Summary, error) {
+	// reason is err, or errNoProgress when the stall check cancelled the
+	// work, which is why err happened.
+	reason := func(err error) error {
 		if cause := context.Cause(work); errors.Is(cause, errNoProgress) {
-			err = cause
+			return cause
 		}
-		return pw, Summary{}, err
+		return err
 	}
 	conn, err := s.Pool.Acquire(ctx)
 	if err != nil {
-		return stopped(err)
+		return pw, Summary{}, reason(err)
 	}
 	defer conn.Release()
 	sum, err := Write(ctx, conn.Conn(), s.Files.Read, s.Version, passphrase, pw)
@@ -524,14 +533,12 @@ func (s *Service) write(ctx context.Context, run Run, st attachments.Store, pass
 		err = pw.flush()
 	}
 	if err != nil {
-		_, _, err = stopped(err)
-		return pw, sum, err
+		return pw, sum, reason(err)
 	}
 	idx := Index{Format: Format, Name: run.Name, AppVersion: s.Version, CreatedAt: run.StartedAt, Parts: pw.parts, Summary: sum}
 	raw, _ := json.MarshalIndent(idx, "", "  ")
 	if err := st.Put(ctx, indexKey(run.Name), "application/json", raw); err != nil {
-		_, _, err = stopped(err)
-		return pw, sum, fmt.Errorf("upload index.json: %w", err)
+		return pw, sum, fmt.Errorf("upload index.json: %w", reason(err))
 	}
 	return pw, sum, nil
 }
@@ -543,7 +550,7 @@ func (s *Service) fail(ctx context.Context, run Run, cause error) error {
 	if len(msg) > 2000 {
 		msg = msg[:2000]
 	}
-	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+	return db.WithTx(ctx, s.Pool, func(tx pgx.Tx) error {
 		// A run already failed as stale was reported then.
 		tag, err := tx.Exec(ctx, `UPDATE backup_runs SET state = 'failed', finished_at = now(), updated_at = now(), error = $2
 			WHERE id = $1 AND state = 'running'`, run.ID, msg)
@@ -638,7 +645,7 @@ func scanRun(row pgx.CollectableRow) (Run, error) {
 
 // List returns the latest backups, newest first.
 func (s *Service) List(ctx context.Context, limit int) ([]Run, error) {
-	if err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error { return failStale(ctx, tx) }); err != nil {
+	if err := db.WithTx(ctx, s.Pool, func(tx pgx.Tx) error { return failStale(ctx, tx) }); err != nil {
 		return nil, err
 	}
 	rows, err := s.Pool.Query(ctx, selectRun+` ORDER BY r.started_at DESC LIMIT $1`, limit)
@@ -710,8 +717,8 @@ func (s *Service) Due(ctx context.Context, now time.Time) (bool, error) {
 		// A broken setup fails the scheduled backup, so superadmins hear of
 		// it: once, even with several replicas checking.
 		ctx := audit.WithActor(ctx, audit.SystemActor)
-		return false, pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
-			if _, lerr := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('prowiki.backup'))`); lerr != nil {
+		return false, db.WithTx(ctx, s.Pool, func(tx pgx.Tx) error {
+			if lerr := lockBackups(ctx, tx); lerr != nil {
 				return lerr
 			}
 			var done bool

@@ -328,3 +328,28 @@ func TestMCPServer(t *testing.T) {
 		t.Fatalf("settings audit: %d %v", n, err)
 	}
 }
+
+// TestMCPDeniedIsLogged: tool calls skip the HTTP middleware, so a refused
+// call is written to the security log by the MCP server itself.
+func TestMCPDeniedIsLogged(t *testing.T) {
+	h, pool := newAPIWithPool(t)
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	admin := devLogin(t, h, "admin@example.com")
+	bob := devLogin(t, h, "bob@example.com")
+	var me struct{ User struct{ ID string } }
+	bob.do("GET", "/api/v1/me", "", &me)
+	admin.do("POST", "/api/v1/spaces", `{"key":"PROD","name":"Product","type":"product"}`, nil)
+	admin.do("PUT", "/api/v1/spaces/PROD/members", `{"principalType":"user","principalId":"`+me.User.ID+`","role":"viewer"}`, nil)
+	admin.do("POST", "/api/v1/spaces/PROD/items", `{"type":"story","title":"Pay with Swish"}`, nil)
+
+	s := mcpSession(t, srv.URL, newToken(t, bob, false))
+	if text, isErr := call(t, s, "update_item", map[string]any{"key": "PROD-1", "priority": "high"}, nil); !isErr {
+		t.Fatalf("viewer updated an item: %s", text)
+	}
+	var n int
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM security_events WHERE event = 'access.denied'
+		AND actor_id = $1 AND actor_type = 'mcp' AND details->>'tool' = 'update_item'`, me.User.ID).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("access.denied events: %d %v", n, err)
+	}
+}
