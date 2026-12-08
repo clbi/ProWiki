@@ -11,11 +11,13 @@ package spacetypes
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/contracts"
 	"github.com/clbi/prowiki/internal/identity"
 	"github.com/clbi/prowiki/internal/items"
@@ -45,6 +47,11 @@ type Type struct {
 	// template (package mstemplates).
 	Templates bool      `json:"templates"`
 	Sections  []Section `json:"sections"`
+	// Disabled is set by Offered for types a superadmin turned off in the
+	// system settings; Creatable tells whether the user may still create
+	// one (superadmins may).
+	Disabled  bool `json:"disabled"`
+	Creatable bool `json:"creatable"`
 
 	kit func() items.Kit
 	// content adds pages, recurring work and the like after the kit.
@@ -91,6 +98,45 @@ func All() []Type {
 		}
 	}
 	return out
+}
+
+// Offered lists the space types with Disabled and Creatable set for a
+// user, given the disabled types from the system settings.
+func Offered(disabled []string, superadmin bool) []Type {
+	out := All()
+	for i := range out {
+		out[i].Disabled = slices.Contains(disabled, out[i].Key)
+		out[i].Creatable = !out[i].Disabled || superadmin
+	}
+	return out
+}
+
+// Allowed checks that a user may create a space of the type with the key
+// ("" is Default): superadmins may create any type, others only types
+// that are not disabled in the system settings. Existing spaces of a
+// disabled type are not affected.
+func Allowed(key string, disabled []string, superadmin bool) error {
+	t, err := Get(key)
+	if err != nil {
+		return err
+	}
+	if !superadmin && slices.Contains(disabled, t.Key) {
+		return fmt.Errorf("%w: new %s spaces are turned off by a superadmin", authz.ErrDenied, t.Name)
+	}
+	return nil
+}
+
+// CheckKeys checks that every key names a space type.
+func CheckKeys(keys []string) error {
+	for _, k := range keys {
+		if k == "" {
+			return fmt.Errorf("%w: empty space type", identity.ErrInvalid)
+		}
+		if _, err := Get(k); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Get returns the space type with the key; "" is Default.

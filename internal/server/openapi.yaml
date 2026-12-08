@@ -4508,6 +4508,7 @@ components:
       properties:
         defaultRole: { type: string, enum: [member, guest], description: Global role of new users }
         membersCanCreateSpaces: { type: boolean }
+        disabledSpaceTypes: { type: array, items: { $ref: "#/components/schemas/SpaceType" }, description: Space types only superadmins may create }
         sessionTtlMinutes: { type: integer }
         attachmentMaxMb: { type: integer }
         digestHour: { type: integer, description: Hour of day (server time zone) for daily digests }
@@ -4592,6 +4593,7 @@ components:
       properties:
         defaultRole: { type: string, enum: [member, guest] }
         membersCanCreateSpaces: { type: boolean }
+        disabledSpaceTypes: { type: array, items: { $ref: "#/components/schemas/SpaceType" }, description: Space types only superadmins may create; empty allows all }
         sessionTtlMinutes: { type: integer, description: 5 minutes to 90 days }
         attachmentMaxMb: { type: integer, description: 1 to 5120 }
         digestHour: { type: integer, description: 0 to 23 }
@@ -4928,6 +4930,12 @@ components:
           items:
             type: string
             enum: [controls, soa, faq, contracts, vendor-risks]
+        disabled:
+          type: boolean
+          description: A superadmin turned off new spaces of this type (system setting disabledSpaceTypes); existing spaces keep working
+        creatable:
+          type: boolean
+          description: The current user may create a space of this type (superadmins may create disabled types)
 
     SpaceRole:
       type: string

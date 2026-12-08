@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"github.com/clbi/prowiki/internal/auth"
 
 	"github.com/clbi/prowiki/internal/httpx"
+	"github.com/clbi/prowiki/internal/spacetypes"
 	"github.com/clbi/prowiki/internal/sysconfig"
 )
 
@@ -71,6 +73,7 @@ type systemS3View struct {
 type systemSettingsView struct {
 	DefaultRole            string         `json:"defaultRole"`
 	MembersCanCreateSpaces bool           `json:"membersCanCreateSpaces"`
+	DisabledSpaceTypes     []string       `json:"disabledSpaceTypes"`
 	SessionTTLMinutes      int            `json:"sessionTtlMinutes"`
 	AttachmentMaxMB        int            `json:"attachmentMaxMb"`
 	DigestHour             int            `json:"digestHour"`
@@ -92,7 +95,7 @@ type systemSettingsView struct {
 func (a *api) systemSettingsView(ctx context.Context) systemSettingsView {
 	v := a.sys.Current()
 	out := systemSettingsView{
-		DefaultRole: v.DefaultRole, MembersCanCreateSpaces: v.MembersCanCreateSpaces, SessionTTLMinutes: v.SessionTTLMinutes,
+		DefaultRole: v.DefaultRole, MembersCanCreateSpaces: v.MembersCanCreateSpaces, DisabledSpaceTypes: nonNil(v.DisabledSpaceTypes), SessionTTLMinutes: v.SessionTTLMinutes,
 		AttachmentMaxMB: v.AttachmentMaxMB, DigestHour: v.DigestHour,
 		SMTP: systemSMTPView{Host: v.SMTP.Host, Port: v.SMTP.Port, Username: v.SMTP.Username, From: v.SMTP.From, TLS: v.SMTP.TLS,
 			PasswordSet: v.SMTP.Password != ""},
@@ -139,6 +142,17 @@ func (a *api) handleSetSystemSettings(w http.ResponseWriter, r *http.Request) {
 	var body sysconfig.Patch
 	if !httpx.DecodeJSON(w, r, &body) {
 		return
+	}
+	if raw, ok := body.Values[sysconfig.DisabledSpaceTypes]; ok {
+		var keys []string
+		if err := json.Unmarshal(raw, &keys); err != nil {
+			httpx.WriteError(w, http.StatusBadRequest, "invalid", "disabledSpaceTypes must be a list of space types")
+			return
+		}
+		if err := spacetypes.CheckKeys(keys); err != nil {
+			a.fail(w, r, err)
+			return
+		}
 	}
 	if body.TurnsOffS3() && a.sys.Current().S3.Bucket != "" && a.s3FileCount(r.Context()) > 0 {
 		httpx.WriteError(w, http.StatusBadRequest, "invalid",

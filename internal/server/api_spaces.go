@@ -128,6 +128,10 @@ func (a *api) handleCreateSpace(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &body) {
 		return
 	}
+	if err := spacetypes.Allowed(body.Type, a.sys.Current().DisabledSpaceTypes, p.User.IsSuperadmin()); err != nil {
+		a.fail(w, r, err)
+		return
+	}
 	var s spaces.Space
 	err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
 		var err error
@@ -229,10 +233,11 @@ func (a *api) handleRemoveMember(w http.ResponseWriter, r *http.Request) {
 // handleSpaceTemplates lists the management system templates a new space
 // can start from (G-11).
 func (a *api) handleSpaceTypes(w http.ResponseWriter, r *http.Request) {
-	if _, ok := requireUser(w, r); !ok {
+	p, ok := requireUser(w, r)
+	if !ok {
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"types": spacetypes.All()})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"types": spacetypes.Offered(a.sys.Current().DisabledSpaceTypes, p.User.IsSuperadmin())})
 }
 
 func (a *api) handleSpaceTemplates(w http.ResponseWriter, r *http.Request) {
