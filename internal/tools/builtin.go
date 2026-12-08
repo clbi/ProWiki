@@ -264,7 +264,10 @@ func search(ctx context.Context, env Env, args json.RawMessage) (any, error) {
 	}
 	list := make([]map[string]any, 0, len(results))
 	for _, res := range results {
-		r := asMap(res)
+		r, err := asMap(res)
+		if err != nil {
+			return nil, err
+		}
 		delete(r, "rank")
 		delete(r, "typeColor")
 		if res.PageID != "" {
@@ -302,7 +305,10 @@ func getPage(ctx context.Context, env Env, args json.RawMessage) (any, error) {
 	}); err != nil {
 		return nil, err
 	}
-	pg := asMap(view)
+	pg, err := asMap(view)
+	if err != nil {
+		return nil, err
+	}
 	out := pick(pg, "id", "title", "spaceKey", "version", "updatedAt", "labels", "properties", "restricted")
 	out["text"] = docText(pg["body"])
 	if crumbs, ok := pg["ancestors"].([]any); ok && len(crumbs) > 0 {
@@ -347,7 +353,10 @@ func getItem(ctx context.Context, env Env, args json.RawMessage) (any, error) {
 	}); err != nil {
 		return nil, err
 	}
-	v := asMap(view)
+	v, err := asMap(view)
+	if err != nil {
+		return nil, err
+	}
 	it, _ := v["item"].(map[string]any)
 	out := slimItem(it)
 	out["description"] = docText(it["description"])
@@ -416,7 +425,7 @@ func countItems(ctx context.Context, env Env, args json.RawMessage) (any, error)
 	}); err != nil {
 		return nil, err
 	}
-	return asMap(out), nil
+	return asMap(out)
 }
 
 // itemsQuery is the item query text in the space with key (all spaces
@@ -461,7 +470,11 @@ func queryItems(ctx context.Context, env Env, args json.RawMessage) (any, error)
 	}
 	list := make([]map[string]any, 0, len(found))
 	for _, it := range found {
-		list = append(list, prune(slimItem(asMap(it))))
+		m, err := asMap(it)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, prune(slimItem(m)))
 	}
 	return map[string]any{"items": list, "truncated": truncated}, nil
 }
@@ -583,7 +596,11 @@ func createItem(ctx context.Context, env Env, args json.RawMessage) (any, error)
 	if err != nil {
 		return nil, err
 	}
-	return itemResult(env, asMap(it)), nil
+	m, err := asMap(it)
+	if err != nil {
+		return nil, err
+	}
+	return itemResult(env, m), nil
 }
 
 func updateItem(ctx context.Context, env Env, args json.RawMessage) (any, error) {
@@ -643,7 +660,11 @@ func updateItem(ctx context.Context, env Env, args json.RawMessage) (any, error)
 	if err != nil {
 		return nil, err
 	}
-	return itemResult(env, asMap(it)), nil
+	m, err := asMap(it)
+	if err != nil {
+		return nil, err
+	}
+	return itemResult(env, m), nil
 }
 
 func transitionItem(ctx context.Context, env Env, args json.RawMessage) (any, error) {
@@ -666,7 +687,11 @@ func transitionItem(ctx context.Context, env Env, args json.RawMessage) (any, er
 	if err != nil {
 		return nil, err
 	}
-	return itemResult(env, asMap(it)), nil
+	m, err := asMap(it)
+	if err != nil {
+		return nil, err
+	}
+	return itemResult(env, m), nil
 }
 
 func addComment(ctx context.Context, env Env, args json.RawMessage) (any, error) {

@@ -138,3 +138,43 @@ func TestControlEvidence(t *testing.T) {
 		t.Fatalf("evidence link: %d %+v", code, c)
 	}
 }
+
+// TestWheelEvidenceDates: the wheel lists the next evidence date and the
+// planned ones after it with the same rule as the control's own due date,
+// month-end clamping included.
+func TestWheelEvidenceDates(t *testing.T) {
+	h, pool := newAPIWithPool(t)
+	ciso := devLogin(t, h, "ciso@example.com")
+	ciso.do("POST", "/api/v1/spaces", `{"key":"ISMS","name":"ISMS","type":"management-system"}`, nil)
+	var c evidenceControlJSON
+	if code := ciso.do("POST", "/api/v1/spaces/ISMS/controls", `{"ref":"C-01","title":"Backups","status":"implemented","evidenceFrequencyMonths":1}`, &c); code != http.StatusCreated {
+		t.Fatalf("create: %d", code)
+	}
+	if _, err := pool.Exec(context.Background(), `UPDATE controls SET last_evidence_at = '2028-01-31 12:00Z' WHERE id = $1`, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	var got evidenceControlJSON
+	ciso.do("GET", "/api/v1/controls/"+c.ID, "", &got)
+	if got.NextEvidenceDue == nil || *got.NextEvidenceDue != "2028-02-29" {
+		t.Fatalf("next due: %v", got.NextEvidenceDue)
+	}
+	var wheel struct {
+		Events []struct {
+			Date, Kind, Status, ControlID string
+			Planned                       bool
+		}
+	}
+	ciso.do("GET", "/api/v1/wheel?year=2028", "", &wheel)
+	var dates []string
+	for _, e := range wheel.Events {
+		if e.Kind == "control_evidence" && e.ControlID == c.ID {
+			dates = append(dates, e.Date)
+			if (e.Date == "2028-02-29") == e.Planned {
+				t.Errorf("%s planned = %v", e.Date, e.Planned)
+			}
+		}
+	}
+	if len(dates) != 11 || dates[0] != "2028-02-29" || dates[1] != "2028-03-31" || dates[10] != "2028-12-31" {
+		t.Fatalf("evidence dates: %v", dates)
+	}
+}
