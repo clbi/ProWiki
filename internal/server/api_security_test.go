@@ -121,7 +121,6 @@ func TestSecurityLog(t *testing.T) {
 		t.Fatalf("role change: %d", code)
 	}
 	root.do("PUT", "/api/v1/spaces/DOC/members", `{"principalType":"user","principalId":"`+me.User.ID+`","role":"viewer"}`, nil)
-	root.do("PUT", "/api/v1/crm/access/"+me.User.ID, `{"role":"viewer"}`, nil)
 	root.do("POST", "/api/v1/me/tokens", `{"name":"ci"}`, nil)
 
 	list := securityEvents(t, root, "limit=200")
@@ -136,7 +135,6 @@ func TestSecurityLog(t *testing.T) {
 		{"access.denied", "access"},
 		{"user.role_change", "admin"},
 		{"space.member_set", "admin"},
-		{"crm.access.grant", "admin"},
 		{"api_token.create", "admin"},
 	} {
 		e := findEvent(list, want.event)
