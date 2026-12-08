@@ -12,6 +12,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/clbi/prowiki/internal/audit"
+	"github.com/clbi/prowiki/internal/auth"
+	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/security"
 )
 
@@ -108,5 +110,22 @@ func (a *api) logSecurity(r *http.Request, ev security.Event) {
 	}
 	if err := security.Log(ctx, a.pool, ev); err != nil {
 		a.log.ErrorContext(ctx, "write security log", "error", err)
+	}
+}
+
+// blockAddresses refuses requests from blocked client addresses. Signed-in
+// superadmins pass, so they can always reach the security view to lift a
+// block. It runs before inspection, so blocked requests are not logged.
+func blockAddresses(list *security.Blocklist) middleware {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if req, ok := security.RequestFrom(r.Context()); ok && req.IP != "" && list.Blocked(r.Context(), req.IP) {
+				if p, ok := auth.PrincipalFrom(r.Context()); !ok || !p.User.IsSuperadmin() {
+					httpx.WriteError(w, http.StatusForbidden, "blocked", "requests from your address are blocked for now")
+					return
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
 	}
 }

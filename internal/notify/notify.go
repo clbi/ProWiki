@@ -25,6 +25,7 @@ const (
 	KindCreated  = "created"
 	KindUpdated  = "updated"
 	KindReminder = "reminder"
+	KindSecurity = "security" // security alerts, for superadmins
 )
 
 // Email modes.
@@ -278,6 +279,8 @@ func Describe(n Notification) string {
 		return who + " mentioned you: " + n.Body
 	case KindCreated, KindUpdated:
 		return who + " " + n.Body
+	case KindSecurity:
+		return n.Body
 	}
 	return strings.TrimSpace(who + " " + n.Body)
 }

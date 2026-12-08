@@ -135,7 +135,11 @@ func HandleEmail(pool *pgxpool.Pool, m Mailer, baseURL string) jobs.Handler {
 		if aName != nil {
 			n.Actor = &Actor{DisplayName: *aName}
 		}
-		body := Describe(n) + "\n\n" + baseURL + n.Link + "\n\n-- \nYou get this email because you watch this item in ProWiki.\nChange email settings: " +
+		why := "You get this email because you watch this item in ProWiki."
+		if n.Kind == KindSecurity {
+			why = "You get this email because you are a superadmin in ProWiki."
+		}
+		body := Describe(n) + "\n\n" + baseURL + n.Link + "\n\n-- \n" + why + "\nChange email settings: " +
 			baseURL + "/settings/notifications\n"
 		if err := m.Send(ctx, to, "[ProWiki] "+n.Title, body); err != nil {
 			// Let the job retry; sending again is allowed.

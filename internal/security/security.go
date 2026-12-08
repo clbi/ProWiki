@@ -63,6 +63,9 @@ type Event struct {
 	ActorID   *string
 	ActorType string
 	Details   map[string]any
+	// IP overrides the client address of the request in the context, for
+	// events about an address logged outside its requests.
+	IP string
 }
 
 // Request describes the HTTP request an event came from.
@@ -130,15 +133,17 @@ type Execer interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
 }
 
-// Log writes ev. Detected attacks, uploads and denied requests are
-// throttled per client address so a flood of probes cannot fill the table;
-// admin and sign-in events are always written.
+// Log writes ev. Events other than admin changes are throttled per client
+// address so a flood of probes or sign-in attempts cannot fill the table.
 func Log(ctx context.Context, db Execer, ev Event) error {
 	if ev.Event == "" || Rank(ev.Severity) < 0 {
 		return fmt.Errorf("security: event and a valid severity are required")
 	}
 	req, _ := RequestFrom(ctx)
-	if ev.Category != CategoryAdmin && ev.Category != CategoryAuth {
+	if ev.IP != "" {
+		req.IP = Truncate(ev.IP, 64)
+	}
+	if ev.Category != CategoryAdmin {
 		switch defaultThrottle.allow(req.IP, time.Now()) {
 		case throttleDrop:
 			return nil

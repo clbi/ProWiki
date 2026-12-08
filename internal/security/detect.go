@@ -347,4 +347,7 @@ var descriptions = map[string]string{
 	"auth.password_set":           "Password set with a one-time link",
 	"access.denied":               "Request denied for lack of permission",
 	"security.throttled":          "Too many suspicious requests from one address",
+	"security.alert":              "Many suspicious events from one address",
+	"ip.block":                    "Address blocked",
+	"ip.unblock":                  "Address unblocked",
 }
