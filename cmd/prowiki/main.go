@@ -31,6 +31,7 @@ import (
 	"github.com/clbi/prowiki/internal/outbound"
 	"github.com/clbi/prowiki/internal/recurrences"
 	"github.com/clbi/prowiki/internal/secretbox"
+	"github.com/clbi/prowiki/internal/security"
 	"github.com/clbi/prowiki/internal/server"
 	"github.com/clbi/prowiki/internal/spacetypes"
 	"github.com/clbi/prowiki/internal/support"
@@ -274,7 +275,8 @@ func newLogger(cfg config.Config) *slog.Logger {
 }
 
 // maintain runs periodic housekeeping: audit partitions ahead of time and
-// removal of expired sessions and login states.
+// removal of expired sessions and login states, and security log entries
+// older than a year.
 func maintain(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger, hourly func(context.Context)) {
 	ticker := time.NewTicker(time.Hour)
 	defer ticker.Stop()
@@ -287,6 +289,9 @@ func maintain(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger, hourly 
 		}
 		if err := jobs.Cleanup(ctx, pool, 7*24*time.Hour); err != nil && ctx.Err() == nil {
 			log.Warn("could not clean up jobs", "error", err)
+		}
+		if err := security.Prune(ctx, pool, 365*24*time.Hour); err != nil && ctx.Err() == nil {
+			log.Warn("could not prune the security log", "error", err)
 		}
 		hourly(ctx)
 		select {

@@ -1,0 +1,229 @@
+// Package security writes the security log: suspicious requests, odd file
+// uploads, failed sign-ins, denied access and security-relevant admin
+// changes. Superadmins browse it at /settings/security.
+//
+// The log records what happened and where it came from, never secrets:
+// request bodies, passwords, tokens and query values of sensitive
+// parameters are not stored, and matched input is kept as a short excerpt.
+// Suspicious input is logged, not blocked.
+package security
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+// Category groups events in the log.
+type Category string
+
+const (
+	CategoryAttack Category = "attack" // attack patterns in requests and input
+	CategoryAuth   Category = "auth"   // sign-ins and credentials
+	CategoryUpload Category = "upload" // suspicious file uploads
+	CategoryAccess Category = "access" // denied requests
+	CategoryAdmin  Category = "admin"  // users, roles, permissions, tokens, settings
+)
+
+// Severity says how much attention an event needs.
+type Severity string
+
+const (
+	SeverityInfo   Severity = "info"
+	SeverityLow    Severity = "low"
+	SeverityMedium Severity = "medium"
+	SeverityHigh   Severity = "high"
+)
+
+var severityRank = map[Severity]int{SeverityInfo: 0, SeverityLow: 1, SeverityMedium: 2, SeverityHigh: 3}
+
+// Rank orders severities from info (0) to high (3); unknown values rank -1.
+func Rank(s Severity) int {
+	if r, ok := severityRank[s]; ok {
+		return r
+	}
+	return -1
+}
+
+// Event is one security log entry. Request fields left empty are filled in
+// from the request stored in the context.
+type Event struct {
+	Category  Category
+	Event     string // e.g. "input.xss", "auth.login_failed", "user.role_change"
+	Severity  Severity
+	Message   string
+	ActorID   *string
+	ActorType string
+	Details   map[string]any
+}
+
+// Request describes the HTTP request an event came from.
+type Request struct {
+	IP        string
+	UserAgent string
+	Method    string
+	Path      string
+	RequestID string
+}
+
+type requestKey struct{}
+
+// WithRequest stores where a request came from, for events logged while
+// handling it.
+func WithRequest(ctx context.Context, r Request) context.Context {
+	return context.WithValue(ctx, requestKey{}, r)
+}
+
+// RequestFrom returns the request stored in ctx.
+func RequestFrom(ctx context.Context) (Request, bool) {
+	r, ok := ctx.Value(requestKey{}).(Request)
+	return r, ok
+}
+
+// NewRequest describes r. Path excludes the query string, which can hold
+// credentials.
+func NewRequest(r *http.Request, requestID string) Request {
+	return Request{
+		IP:        ClientIP(r),
+		UserAgent: Truncate(r.UserAgent(), 300),
+		Method:    Truncate(r.Method, 16),
+		Path:      Truncate(r.URL.Path, 500),
+		RequestID: Truncate(requestID, 128),
+	}
+}
+
+// ClientIP returns the address of the client. Behind a reverse proxy on a
+// private or loopback address (as on Fly.io), it trusts the proxy's
+// Fly-Client-IP or the last X-Forwarded-For entry; a client connecting
+// directly cannot spoof its address with these headers.
+func ClientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || !(ip.IsPrivate() || ip.IsLoopback()) {
+		return host
+	}
+	if v := strings.TrimSpace(r.Header.Get("Fly-Client-IP")); net.ParseIP(v) != nil {
+		return v
+	}
+	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+		parts := strings.Split(xff, ",")
+		if v := strings.TrimSpace(parts[len(parts)-1]); net.ParseIP(v) != nil {
+			return v
+		}
+	}
+	return host
+}
+
+// Execer is satisfied by pgx.Tx, *pgxpool.Pool and *pgx.Conn.
+type Execer interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
+// Log writes ev. Detected attacks, uploads and denied requests are
+// throttled per client address so a flood of probes cannot fill the table;
+// admin and sign-in events are always written.
+func Log(ctx context.Context, db Execer, ev Event) error {
+	if ev.Event == "" || Rank(ev.Severity) < 0 {
+		return fmt.Errorf("security: event and a valid severity are required")
+	}
+	req, _ := RequestFrom(ctx)
+	if ev.Category != CategoryAdmin && ev.Category != CategoryAuth {
+		switch defaultThrottle.allow(req.IP, time.Now()) {
+		case throttleDrop:
+			return nil
+		case throttleFirstDrop:
+			ev = Event{Category: ev.Category, Event: "security.throttled", Severity: SeverityMedium,
+				Message: fmt.Sprintf("More than %d suspicious requests a minute from this address; further ones are not logged this minute", throttleLimit),
+				ActorID: ev.ActorID, ActorType: ev.ActorType}
+		}
+	}
+	details := ev.Details
+	if details == nil {
+		details = map[string]any{}
+	}
+	detailsJSON, err := json.Marshal(details)
+	if err != nil {
+		return fmt.Errorf("security: details: %w", err)
+	}
+	_, err = db.Exec(ctx, `
+		INSERT INTO security_events (category, event, severity, message, actor_id, actor_type, ip, user_agent, method, path, request_id, details)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+		string(ev.Category), Truncate(ev.Event, 100), string(ev.Severity), Truncate(ev.Message, 500), ev.ActorID, ev.ActorType,
+		req.IP, req.UserAgent, req.Method, req.Path, req.RequestID, detailsJSON)
+	if err != nil {
+		return fmt.Errorf("security: insert: %w", err)
+	}
+	return nil
+}
+
+// Prune deletes events older than keep.
+func Prune(ctx context.Context, db Execer, keep time.Duration) error {
+	_, err := db.Exec(ctx, `DELETE FROM security_events WHERE occurred_at < now() - make_interval(secs => $1)`, keep.Seconds())
+	return err
+}
+
+// Truncate shortens s to at most n bytes without splitting a character and
+// replaces control characters, so log values stay readable.
+func Truncate(s string, n int) string {
+	s = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return ' '
+		}
+		return r
+	}, strings.ToValidUTF8(s, "?"))
+	if len(s) <= n {
+		return s
+	}
+	cut := n
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "…"
+}
+
+const throttleLimit = 30
+
+type throttleResult int
+
+const (
+	throttleAllow throttleResult = iota
+	throttleFirstDrop
+	throttleDrop
+)
+
+type throttle struct {
+	mu     sync.Mutex
+	minute int64
+	counts map[string]int
+}
+
+var defaultThrottle = &throttle{}
+
+func (t *throttle) allow(ip string, now time.Time) throttleResult {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	m := now.Unix() / 60
+	if m != t.minute || t.counts == nil {
+		t.minute, t.counts = m, map[string]int{}
+	}
+	t.counts[ip]++
+	switch n := t.counts[ip]; {
+	case n <= throttleLimit:
+		return throttleAllow
+	case n == throttleLimit+1:
+		return throttleFirstDrop
+	default:
+		return throttleDrop
+	}
+}

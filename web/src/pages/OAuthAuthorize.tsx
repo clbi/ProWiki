@@ -1,6 +1,8 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
+import { AppLogo } from '../components/AppLogo'
 import { Button, ErrorText } from '../components/ui'
+import { useBranding } from '../lib/branding'
 import { api } from '../lib/api'
 import { type AuthorizeInfo, authorizeParams } from '../lib/oauth'
 import { useMe } from '../lib/session'
@@ -8,6 +10,7 @@ import { useMe } from '../lib/session'
 /** Consent page for an MCP client that asks to act as the signed-in user (OAuth authorization endpoint). */
 export function OAuthAuthorize() {
   const me = useMe()
+  const { name: appName } = useBranding()
   const [params] = useState(() => authorizeParams(window.location.search))
   const info = useQuery({
     queryKey: ['oauth-authorize', params],
@@ -22,7 +25,7 @@ export function OAuthAuthorize() {
   return (
     <div className="flex min-h-screen items-start justify-center bg-slate-50 px-4 pt-24">
       <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-        <div className="text-sm font-semibold text-brand-700">ProWiki</div>
+        <AppLogo size="sm" className="text-sm text-brand-700" />
         {info.error && (
           <>
             <h1 className="mt-2 text-xl font-semibold">This app cannot connect</h1>
@@ -42,7 +45,7 @@ export function OAuthAuthorize() {
         )}
         {info.data && !info.data.error && (
           <>
-            <h1 className="mt-2 text-xl font-semibold">Connect {info.data.client.name} to ProWiki?</h1>
+            <h1 className="mt-2 text-xl font-semibold">Connect {info.data.client.name} to {appName}?</h1>
             <p className="mt-2 text-sm text-slate-600">
               Signed in as <span className="font-medium">{me.user.email}</span>.{' '}
               {info.data.client.kind === 'metadata' ? (

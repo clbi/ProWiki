@@ -15,6 +15,7 @@ import (
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/identity"
+	"github.com/clbi/prowiki/internal/security"
 )
 
 // Mailer sends plain-text email. notify.Mailer satisfies it.
@@ -76,11 +77,18 @@ func (s *Service) handlePasswordLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	ip := clientIP(r)
+	attempt := map[string]any{"email": security.Truncate(strings.TrimSpace(body.Email), 200), "method": "password"}
 	if err := checkRateLimit(ctx, s.pool, body.Email, ip); err != nil {
+		if errors.Is(err, ErrRateLimited) {
+			s.logSecurity(r, security.Event{Category: security.CategoryAuth, Event: "auth.rate_limited", Severity: security.SeverityMedium,
+				Message: security.Describe("auth.rate_limited"), Details: attempt})
+		}
 		s.passwordError(w, r, err)
 		return
 	}
 	if len(body.Password) > 4*MaxPasswordLength {
+		s.logSecurity(r, security.Event{Category: security.CategoryAuth, Event: "auth.login_failed", Severity: security.SeverityMedium,
+			Message: "Failed sign-in with an oversized password", Details: attempt})
 		s.passwordError(w, r, ErrInvalidCredentials)
 		return
 	}
@@ -89,6 +97,12 @@ func (s *Service) handlePasswordLogin(w http.ResponseWriter, r *http.Request) {
 		if err := recordFailure(ctx, s.pool, "email:"+strings.ToLower(strings.TrimSpace(body.Email)), "ip:"+ip); err != nil {
 			s.log.ErrorContext(ctx, "record sign-in failure", "error", err)
 		}
+		s.logSecurity(r, security.Event{Category: security.CategoryAuth, Event: "auth.login_failed", Severity: security.SeverityLow,
+			Message: "Failed sign-in: wrong email or password", Details: attempt})
+	}
+	if errors.Is(err, identity.ErrDisabled) {
+		s.logSecurity(r, security.Event{Category: security.CategoryAuth, Event: "auth.disabled_account", Severity: security.SeverityMedium,
+			Message: security.Describe("auth.disabled_account"), Details: attempt})
 	}
 	if err != nil {
 		s.passwordError(w, r, err)
@@ -111,6 +125,8 @@ func (s *Service) startSession(w http.ResponseWriter, r *http.Request, u identit
 		s.passwordError(w, r, err)
 		return
 	}
+	s.logSecurity(r, security.Event{Category: security.CategoryAuth, Event: "auth.login", Severity: security.SeverityInfo,
+		Message: "Signed in with a password", ActorID: &u.ID, ActorType: "user", Details: map[string]any{"method": "password"}})
 	s.setCookie(w, token)
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -141,10 +157,16 @@ func (s *Service) handleSetPassword(w http.ResponseWriter, r *http.Request) {
 		u, err = SetPasswordWithToken(r.Context(), tx, body.Token, body.Password)
 		return err
 	})
+	if errors.Is(err, ErrTokenInvalid) {
+		s.logSecurity(r, security.Event{Category: security.CategoryAuth, Event: "auth.login_failed", Severity: security.SeverityLow,
+			Message: "Invalid or expired set-password link used"})
+	}
 	if err != nil {
 		s.passwordError(w, r, err)
 		return
 	}
+	s.logSecurity(r, security.Event{Category: security.CategoryAuth, Event: "auth.password_set", Severity: security.SeverityInfo,
+		Message: security.Describe("auth.password_set"), ActorID: &u.ID, ActorType: "user"})
 	s.startSession(w, r, u)
 }
 
@@ -165,9 +187,15 @@ func (s *Service) handleForgotPassword(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	ip := clientIP(r)
 	if err := checkRateLimit(ctx, s.pool, body.Email, ip); err != nil {
+		if errors.Is(err, ErrRateLimited) {
+			s.logSecurity(r, security.Event{Category: security.CategoryAuth, Event: "auth.rate_limited", Severity: security.SeverityMedium,
+				Message: "Password reset blocked after repeated requests", Details: map[string]any{"email": security.Truncate(strings.TrimSpace(body.Email), 200)}})
+		}
 		s.passwordError(w, r, err)
 		return
 	}
+	s.logSecurity(r, security.Event{Category: security.CategoryAuth, Event: "auth.password_reset_request", Severity: security.SeverityInfo,
+		Message: security.Describe("auth.password_reset_request"), Details: map[string]any{"email": security.Truncate(strings.TrimSpace(body.Email), 200)}})
 	// Each request counts as a failure so the endpoint cannot be used to
 	// flood an inbox. The answer is the same whether or not the user exists.
 	if err := recordFailure(ctx, s.pool, "email:"+strings.ToLower(strings.TrimSpace(body.Email)), "ip:"+ip); err != nil {

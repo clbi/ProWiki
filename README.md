@@ -106,6 +106,8 @@ setup, follow the [deployment guide](docs/deployment.md).
 | `PROWIKI_SMTP_TLS` | `starttls` | `starttls`, `tls` (implicit TLS) or `none`. |
 | `PROWIKI_SMTP_USERNAME`, `PROWIKI_SMTP_PASSWORD` | (empty) | SMTP login, if the server needs one. |
 | `PROWIKI_SMTP_FROM` | (required with a host) | Sender address, e.g. `ProWiki <prowiki@example.com>`. |
+| `PROWIKI_APP_NAME` | `ProWiki` | Name shown in the top left corner, on the sign-in page and in the browser tab. Also settable under System settings. |
+| `PROWIKI_LOGO_FILE` | (default logo) | Path to a PNG, JPEG, GIF, WebP or SVG logo of at most 512 KB. Also settable under System settings. |
 | `PROWIKI_DIGEST_HOUR` | `7` | Hour of day (server time zone) when daily digests are sent. |
 | `PROWIKI_SECRET_KEY` | | Passphrase that encrypts stored access tokens, such as for issue sync, and passwords and API keys saved under System settings. Required to connect GitLab, GitHub or Azure DevOps projects. Keep it stable: changing it makes stored tokens unreadable. |
 | `PROWIKI_WEBHOOK_ALLOW_PRIVATE` | `false` | Let outbound webhooks call private and loopback addresses. Off so space admins cannot reach internal services. |

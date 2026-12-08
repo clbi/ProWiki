@@ -14,6 +14,9 @@ export function useSaveSystemSettings() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (patch: SystemSettingsPatchInput) => api<SystemSettings>('/admin/system-settings', { method: 'PUT', body: JSON.stringify(patch) }),
-    onSuccess: (s) => qc.setQueryData(['system-settings'], s),
+    onSuccess: (s) => {
+      qc.setQueryData(['system-settings'], s)
+      void qc.invalidateQueries({ queryKey: ['branding'] })
+    },
   })
 }
