@@ -12,7 +12,7 @@ export function generatePassphrase(): string {
   return out.replace(/(.{8})(?!$)/g, '$1-')
 }
 
-/** The shortest accepted passphrase, as the server checks it (sysconfig.MinBackupPassphrase). */
+/** The shortest accepted passphrase, as the server checks it (config.MinBackupPassphrase; a Go test keeps them equal). */
 export const MIN_PASSPHRASE = 16
 
 /** Whether a passphrase is long enough, counting characters as the server does (code points, not UTF-16 units). */

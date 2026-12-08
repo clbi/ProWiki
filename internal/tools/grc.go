@@ -327,7 +327,11 @@ func assessRisk(ctx context.Context, env Env, args json.RawMessage) (any, error)
 	if err != nil {
 		return nil, err
 	}
-	return riskResult(env, a.Key, asMap(v)), nil
+	m, err := asMap(v)
+	if err != nil {
+		return nil, err
+	}
+	return riskResult(env, a.Key, m), nil
 }
 
 func decideRiskAcceptance(ctx context.Context, env Env, args json.RawMessage) (any, error) {
@@ -351,7 +355,11 @@ func decideRiskAcceptance(ctx context.Context, env Env, args json.RawMessage) (a
 	if err != nil {
 		return nil, err
 	}
-	return riskResult(env, a.Key, asMap(v)), nil
+	m, err := asMap(v)
+	if err != nil {
+		return nil, err
+	}
+	return riskResult(env, a.Key, m), nil
 }
 
 func riskResult(env Env, key string, r map[string]any) map[string]any {
@@ -513,7 +521,11 @@ func getControl(ctx context.Context, env Env, args json.RawMessage) (any, error)
 	if err != nil {
 		return nil, err
 	}
-	return controlResult(env, asMap(c)), nil
+	m, err := asMap(c)
+	if err != nil {
+		return nil, err
+	}
+	return controlResult(env, m), nil
 }
 
 type controlArgs struct {
@@ -991,7 +1003,11 @@ func (e Env) controlAfterWrite(ctx context.Context, p auth.Principal, id string,
 	if err != nil {
 		return nil, err
 	}
-	return controlResult(e, asMap(c)), nil
+	m, err := asMap(c)
+	if err != nil {
+		return nil, err
+	}
+	return controlResult(e, m), nil
 }
 
 // spaceControls lists the controls in the space with key, with links the

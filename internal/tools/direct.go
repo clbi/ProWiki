@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -82,12 +83,19 @@ func apiError(err error) error {
 	return err
 }
 
-// asMap is v as the REST API would have encoded it.
-func asMap(v any) map[string]any {
-	raw, _ := json.Marshal(v)
+// asMap is v as the REST API would have encoded it. Tools shape their
+// results from that map, so a view that cannot be encoded is an error, not
+// an empty result.
+func asMap(v any) (map[string]any, error) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return nil, fmt.Errorf("tools: encode %T: %w", v, err)
+	}
 	var m map[string]any
-	_ = json.Unmarshal(raw, &m)
-	return m
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, fmt.Errorf("tools: %T is not a JSON object: %w", v, err)
+	}
+	return m, nil
 }
 
 // raw encodes each value of m as JSON, for patch types keyed by name.
