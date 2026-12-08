@@ -32,7 +32,10 @@ Feature: System settings in the app
       | Email and password sign-in  | PROWIKI_LOCAL_ACCOUNTS            |
       | Identity providers          | PROWIKI_OIDC_*                    |
       | Email (SMTP)                | PROWIKI_SMTP_*                    |
+      | Where new attachments go    | PROWIKI_ATTACHMENT_STORAGE        |
       | Attachment storage (S3)     | PROWIKI_S3_*                      |
+      | Attachment storage (folder) | PROWIKI_STORAGE_DIR               |
+      | Attachment storage (SharePoint) | PROWIKI_SHAREPOINT_*          |
       | Claude API, OpenAI, Azure OpenAI keys (on AI settings) | PROWIKI_ANTHROPIC_API_KEY, PROWIKI_OPENAI_API_KEY, PROWIKI_AZURE_OPENAI_API_KEY |
 
   @SYS-003
@@ -82,6 +85,53 @@ Feature: System settings in the app
   Scenario: Setting changes are audited
     When I change a setting
     Then the audit log records who changed which setting, without secret values
+```
+
+## Attachment storage
+
+```gherkin
+Feature: Choose where attachments are stored
+  As a superadmin
+  I want to keep files in Postgres, a server folder, S3 or SharePoint
+  So that files live where the organisation manages its documents
+
+  @SYS-030
+  Scenario: Choose the storage for new files
+    Given the S3 bucket and the SharePoint library are set up
+    When I choose SharePoint under Attachment storage
+    Then new attachments on pages, items and support emails are stored in SharePoint
+    And files uploaded before stay where they are and still open
+
+  @SYS-031
+  Scenario: A storage must be set up before it is chosen
+    Given no server folder is set
+    Then I cannot choose the server folder for new files
+
+  @SYS-032
+  Scenario: Test a storage's settings
+    When I enter SharePoint settings and press Test connection
+    Then ProWiki signs in to Microsoft Graph, writes, reads and deletes a test file
+    And I see the error from Microsoft if it fails
+
+  @SYS-033
+  Scenario: SharePoint uses the sign-in app registration
+    Given an Entra identity provider is set up
+    When I pick it as the app credentials for SharePoint
+    Then ProWiki uses its tenant, client id and secret, and no second secret is stored
+
+  @SYS-034
+  Scenario: Move existing files
+    Given 120 files are in Postgres and new files go to SharePoint
+    When I press "Move to SharePoint or OneDrive"
+    Then the files are moved in the background, each checked against its checksum
+    And the page shows how many were moved and how many failed
+    And only one move runs at a time
+
+  @SYS-035
+  Scenario: A storage that holds files keeps its settings
+    Given 3 files are in the S3 bucket
+    When I try to remove the S3 settings
+    Then I am told to move the files first
 ```
 
 ## Branding

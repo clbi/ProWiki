@@ -192,6 +192,12 @@ Feature: One container, Postgres only
     Given PROWIKI_S3_* is set (AWS S3, MinIO, Cloudflare R2 and other stores)
     Then new attachments are stored in the bucket instead of Postgres
 
+  @OPS-010
+  Scenario: Move attachments between storages from the command line
+    When I run "prowiki storage migrate --from s3 --to sharepoint"
+    Then every file in S3 is copied to SharePoint, checked against its checksum and removed from S3
+    And "prowiki storage status" shows how many files each storage holds
+
   @OPS-009
   Scenario: Version command
     When I run "prowiki version"

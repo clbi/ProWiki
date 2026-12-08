@@ -81,7 +81,7 @@ Run everything in containers with `docker compose up --build`.
 Configuration is through environment variables. Superadmins can also change
 the role of new users, session length, attachment limit, email (SMTP), digest
 hour, AI API keys, password sign-in, identity providers (Entra ID, Keycloak) and
-S3 attachment storage in the app under Administration > System settings; a
+attachment storage (Postgres, a server folder, S3 or SharePoint/OneDrive) in the app under Administration > System settings; a
 variable that is set always wins and shows as locked there. For a production
 setup, follow the [deployment guide](docs/deployment.md).
 
@@ -117,7 +117,13 @@ setup, follow the [deployment guide](docs/deployment.md).
 | `PROWIKI_SECRET_KEY` | | Passphrase that encrypts stored access tokens, such as for issue sync, and passwords and API keys saved under System settings. Required to connect GitLab, GitHub or Azure DevOps projects. Keep it stable: changing it makes stored tokens unreadable. |
 | `PROWIKI_WEBHOOK_ALLOW_PRIVATE` | `false` | Let outbound webhooks call private and loopback addresses. Off so space admins cannot reach internal services. |
 | `PROWIKI_ATTACHMENT_MAX_MB` | `25` | Largest file users can attach to pages and items. |
-| `PROWIKI_S3_BUCKET` | | Store attachment content in this S3-compatible bucket instead of Postgres. Files uploaded before stay where they are. |
+| `PROWIKI_ATTACHMENT_STORAGE` | `s3` with a bucket, else `db` | Where new attachments go: `db`, `local`, `s3` or `sharepoint`. Files uploaded before stay where they are; move them with `prowiki storage migrate`. |
+| `PROWIKI_STORAGE_DIR` | | Folder on the server for the `local` storage, shared by every replica. |
+| `PROWIKI_SHAREPOINT_SITE_URL` | | SharePoint site for the `sharepoint` storage, e.g. `https://contoso.sharepoint.com/sites/ProWiki`. |
+| `PROWIKI_SHAREPOINT_LIBRARY`, `PROWIKI_SHAREPOINT_FOLDER` | default library, `ProWiki` | Document library and folder for the files. |
+| `PROWIKI_SHAREPOINT_DRIVE_ID` | | A drive id instead of site and library, such as a user's OneDrive. |
+| `PROWIKI_SHAREPOINT_TENANT_ID`, `PROWIKI_SHAREPOINT_CLIENT_ID`, `PROWIKI_SHAREPOINT_CLIENT_SECRET` | | Entra app registration with `Sites.Selected` or `Sites.ReadWrite.All`. Or set `PROWIKI_SHAREPOINT_PROVIDER` to an Entra identity provider's id to use its credentials. |
+| `PROWIKI_S3_BUCKET` | | S3-compatible bucket for the `s3` storage. Files uploaded before stay where they are. |
 | `PROWIKI_S3_ENDPOINT` | `https://s3.<region>.amazonaws.com` | Endpoint of the S3-compatible store, e.g. MinIO or Cloudflare R2. |
 | `PROWIKI_S3_REGION` | `us-east-1` | Region used for request signing. |
 | `PROWIKI_S3_ACCESS_KEY_ID`, `PROWIKI_S3_SECRET_ACCESS_KEY` | (required with a bucket) | Credentials with put, get and delete rights on the bucket. |

@@ -34,8 +34,18 @@ func TestPatchJSON(t *testing.T) {
 	if len(p.Values) != 1 || len(p.Reset) != 1 {
 		t.Fatalf("patch: %+v", p)
 	}
-	if !patch(t, `{"s3": {"bucket": " "}}`).TurnsOffS3() || !patch(t, `{"reset": ["s3"]}`).TurnsOffS3() || patch(t, `{"s3": {"bucket": "b"}}`).TurnsOffS3() {
-		t.Fatal("TurnsOffS3")
+	off := func(js string) string { return strings.Join(patch(t, js).TurnsOff(), ",") }
+	for js, want := range map[string]string{
+		`{"s3": {"bucket": " "}}`:                  "s3",
+		`{"reset": ["s3", "sharepoint"]}`:          "s3,sharepoint",
+		`{"s3": {"bucket": "b"}}`:                  "",
+		`{"localStorage": {"dir": ""}}`:            "local",
+		`{"sharepoint": {"siteUrl": "https://x"}}`: "",
+		`{"sharepoint": {"siteUrl": ""}}`:          "sharepoint",
+	} {
+		if got := off(js); got != want {
+			t.Errorf("TurnsOff(%s) = %q, want %q", js, got, want)
+		}
 	}
 }
 
@@ -117,5 +127,30 @@ func TestStore(t *testing.T) {
 	}
 	if v.SMTP.Host != "" || v.SMTP.Password != "" || v.AnthropicAPIKey != "" || v.DefaultRole != "member" {
 		t.Fatalf("reset: %+v", v)
+	}
+}
+
+func TestStorageChoice(t *testing.T) {
+	var v sysconfig.Values
+	if v.Storage() != "db" || v.StorageProblem() != nil {
+		t.Fatalf("default: %s %v", v.Storage(), v.StorageProblem())
+	}
+	// A bucket set before the choice existed keeps files going to S3.
+	v.S3.Bucket = "files"
+	if v.Storage() != "s3" {
+		t.Fatalf("legacy bucket: %s", v.Storage())
+	}
+	v.AttachmentStorage = "sharepoint"
+	v.SharePoint = sysconfig.SharePoint{SiteURL: "https://contoso.sharepoint.com/sites/x", ProviderID: "entra"}
+	if err := v.StorageProblem(); err == nil || !strings.Contains(err.Error(), "entra does not exist") {
+		t.Fatalf("missing provider: %v", err)
+	}
+	v.Providers = []sysconfig.Provider{{OIDCProvider: config.OIDCProvider{ID: "entra", Type: "entra", TenantID: "t", ClientID: "c", ClientSecret: "s"}}}
+	if tenant, client, secret, err := v.SharePointCredentials(); err != nil || tenant != "t" || client != "c" || secret != "s" {
+		t.Fatalf("provider credentials: %s %s %s %v", tenant, client, secret, err)
+	}
+	v.SharePoint.ProviderID = ""
+	if err := v.StorageProblem(); err == nil {
+		t.Fatal("no credentials accepted")
 	}
 }

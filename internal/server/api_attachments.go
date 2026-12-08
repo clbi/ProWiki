@@ -20,7 +20,6 @@ import (
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/pages"
 	"github.com/clbi/prowiki/internal/security"
-	"github.com/clbi/prowiki/internal/sysconfig"
 )
 
 // Attachments (P-06). Reading a page or item lets you list and download its
@@ -184,39 +183,14 @@ func (a *api) upload(w http.ResponseWriter, r *http.Request, p auth.Principal, o
 }
 
 // files is the attachment service with the storage and size limit in
-// effect. With system settings, the S3 bucket can change at runtime.
+// effect. With system settings, the backend can change at runtime.
 func (a *api) files() attachments.Service {
+	if a.storage != nil {
+		return a.storage.Service(a.attachmentLimit())
+	}
 	svc := a.attachments
 	svc.MaxSize = a.attachmentLimit()
-	if a.dynamicFiles {
-		svc.Store = a.s3Store(a.sys.Current().S3)
-	}
 	return svc
-}
-
-// s3Store returns a client for cfg, reusing the last one while the settings
-// stay the same. An empty bucket gives nil: new files go to Postgres.
-func (a *api) s3Store(cfg sysconfig.S3) attachments.Store {
-	if cfg.Bucket == "" {
-		return nil
-	}
-	a.s3Mu.Lock()
-	defer a.s3Mu.Unlock()
-	if a.s3 != nil && a.s3Cfg == cfg {
-		return a.s3
-	}
-	store, err := attachments.NewS3(s3Config(cfg))
-	if err != nil {
-		a.log.Error("invalid S3 settings; storing attachments in Postgres", "error", err)
-		return nil
-	}
-	a.s3, a.s3Cfg = store, cfg
-	return store
-}
-
-func s3Config(c sysconfig.S3) attachments.S3Config {
-	return attachments.S3Config{Endpoint: c.Endpoint, Region: c.Region, Bucket: c.Bucket, AccessKeyID: c.AccessKeyID,
-		SecretAccessKey: c.SecretAccessKey, PathStyle: c.PathStyle, Prefix: c.Prefix}
 }
 
 // attachmentLimit is the largest accepted attachment in bytes.

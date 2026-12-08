@@ -1,9 +1,13 @@
 // Package attachments stores files on pages and items (backlog P-06).
-// Content lives in Postgres by default and in S3-compatible storage when a
-// bucket is configured (ADR 0002).
+// Content lives in Postgres by default, or in another backend chosen in the
+// system settings: a local folder, an S3-compatible bucket or a SharePoint
+// or OneDrive document library (ADR 0002, ADR 0009). Each row records the
+// backend that holds its content, so files stay readable after the choice
+// changes and can be moved between backends later.
 package attachments
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -13,6 +17,7 @@ import (
 	"mime"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -60,16 +65,54 @@ type Owner struct {
 type Store interface {
 	Put(ctx context.Context, key, contentType string, data []byte) error
 	Get(ctx context.Context, key string) (io.ReadCloser, error)
+	// Delete removes the object; a missing object is not an error.
 	Delete(ctx context.Context, key string) error
 }
 
-// Service creates, reads and deletes attachments. A nil Store keeps content
-// in Postgres.
+// Backends, as stored in attachments.storage.
+const (
+	BackendDB         = "db"
+	BackendLocal      = "local"
+	BackendS3         = "s3"
+	BackendSharePoint = "sharepoint"
+)
+
+// Backends lists every backend, Postgres first.
+var Backends = []string{BackendDB, BackendLocal, BackendS3, BackendSharePoint}
+
+// ValidBackend reports whether name is a known backend.
+func ValidBackend(name string) bool { return slices.Contains(Backends, name) }
+
+// Service creates, reads and deletes attachments.
 type Service struct {
-	Store Store
+	// Target is the backend new files go to; empty means Postgres.
+	Target string
+	// Stores are the configured backends other than Postgres, by name.
+	// Files are read from the backend their row names, so a backend must
+	// stay configured while it holds files.
+	Stores map[string]Store
 	// MaxSize is the largest accepted file in bytes.
 	MaxSize int64
 }
+
+// ErrNotConfigured is returned when a file's backend has no settings.
+var ErrNotConfigured = errors.New("storage backend is not configured")
+
+func (s Service) store(backend string) (Store, error) {
+	if st := s.Stores[backend]; st != nil {
+		return st, nil
+	}
+	return nil, fmt.Errorf("%w: %s", ErrNotConfigured, backend)
+}
+
+func (s Service) target() string {
+	if s.Target == "" {
+		return BackendDB
+	}
+	return s.Target
+}
+
+func objectKey(id string) string { return "attachments/" + id }
 
 // ErrTooLarge is returned for files over MaxSize.
 var ErrTooLarge = errors.New("attachment too large")
@@ -151,12 +194,16 @@ func (s Service) Create(ctx context.Context, db identity.DB, o Owner, uploaderID
 	if err := db.QueryRow(ctx, `SELECT gen_random_uuid()::text`).Scan(&id); err != nil {
 		return Attachment{}, err
 	}
-	storage, content := "db", data
-	if s.Store != nil {
-		if err := s.Store.Put(ctx, "attachments/"+id, ctype, data); err != nil {
+	storage, content := s.target(), data
+	if storage != BackendDB {
+		st, err := s.store(storage)
+		if err != nil {
 			return Attachment{}, err
 		}
-		storage, content = "s3", nil
+		if err := st.Put(ctx, objectKey(id), ctype, data); err != nil {
+			return Attachment{}, err
+		}
+		content = nil
 	}
 	if _, err := db.Exec(ctx, `INSERT INTO attachments (id, space_id, page_id, item_id, control_id, filename, content_type, size, sha256, storage, data, uploaded_by)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
@@ -174,17 +221,22 @@ func (s Service) Create(ctx context.Context, db identity.DB, o Owner, uploaderID
 
 // Open returns the content of a.
 func (s Service) Open(ctx context.Context, db identity.DB, a Attachment) (io.ReadCloser, error) {
-	if a.storage == "s3" {
-		if s.Store == nil {
-			return nil, fmt.Errorf("attachment %s is in S3 but no bucket is configured", a.ID)
+	return s.open(ctx, db, a.ID, a.storage)
+}
+
+func (s Service) open(ctx context.Context, db identity.DB, id, backend string) (io.ReadCloser, error) {
+	if backend != BackendDB {
+		st, err := s.store(backend)
+		if err != nil {
+			return nil, err
 		}
-		return s.Store.Get(ctx, "attachments/"+a.ID)
+		return st.Get(ctx, objectKey(id))
 	}
 	var data []byte
-	if err := db.QueryRow(ctx, `SELECT data FROM attachments WHERE id = $1`, a.ID).Scan(&data); err != nil {
+	if err := db.QueryRow(ctx, `SELECT data FROM attachments WHERE id = $1`, id).Scan(&data); err != nil {
 		return nil, err
 	}
-	return io.NopCloser(strings.NewReader(string(data))), nil
+	return io.NopCloser(bytes.NewReader(data)), nil
 }
 
 // Delete removes a. Call cleanup after the transaction commits to remove
@@ -198,8 +250,8 @@ func (s Service) Delete(ctx context.Context, db identity.DB, a Attachment) (clea
 		return nil, err
 	}
 	cleanup = func(context.Context) {}
-	if a.storage == "s3" && s.Store != nil {
-		cleanup = func(ctx context.Context) { _ = s.Store.Delete(ctx, "attachments/"+a.ID) }
+	if st := s.Stores[a.storage]; a.storage != BackendDB && st != nil {
+		cleanup = func(ctx context.Context) { _ = st.Delete(ctx, objectKey(a.ID)) }
 	}
 	return cleanup, nil
 }
@@ -260,15 +312,23 @@ func IsImage(contentType string) bool {
 	return base == "image/png" || base == "image/jpeg" || base == "image/gif" || base == "image/webp"
 }
 
-// Purge removes stored objects for attachment ids whose rows are already
-// gone, such as after a space is deleted. Errors are logged by the caller's
-// store and otherwise ignored: a leftover object is harmless and unreachable.
-func (s Service) Purge(ctx context.Context, ids []string) (failed int) {
-	if s.Store == nil {
-		return 0
-	}
-	for _, id := range ids {
-		if err := s.Store.Delete(ctx, "attachments/"+id); err != nil {
+// Object is an attachment whose content is outside Postgres.
+type Object struct {
+	ID      string
+	Storage string
+}
+
+// Purge removes stored objects whose rows are already gone, such as after
+// a space is deleted. A leftover object is harmless and unreachable, so
+// failures are only counted.
+func (s Service) Purge(ctx context.Context, objects []Object) (failed int) {
+	for _, o := range objects {
+		st := s.Stores[o.Storage]
+		if st == nil {
+			failed++
+			continue
+		}
+		if err := st.Delete(ctx, objectKey(o.ID)); err != nil {
 			failed++
 		}
 	}

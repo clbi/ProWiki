@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -21,6 +20,7 @@ import (
 	"github.com/clbi/prowiki/internal/importer"
 	"github.com/clbi/prowiki/internal/scim"
 	"github.com/clbi/prowiki/internal/security"
+	"github.com/clbi/prowiki/internal/storage"
 	"github.com/clbi/prowiki/internal/support"
 	"github.com/clbi/prowiki/internal/sysconfig"
 	"github.com/clbi/prowiki/internal/trackers"
@@ -96,6 +96,9 @@ type Deps struct {
 	// nil, MembersCanCreateSpaces, EmailEnabled, the attachment size,
 	// AIKeys and DefaultRole are fixed (tests).
 	System *sysconfig.Store
+	// Storage picks the attachment backend from System. Without System,
+	// Attachments is used as given.
+	Storage *storage.Files
 }
 
 type api struct {
@@ -103,11 +106,8 @@ type api struct {
 	pool               *pgxpool.Pool
 	sys                *sysconfig.Store
 	baseURL            string
-	emailEnabledStatic bool // used when sys is static
-	dynamicFiles       bool // the S3 bucket comes from sys
-	s3Mu               sync.Mutex
-	s3                 *attachments.S3
-	s3Cfg              sysconfig.S3
+	emailEnabledStatic bool           // used when sys is static
+	storage            *storage.Files // nil when sys is static
 	attachments        attachments.Service
 	version            string
 	newProvider        ProviderFactory
@@ -183,8 +183,11 @@ func New(d Deps) http.Handler {
 				AttachmentMaxMB: int(d.Attachments.MaxSize >> 20), LocalAccounts: d.LocalAccounts, AnthropicAPIKey: d.AIKeys.Anthropic, OpenAIAPIKey: d.AIKeys.OpenAI,
 				AzureOpenAIAPIKey: d.AIKeys.AzureOpenAI})
 		}
+		if d.Storage == nil && d.System != nil {
+			d.Storage = &storage.Files{Sys: d.System, Log: d.Log}
+		}
 		a := &api{log: d.Log, pool: d.Pool, sys: sys, baseURL: strings.TrimSuffix(d.BaseURL, "/"),
-			emailEnabledStatic: d.EmailEnabled && d.System == nil, dynamicFiles: d.System != nil, attachments: d.Attachments, version: d.Version,
+			emailEnabledStatic: d.EmailEnabled && d.System == nil, storage: d.Storage, attachments: d.Attachments, version: d.Version,
 			newProvider: d.AIProvider, mux: mux, mailer: d.Mailer, blocks: blocks,
 			graphSync: d.GraphSync, importer: &importer.Service{Pool: d.Pool, Log: d.Log, AllowPrivate: d.WebhookAllowPrivate}}
 		a.identityRoutes(mux)

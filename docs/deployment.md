@@ -13,7 +13,7 @@ This guide covers, in order:
 4. [Run the container](#4-run-the-container)
 5. [First sign-in](#5-first-sign-in)
 6. [Optional: email](#6-optional-email)
-7. [Optional: attachments in S3](#7-optional-attachments-in-s3)
+7. [Optional: attachments in S3, a server folder or SharePoint](#7-optional-attachments-in-s3-a-server-folder-or-sharepoint)
 8. [Optional: GitLab](#8-optional-gitlab)
 9. [Optional: AI assistant and MCP](#9-optional-ai-assistant-and-mcp)
 10. [Operations: health, backups, upgrades](#10-operations)
@@ -352,7 +352,10 @@ keys under **AI settings**), without a restart:
 | Security alerts and automatic blocking (shown in the security view) | `PROWIKI_SECURITY_ALERT_THRESHOLD`, `PROWIKI_SECURITY_ALERT_WINDOW_MINUTES`, `PROWIKI_SECURITY_AUTO_BLOCK`, `PROWIKI_SECURITY_BLOCK_MINUTES` |
 | Identity providers (Entra ID, Keycloak, other OIDC), including Graph group sync | `PROWIKI_OIDC_*`; providers set there are read-only in the app, others can be added beside them |
 | Email (SMTP) | `PROWIKI_SMTP_*` (locked when `PROWIKI_SMTP_HOST` is set) |
+| Where new attachments go | `PROWIKI_ATTACHMENT_STORAGE` |
 | Attachment storage (S3) | `PROWIKI_S3_*` (locked when `PROWIKI_S3_BUCKET` is set) |
+| Attachment storage (server folder) | `PROWIKI_STORAGE_DIR` |
+| Attachment storage (SharePoint/OneDrive) | `PROWIKI_SHAREPOINT_*` (locked when `PROWIKI_SHAREPOINT_SITE_URL` or `PROWIKI_SHAREPOINT_DRIVE_ID` is set) |
 | Claude API, OpenAI and Azure OpenAI keys | `PROWIKI_ANTHROPIC_API_KEY`, `PROWIKI_OPENAI_API_KEY`, `PROWIKI_AZURE_OPENAI_API_KEY` |
 
 The environment variable always wins: when it is set, the setting is shown as
@@ -380,13 +383,22 @@ PROWIKI_SMTP_FROM='ProWiki <prowiki@example.com>'
 Microsoft 365 (`smtp.office365.com`, port 587, SMTP AUTH turned on for the
 mailbox), Amazon SES, SendGrid and Postmark all work.
 
-## 7. Optional: attachments in S3
+## 7. Optional: attachments in S3, a server folder or SharePoint
 
 By default, attachments are stored in Postgres, which is fine for small
-installs. For many or large files, use an S3-compatible bucket. Set it under
-**Administration > System settings > Attachment storage**, where **Test
-connection** writes, reads and deletes a test file, or with environment
-variables:
+installs. For many or large files, store them in an S3-compatible bucket, a
+folder on the server or a SharePoint/OneDrive document library. Set each one
+up under **Administration > System settings > Attachment storage**, where
+**Test connection** writes, reads and deletes a test file, then choose where
+new files go. Files uploaded earlier stay where they are and keep working;
+**Move to ...** moves them in the background, or run
+`prowiki storage migrate --from db --to sharepoint` on the server
+(`prowiki storage status` shows how many files each storage holds). A storage
+that still holds files cannot be removed.
+
+### S3
+
+With environment variables:
 
 ```sh
 PROWIKI_S3_BUCKET=prowiki-files
@@ -400,8 +412,43 @@ PROWIKI_S3_SECRET_ACCESS_KEY=<secret>
 
 The key needs `s3:PutObject`, `s3:GetObject` and `s3:DeleteObject` on the
 bucket. Keep the bucket private: ProWiki checks permissions and streams the
-files itself. Files uploaded before you set a bucket stay in Postgres and keep
-working.
+files itself.
+
+### Server folder
+
+Set `PROWIKI_STORAGE_DIR=/data/prowiki` (an absolute path; ProWiki creates it)
+and `PROWIKI_ATTACHMENT_STORAGE=local`. On Fly.io or Kubernetes, mount a
+volume there. With several replicas, every replica must see the same folder,
+such as an NFS or SMB share.
+
+### SharePoint or OneDrive
+
+1. In Entra ID, use the app registration you sign in with, or create one.
+   Add the Microsoft Graph **application** permission `Sites.Selected` and
+   grant admin consent. Then grant the app write access to the site, for
+   example with `POST /sites/{site-id}/permissions` in Graph Explorer
+   (roles `write`). `Sites.ReadWrite.All` also works but reaches every site.
+2. Under Attachment storage > SharePoint or OneDrive, enter the site URL (such
+   as `https://contoso.sharepoint.com/sites/ProWiki`), optionally a library
+   and folder, and either pick your Entra sign-in provider as the app
+   credentials or enter a tenant id, client id and secret.
+3. Press **Test connection**, save, and choose SharePoint for new files.
+
+Or with environment variables:
+
+```sh
+PROWIKI_ATTACHMENT_STORAGE=sharepoint
+PROWIKI_SHAREPOINT_SITE_URL=https://contoso.sharepoint.com/sites/ProWiki
+PROWIKI_SHAREPOINT_FOLDER=ProWiki
+PROWIKI_SHAREPOINT_PROVIDER=entra   # or the three lines below
+# PROWIKI_SHAREPOINT_TENANT_ID=<tenant id>
+# PROWIKI_SHAREPOINT_CLIENT_ID=<client id>
+# PROWIKI_SHAREPOINT_CLIENT_SECRET=<secret>
+```
+
+Files are stored by attachment id, not by their names, and open only through
+ProWiki, which checks who may see them. Keep the folder out of reach of
+ordinary site members.
 
 ## 8. Optional: GitLab
 
@@ -470,7 +517,7 @@ personal API token under **API tokens** and connect their client to
   database is reachable.
 - **Logs:** JSON to stdout (`PROWIKI_LOG_FORMAT=text` for people). Each
   request has an id in the `X-Request-Id` header and the logs.
-- **Backups:** everything is in Postgres (plus the S3 bucket if you use one).
+- **Backups:** everything is in Postgres (plus the S3 bucket, server folder or SharePoint library if you use one).
   Use your provider's point-in-time recovery, or `pg_dump --schema=prowiki`.
 - **Upgrades:** pull the new image and restart. Migrations run at startup
   and only move forward; take a backup before upgrading. To run migrations

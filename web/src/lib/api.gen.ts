@@ -774,6 +774,12 @@ export type ItemView = {
   support?: boolean
 }
 
+/** An empty folder removes the backend */
+export type LocalStorageSettings = {
+  /** Absolute path, such as /data/prowiki */
+  dir: string
+}
+
 export type Mailbox = {
   id: string
   spaceId: string
@@ -1223,7 +1229,7 @@ export type RiskView = Risk & {
   needsAdmin: boolean
 }
 
-/** An empty bucket stores new attachments in Postgres */
+/** An empty bucket removes the backend */
 export type S3Settings = {
   bucket: string
   /** Defaults to https://s3.<region>.amazonaws.com */
@@ -1332,6 +1338,24 @@ export type SecurityOverview = {
 
 export type SecuritySeverity = 'info' | 'low' | 'medium' | 'high'
 
+/** A SharePoint or OneDrive library reached with an Entra app registration (Sites.Selected or Sites.ReadWrite.All). Empty siteUrl and driveId remove the backend */
+export type SharePointSettings = {
+  /** Such as https://contoso.sharepoint.com/sites/ProWiki */
+  siteUrl: string
+  /** Document library name; empty is the default library */
+  library: string
+  /** Drive id instead of site and library */
+  driveId: string
+  /** Folder in the library for ProWiki's files */
+  folder: string
+  /** Use the app credentials of this Entra identity provider */
+  providerId: string
+  tenantId: string
+  clientId: string
+  /** Leave out to keep the saved secret */
+  clientSecret: string | null
+}
+
 export type Space = {
   id: string
   key: string
@@ -1384,6 +1408,23 @@ export type Status = {
   category: 'todo' | 'in_progress' | 'done'
   position: number
   wipLimit: number | null
+}
+
+/** Where attachment content lives: Postgres, a folder on the server, an S3-compatible bucket or a SharePoint/OneDrive library */
+export type StorageBackend = 'db' | 'local' | 's3' | 'sharepoint'
+
+export type StorageMigration = {
+  id: string
+  from: StorageBackend
+  to: StorageBackend
+  state: 'running' | 'done' | 'failed'
+  moved: number
+  failed: number
+  lastError?: string
+  startedBy?: string
+  startedAt: string
+  updatedAt: string
+  finishedAt?: string
 }
 
 export type SupportMessage = {
@@ -1445,7 +1486,35 @@ export type SystemSettings = {
   digestHour: number
   /** Email and password sign-in */
   localAccounts: boolean
-  /** Where new attachments are stored; an empty bucket means Postgres */
+  /** Where new attachments go and how many files each backend holds */
+  storage: {
+    target: StorageBackend
+    /** Attachments per backend */
+    files: {
+      db: number
+      local: number
+      s3: number
+      sharepoint: number
+    }
+    /** The latest move of files between backends */
+    migration: StorageMigration | null
+  }
+  localStorage: {
+    /** Folder on the server; empty when not set up */
+    dir: string
+  }
+  sharepoint: {
+    siteUrl: string
+    library: string
+    driveId: string
+    folder: string
+    /** Entra identity provider whose app credentials are used */
+    providerId: string
+    tenantId: string
+    clientId: string
+    secretSet: boolean
+  }
+  /** S3-compatible bucket; an empty bucket means not set up */
   s3: {
     bucket: string
     endpoint: string
@@ -1505,7 +1574,10 @@ export type SystemSettingsPatch = {
   securityAutoBlock: boolean
   /** How long automatic blocks last */
   securityBlockMinutes: number
+  attachmentStorage: StorageBackend
   s3: S3Settings
+  localStorage: LocalStorageSettings
+  sharepoint: SharePointSettings
   /** An empty host turns email off */
   smtp: {
     host: string

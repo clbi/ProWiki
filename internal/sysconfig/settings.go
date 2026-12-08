@@ -22,6 +22,9 @@ const (
 	LocalAccounts          = "localAccounts"
 	Email                  = "smtp"
 	Storage                = "s3"
+	AttachmentStorage      = "attachmentStorage"
+	LocalStorageSetting    = "localStorage"
+	SharePointSetting      = "sharepoint"
 	SecurityAlertThreshold = "securityAlertThreshold"
 	SecurityAlertWindow    = "securityAlertWindowMinutes"
 	SecurityAutoBlock      = "securityAutoBlock"
@@ -35,6 +38,7 @@ const (
 const (
 	smtpPassword = "smtpPassword"
 	s3Secret     = "s3SecretAccessKey"
+	spSecret     = "sharepointClientSecret"
 )
 
 // setting describes one system setting. Everything that differs between
@@ -140,6 +144,71 @@ var settings = []setting{
 			}
 			if _, ok := st.Secrets[s3Secret]; !ok {
 				return invalid("enter the secret access key")
+			}
+			return nil
+		},
+	},
+	value(AttachmentStorage, "PROWIKI_ATTACHMENT_STORAGE", func(v *Values) *string { return &v.AttachmentStorage }, func(b string) error {
+		switch b {
+		case "db", "local", "s3", "sharepoint":
+			return nil
+		}
+		return invalid("attachment storage must be db, local, s3 or sharepoint")
+	}),
+	{
+		name: LocalStorageSetting, env: []string{"PROWIKI_STORAGE_DIR"},
+		apply: func(v *Values, raw json.RawMessage, _ func(string) (string, bool)) error {
+			if raw == nil {
+				return nil
+			}
+			v.LocalStorage = LocalStorage{}
+			return json.Unmarshal(raw, &v.LocalStorage)
+		},
+		patch: func(_ *Store, st *stored, raw json.RawMessage) error {
+			var p LocalStoragePatch
+			if err := json.Unmarshal(raw, &p); err != nil {
+				return invalid("localStorage: %s", err.Error())
+			}
+			m, err := validLocal(p)
+			if err != nil {
+				return err
+			}
+			st.set(LocalStorageSetting, m)
+			return nil
+		},
+	},
+	{
+		name: SharePointSetting, env: []string{"PROWIKI_SHAREPOINT_SITE_URL", "PROWIKI_SHAREPOINT_DRIVE_ID"}, secrets: []string{spSecret},
+		apply: func(v *Values, raw json.RawMessage, secret func(string) (string, bool)) error {
+			if raw == nil {
+				return nil
+			}
+			v.SharePoint = SharePoint{}
+			if err := json.Unmarshal(raw, &v.SharePoint); err != nil {
+				return err
+			}
+			v.SharePoint.ClientSecret, _ = secret(spSecret)
+			return nil
+		},
+		patch: func(s *Store, st *stored, raw json.RawMessage) error {
+			var p SharePointPatch
+			if err := json.Unmarshal(raw, &p); err != nil {
+				return invalid("sharepoint: %s", err.Error())
+			}
+			m, err := ValidSharePoint(p)
+			if err != nil {
+				return err
+			}
+			st.set(SharePointSetting, m)
+			if !m.Configured() || m.ProviderID != "" {
+				delete(st.Secrets, spSecret)
+				return nil
+			}
+			if err := s.setSecret(st, spSecret, p.ClientSecret); err != nil {
+				return err
+			}
+			if _, ok := st.Secrets[spSecret]; !ok {
+				return invalid("enter the client secret")
 			}
 			return nil
 		},
@@ -346,16 +415,30 @@ func (st *stored) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// TurnsOffS3 reports whether the patch turns S3 attachment storage off,
-// by saving an empty bucket or resetting the setting.
-func (p Patch) TurnsOffS3() bool {
-	if slices.Contains(p.Reset, Storage) {
-		return true
+// TurnsOff lists the storage backends (s3, local, sharepoint) whose
+// settings the patch removes, by saving them empty or resetting them.
+func (p Patch) TurnsOff() []string {
+	var out []string
+	check := func(backend, name string, empty func(json.RawMessage) bool) {
+		if slices.Contains(p.Reset, name) {
+			out = append(out, backend)
+			return
+		}
+		if raw, ok := p.Values[name]; ok && empty(raw) {
+			out = append(out, backend)
+		}
 	}
-	raw, ok := p.Values[Storage]
-	if !ok {
-		return false
-	}
-	var s3 S3Patch
-	return json.Unmarshal(raw, &s3) == nil && strings.TrimSpace(s3.Bucket) == ""
+	check("s3", Storage, func(raw json.RawMessage) bool {
+		var x S3Patch
+		return json.Unmarshal(raw, &x) == nil && strings.TrimSpace(x.Bucket) == ""
+	})
+	check("local", LocalStorageSetting, func(raw json.RawMessage) bool {
+		var x LocalStoragePatch
+		return json.Unmarshal(raw, &x) == nil && strings.TrimSpace(x.Dir) == ""
+	})
+	check("sharepoint", SharePointSetting, func(raw json.RawMessage) bool {
+		var x SharePointPatch
+		return json.Unmarshal(raw, &x) == nil && strings.TrimSpace(x.SiteURL) == "" && strings.TrimSpace(x.DriveID) == ""
+	})
+	return out
 }

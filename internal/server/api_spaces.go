@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/clbi/prowiki/internal/attachments"
 	"github.com/clbi/prowiki/internal/auth"
 	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/db"
@@ -435,7 +436,7 @@ func (a *api) handleDeleteSpace(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &body) {
 		return
 	}
-	var stored []string
+	var stored []attachments.Object
 	err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
 		var err error
 		stored, err = spaces.Delete(r.Context(), tx, s, body.Confirm)
