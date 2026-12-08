@@ -198,10 +198,17 @@ Feature: Theming and branding
   As an organisation
   I want ProWiki to show our name, logo and colours
 
-  @SYS-020 @in-progress
-  Scenario: Organisation branding
-    # Being built in a parallel pull request. Update this scenario when it lands.
+  @SYS-020
+  Scenario: Organisation name and logo
     Given I am a superadmin
-    When I set the organisation name, logo and accent colour
-    Then every user sees them in the app shell and on the sign-in page
+    When I set the app name (at most 40 characters) and upload a logo (PNG, JPEG, GIF, WebP or SVG, at most 512 KB)
+    Then every user sees them in the app shell, on the sign-in page and in the browser tab
+    And PROWIKI_APP_NAME and PROWIKI_LOGO_FILE lock them like other system settings
+
+  @SYS-043 @planned
+  Scenario: Organisation accent colour
+    # The app ships one calm petrol theme; a configurable accent colour is not built yet.
+    Given I am a superadmin
+    When I choose an accent colour
+    Then the app shell, buttons and links use it for every user
 ```

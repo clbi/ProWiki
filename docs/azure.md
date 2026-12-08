@@ -150,7 +150,7 @@ Alla parametrar och deras standardvärden beskrivs i
 | `postgresBackupRetentionDays` | `7` | 7–35 dagar point-in-time-återställning. |
 | `postgresGeoRedundantBackup` | `false` | Kopierar backuperna till parregionen. Kan bara väljas när servern skapas. |
 | `postgresHighAvailability` | `false` | Standby i en annan zon (inte på Burstable). Dubblar databasens beräkningskostnad. |
-| `privateNetworking` | `false` | Se [steg 9](#9-privat-nätverk). Kan bara väljas när miljön skapas. |
+| `privateNetworking` | `false` (`true` i `prod.bicepparam`) | Se [steg 9](#9-privat-nätverk). Kan bara väljas när miljön skapas. |
 | `attachmentsOnAzureFiles` | `true` | Monterar en Azure Files-share på `/data/attachments`. |
 | `attachmentStorage` | `local` | Sätter `PROWIKI_ATTACHMENT_STORAGE`. Tomt lämnar valet till en superadmin i appen (till exempel SharePoint). |
 | `entraTenantId`, `entraClientId` | | Se [steg 8](#8-inloggning-med-entra-id). |
@@ -272,10 +272,10 @@ med ett subnät för Container Apps och ett för PostgreSQL:
 - Lagringskontot för bilagor tar bara emot trafik från appens subnät.
 - Appen är fortfarande nåbar från internet över HTTPS.
 
-Utan privat nätverk har databasen en publik adress med brandväggsregeln
-"tillåt Azure-tjänster", som släpper in tjänster från alla Azure-kunder, och
-skyddas då av lösenord och TLS. Det räcker för test, men använd privat nätverk i
-produktion.
+`prod.bicepparam` har privat nätverk påslaget. Utan privat nätverk har
+databasen en publik adress med brandväggsregeln "tillåt Azure-tjänster", som
+släpper in tjänster från alla Azure-kunder, och skyddas då av lösenord och TLS.
+Det räcker för en testmiljö, men använd privat nätverk i produktion.
 
 Valet görs när miljön skapas och kan inte ändras i efterhand för samma
 Container Apps-miljö och databasserver. Att byta senare innebär en ny miljö och
@@ -326,7 +326,7 @@ upp till runt 40–60 %. Räkna på din egen konfiguration i
 
 | Del | Liten (10–50 användare) | Mellan (50–300 användare) |
 |---|---|---|
-| Profil | 0,5 vCPU / 1 GiB, B1ms, 32 GB, publikt nät | 1 vCPU / 2 GiB, D2ds_v5, 128 GB, privat nät, tillgänglighetstest |
+| Profil | 0,5 vCPU / 1 GiB, B1ms, 32 GB, privat nät | 1 vCPU / 2 GiB, D2ds_v5, 128 GB, privat nät, tillgänglighetstest |
 | Container Apps (1 replik dygnet runt) | 100–350 kr | 230–750 kr |
 | PostgreSQL beräkning | 150 kr (B1ms) | 1 400 kr (D2ds_v5) |
 | PostgreSQL lagring | ca 40 kr | ca 165 kr |

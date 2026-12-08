@@ -131,7 +131,7 @@ func Allowed(key string, disabled []string, superadmin bool) error {
 	if err != nil {
 		return err
 	}
-	if !superadmin && slices.Contains(disabled, t.Key) {
+	if !authz.MayCreateSpaceType(t.Key, disabled, superadmin) {
 		return fmt.Errorf("%w: new %s spaces are turned off by a superadmin", authz.ErrDenied, t.Name)
 	}
 	return nil

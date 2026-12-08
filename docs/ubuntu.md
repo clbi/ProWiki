@@ -124,7 +124,7 @@ cp .env.example .env
 chmod 600 .env
 sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$(openssl rand -hex 24)|" .env
 sed -i "s|^PROWIKI_SECRET_KEY=.*|PROWIKI_SECRET_KEY=$(openssl rand -base64 32)|" .env
-nano .env   # sätt PROWIKI_DOMAIN, ACME_EMAIL och PROWIKI_BOOTSTRAP_ADMIN_EMAIL
+nano .env   # sätt PROWIKI_DOMAIN, ACME_EMAIL, PROWIKI_BOOTSTRAP_ADMIN_EMAIL och PROWIKI_VERSION
 ```
 
 Byt aldrig `PROWIKI_SECRET_KEY` efteråt: lagrade tokens och hemligheter är
@@ -238,10 +238,10 @@ testmaskin minst en gång.
 
 ## 8. Uppgradera
 
-`PROWIKI_VERSION` i `.env` bestämmer vilken image som körs. `main` följer den
-senaste versionen från `main`-grenen; i produktion är det bättre att låsa en
-version, till exempel `sha-<commit>` eller `1.4.0`, och uppgradera när du
-väljer.
+`PROWIKI_VERSION` i `.env` bestämmer vilken image som körs och måste vara satt.
+Lås en version, till exempel `sha-<commit>` (hela commit-hashen från
+`main`) eller `1.4.0`, och uppgradera när du väljer. `main` följer den
+senaste versionen från `main`-grenen och passar bara för test.
 
 ```sh
 cd /opt/prowiki

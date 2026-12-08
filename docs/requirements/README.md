@@ -38,7 +38,7 @@ testing, regression checks and onboarding.
   when a requirement is dropped, mark it `@retired` instead of deleting the id.
 - Scenarios are grouped under a `Feature` with a short user story.
 - Roles used in the scenarios:
-  - **superadmin**: global role above admin; system settings, AI settings, CRM access.
+  - **superadmin**: global role above admin; system settings, AI settings, security log, backups.
   - **admin**: manages every space, users and groups.
   - **member**: signed-in user who may create spaces (if allowed).
   - **guest**: sees only spaces they are added to.
@@ -50,17 +50,6 @@ testing, regression checks and onboarding.
   - `@in-progress`: being changed right now; the scenario describes the
     current behaviour and a note says what is changing.
   - `@planned`: in the spec or backlog but not yet built.
-
-## Work in progress (December 2026)
-
-These areas were being changed when this specification was written. Their
-scenarios describe the behaviour on `main` and must be updated when the work
-lands:
-
-- **CRM as a space type**: the sales CRM is moving from a separate module
-  with its own CRM roles to a space type ([14-crm.md](14-crm.md)).
-- **Theming and branding**: organisation logo, colours and name in the UI
-  ([02-system-settings.md](02-system-settings.md), section *Branding*).
 
 ## Keeping this up to date
 

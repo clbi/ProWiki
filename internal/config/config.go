@@ -418,22 +418,28 @@ func NormalizeProvider(p OIDCProvider) (OIDCProvider, error) {
 	return p, nil
 }
 
-// logoTypes maps logo file extensions to their content type.
-var logoTypes = map[string]string{
+// Branding limits, shared with the in-app setting.
+const (
+	MaxAppNameLength = 40        // characters
+	MaxLogoBytes     = 512 << 10 // bytes
+)
+
+// LogoTypes maps logo file extensions to their content type.
+var LogoTypes = map[string]string{
 	".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
 }
 
 func loadBranding(c *Config, getenv func(string) string, readFile func(string) ([]byte, error)) error {
 	c.AppName = strings.TrimSpace(getenv("PROWIKI_APP_NAME"))
-	if len([]rune(c.AppName)) > 40 {
-		return fmt.Errorf("PROWIKI_APP_NAME can be at most 40 characters")
+	if utf8.RuneCountInString(c.AppName) > MaxAppNameLength {
+		return fmt.Errorf("PROWIKI_APP_NAME can be at most %d characters", MaxAppNameLength)
 	}
 	file := strings.TrimSpace(getenv("PROWIKI_LOGO_FILE"))
 	if file == "" {
 		return nil
 	}
 	ext := strings.ToLower(file[strings.LastIndex(file, ".")+1:])
-	ct, ok := logoTypes["."+ext]
+	ct, ok := LogoTypes["."+ext]
 	if !ok || !strings.Contains(file, ".") {
 		return fmt.Errorf("PROWIKI_LOGO_FILE must be a .png, .jpg, .gif, .webp or .svg file")
 	}
@@ -441,7 +447,7 @@ func loadBranding(c *Config, getenv func(string) string, readFile func(string) (
 	if err != nil {
 		return fmt.Errorf("PROWIKI_LOGO_FILE: %w", err)
 	}
-	if len(data) == 0 || len(data) > 512<<10 {
+	if len(data) == 0 || len(data) > MaxLogoBytes {
 		return fmt.Errorf("PROWIKI_LOGO_FILE must be an image of at most 512 KB")
 	}
 	c.Logo, c.LogoType = data, ct

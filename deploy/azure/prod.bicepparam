@@ -15,14 +15,17 @@ param bootstrapAdminEmail = 'admin@example.com'
 //   cpu = '1', memory = '2Gi'
 //   postgresSkuName = 'Standard_D2ds_v5', postgresSkuTier = 'GeneralPurpose'
 //   postgresStorageGB = 128, postgresBackupRetentionDays = 14
-//   privateNetworking = true, availabilityTest = true
+//   availabilityTest = true
 param cpu = '0.5'
 param memory = '1Gi'
 param postgresSkuName = 'Standard_B1ms'
 param postgresSkuTier = 'Burstable'
 param postgresStorageGB = 32
 
-param privateNetworking = false
+// Production keeps the database off the internet. Choose this when the
+// environment is created; it cannot be changed later (docs/azure.md, step 9).
+// A test environment may set it to false to save the VNet.
+param privateNetworking = true
 
 // Entra ID sign-in; or leave empty and set it up in the app.
 param entraTenantId = ''

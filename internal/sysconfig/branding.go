@@ -5,8 +5,11 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/clbi/prowiki/internal/config"
 )
 
 // DefaultAppName is the name shown in the app until a superadmin or
@@ -14,13 +17,23 @@ import (
 const DefaultAppName = "ProWiki"
 
 // MaxAppNameLength is the longest app name, in characters.
-const MaxAppNameLength = 40
+const MaxAppNameLength = config.MaxAppNameLength
 
 // MaxLogoBytes is the largest logo image.
-const MaxLogoBytes = 512 << 10
+const MaxLogoBytes = config.MaxLogoBytes
 
-// LogoTypes are the image types accepted as logo.
-var LogoTypes = []string{"image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml"}
+// LogoTypes are the image types accepted as logo, the same as for
+// PROWIKI_LOGO_FILE.
+var LogoTypes = func() []string {
+	var out []string
+	for _, ct := range config.LogoTypes {
+		if !slices.Contains(out, ct) {
+			out = append(out, ct)
+		}
+	}
+	slices.Sort(out)
+	return out
+}()
 
 // Name is the app name shown in the top left corner, on the sign-in page
 // and in the browser tab.

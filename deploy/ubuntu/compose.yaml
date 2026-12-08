@@ -24,7 +24,7 @@ services:
     # No published port: only ProWiki on the internal network reaches it.
 
   prowiki:
-    image: ghcr.io/clbi/prowiki:${PROWIKI_VERSION:-main}
+    image: ghcr.io/clbi/prowiki:${PROWIKI_VERSION:?set PROWIKI_VERSION in .env to a pinned tag such as sha-<commit>}
     restart: unless-stopped
     depends_on:
       postgres:
