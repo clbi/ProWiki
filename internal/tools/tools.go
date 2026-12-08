@@ -50,6 +50,10 @@ type Env struct {
 	DB *pgxpool.Pool
 	// BaseURL is the public URL of ProWiki, used for links in results. It may be empty.
 	BaseURL string
+
+	// crmBase is the API path of the CRM space a CRM tool works in
+	// (inCRMSpace sets it).
+	crmBase string
 }
 
 func (e Env) call(ctx context.Context, method, path string, body any, out any) error {
@@ -114,9 +118,9 @@ func Get(name string) (Tool, bool) {
 var registry = slices.Concat(coreTools, grcTools, crmTools)
 
 // Available returns the tools a caller may use: only the read tools when
-// writes are off, and CRM tools only up to the caller's CRM role (none
-// without a role).
-func Available(writes bool, crmRole string) []Tool {
+// writes are off, and CRM tools only up to the caller's highest role in a
+// CRM space (authz.BestCRMRole; none outside CRM spaces).
+func Available(writes bool, crmRole authz.Role) []Tool {
 	var out []Tool
 	for _, t := range registry {
 		if t.Write && !writes {

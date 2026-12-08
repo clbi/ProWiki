@@ -23,26 +23,27 @@ import type {
   CrmOrganizationInput,
   UserRef,
 } from '../lib/api.gen'
-import { activityKinds, crmAllows, dueState } from '../lib/crm'
+import { activityKinds, crmAllows, crmRoleOf, dueState } from '../lib/crm'
 import { useMe } from '../lib/session'
-import { crmKeys, initials, kindIcon, stagesQuery, useCrmMutation, useCrmRole } from '../lib/crmData'
+import { CrmSpaceContext, crmKeys, initials, kindIcon, stagesQuery, useCrm, useCrmMutation, useCrmRole } from '../lib/crmData'
+import { spaceQuery } from '../lib/spaces'
 import { Button, ErrorText, Input, Select } from './ui'
 
 type CrmTab = 'pipeline' | 'deals' | 'organizations' | 'contacts' | 'activities' | 'stages'
 
-const tabs: { tab: CrmTab; label: string; to: string; manager?: boolean }[] = [
-  { tab: 'pipeline', label: 'Pipeline', to: '/crm' },
-  { tab: 'deals', label: 'Deals', to: '/crm/deals' },
-  { tab: 'organizations', label: 'Organizations', to: '/crm/organizations' },
-  { tab: 'contacts', label: 'Contacts', to: '/crm/contacts' },
-  { tab: 'activities', label: 'Activities', to: '/crm/activities' },
-  { tab: 'stages', label: 'Stages', to: '/crm/stages', manager: true },
-]
+const tabs = [
+  { tab: 'pipeline', label: 'Pipeline', to: '/spaces/$key/crm' },
+  { tab: 'deals', label: 'Deals', to: '/spaces/$key/crm/deals' },
+  { tab: 'organizations', label: 'Organizations', to: '/spaces/$key/crm/organizations' },
+  { tab: 'contacts', label: 'Contacts', to: '/spaces/$key/crm/contacts' },
+  { tab: 'activities', label: 'Activities', to: '/spaces/$key/crm/activities' },
+  { tab: 'stages', label: 'Stages', to: '/spaces/$key/crm/stages', manager: true },
+] as const satisfies readonly { tab: CrmTab; label: string; to: string; manager?: boolean }[]
 
-/** The CRM's own header and tabs, set apart from the wiki. Without a CRM
- * role it explains how to get access instead of showing the children. */
+/** The CRM's header and tabs inside a CRM space. Without access to the
+ * space it explains how to get it instead of showing the children. */
 export function CrmShell({ tab, actions, children }: { tab?: CrmTab; actions?: ReactNode; children: ReactNode }) {
-  const role = useCrmRole()
+  const { key, name, role } = useCrm()
   if (!role) return <NoAccess />
   return (
     <div className="-mx-4 -mt-4 sm:-mx-6 sm:-mt-6 lg:-mx-8 lg:-mt-8">
@@ -52,20 +53,21 @@ export function CrmShell({ tab, actions, children }: { tab?: CrmTab; actions?: R
             <Handshake className="size-5" aria-hidden />
           </span>
           <div>
-            <h1 className="text-lg leading-tight font-semibold tracking-tight text-slate-900">Sales CRM</h1>
+            <h1 className="text-lg leading-tight font-semibold tracking-tight text-slate-900">{name}</h1>
             <p className="text-xs text-slate-500">
-              Separate from spaces · your role: <span className="font-medium text-teal-800">{role}</span>
+              Sales CRM · your role: <span className="font-medium text-teal-800">{role === 'manager' ? 'admin' : role}</span>
             </p>
           </div>
           <div className="ml-auto flex items-center gap-2">{actions}</div>
         </div>
         <nav className="-mb-px mt-3 flex gap-1 overflow-x-auto text-sm" aria-label="CRM">
           {tabs
-            .filter((t) => !t.manager || crmAllows(role, 'manager'))
+            .filter((t) => !('manager' in t) || crmAllows(role, 'manager'))
             .map((t) => (
               <Link
                 key={t.tab}
                 to={t.to}
+                params={{ key }}
                 className={clsx(
                   'border-b-2 px-3 py-2 whitespace-nowrap',
                   tab === t.tab ? 'border-teal-700 font-medium text-teal-900' : 'border-transparent text-slate-600 hover:text-slate-900',
@@ -81,19 +83,25 @@ export function CrmShell({ tab, actions, children }: { tab?: CrmTab; actions?: R
   )
 }
 
-/** Renders children only for users with a CRM role, so CRM pages do not
- * call the API for people without access. */
-export function CrmGate({ children }: { children: ReactNode }) {
-  return useCrmRole() ? <>{children}</> : <NoAccess />
+/** Provides the CRM space to the CRM screens inside it, and renders them
+ * only in CRM spaces the user can open, so they do not call the API
+ * otherwise. */
+export function CrmSpace({ spaceKey, children }: { spaceKey: string; children: ReactNode }) {
+  const space = useQuery(spaceQuery(spaceKey))
+  if (space.isPending) return null
+  const s = space.data
+  if (!s || s.type !== 'crm') return <NoAccess />
+  const value = { key: s.key, name: s.name, base: `/spaces/${s.key}/crm`, role: crmRoleOf(s.myRole) }
+  return <CrmSpaceContext.Provider value={value}>{value.role ? children : <NoAccess />}</CrmSpaceContext.Provider>
 }
 
 function NoAccess() {
   return (
     <div className="mx-auto mt-16 max-w-md rounded-xl border border-slate-200 bg-white p-6 text-center">
       <Lock className="mx-auto size-8 text-slate-400" aria-hidden />
-      <h1 className="mt-3 text-lg font-semibold">No CRM access</h1>
+      <h1 className="mt-3 text-lg font-semibold">No CRM here</h1>
       <p className="mt-1 text-sm text-slate-600">
-        The sales CRM is a separate module. A superadmin grants access under Administration → CRM access.
+        This is not a Sales CRM space, or you are not a member of it. A space admin adds members on the space's overview.
       </p>
     </div>
   )
@@ -121,7 +129,8 @@ export function Field({ label, children, className }: { label: string; children:
 }
 
 export function OwnerSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const users = useQuery({ queryKey: crmKeys.users, queryFn: () => api<{ users: UserRef[] }>('/crm/users').then((r) => r.users) })
+  const { key, base } = useCrm()
+  const users = useQuery({ queryKey: crmKeys(key).users, queryFn: () => api<{ users: UserRef[] }>(base + '/users').then((r) => r.users) })
   return (
     <Select value={value} onChange={(e) => onChange(e.target.value)} aria-label="Owner">
       <option value="">No owner</option>
@@ -135,7 +144,8 @@ export function OwnerSelect({ value, onChange }: { value: string; onChange: (v: 
 }
 
 export function OrgSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const orgs = useQuery({ queryKey: crmKeys.orgs(), queryFn: () => api<{ organizations: CrmOrganization[] }>('/crm/organizations').then((r) => r.organizations) })
+  const { key, base } = useCrm()
+  const orgs = useQuery({ queryKey: crmKeys(key).orgs(), queryFn: () => api<{ organizations: CrmOrganization[] }>(base + '/organizations').then((r) => r.organizations) })
   return (
     <Select value={value} onChange={(e) => onChange(e.target.value)} aria-label="Organization">
       <option value="">None</option>
@@ -149,7 +159,8 @@ export function OrgSelect({ value, onChange }: { value: string; onChange: (v: st
 }
 
 export function ContactSelect({ value, onChange, org }: { value: string; onChange: (v: string) => void; org?: string }) {
-  const contacts = useQuery({ queryKey: crmKeys.contacts(), queryFn: () => api<{ contacts: CrmContact[] }>('/crm/contacts').then((r) => r.contacts) })
+  const { key, base } = useCrm()
+  const contacts = useQuery({ queryKey: crmKeys(key).contacts(), queryFn: () => api<{ contacts: CrmContact[] }>(base + '/contacts').then((r) => r.contacts) })
   const list = (contacts.data ?? []).filter((c) => !org || c.organization?.id === org || c.id === value)
   return (
     <Select value={value} onChange={(e) => onChange(e.target.value)} aria-label="Contact person">
@@ -166,8 +177,9 @@ export function ContactSelect({ value, onChange, org }: { value: string; onChang
 
 /** Creates or edits a deal. */
 export function DealForm({ deal, stageId, orgId, onDone }: { deal?: CrmDeal; stageId?: string; orgId?: string; onDone: (d?: CrmDeal) => void }) {
+  const { key, base } = useCrm()
   const me = useMe()
-  const stages = useQuery(stagesQuery)
+  const stages = useQuery(stagesQuery(key))
   const [v, setV] = useState({
     title: deal?.title ?? '',
     value: deal ? String(deal.value) : '',
@@ -181,7 +193,7 @@ export function DealForm({ deal, stageId, orgId, onDone }: { deal?: CrmDeal; sta
   })
   const set = (k: keyof typeof v) => (x: string) => setV((p) => ({ ...p, [k]: x }))
   const save = useCrmMutation(
-    (body: CrmDealInput) => api<CrmDeal>(deal ? `/crm/deals/${deal.id}` : '/crm/deals', { method: deal ? 'PATCH' : 'POST', body: JSON.stringify(body) }),
+    (body: CrmDealInput) => api<CrmDeal>(deal ? `${base}/deals/${deal.id}` : base + '/deals', { method: deal ? 'PATCH' : 'POST', body: JSON.stringify(body) }),
     (d) => onDone(d),
   )
   function submit(e: FormEvent) {
@@ -251,6 +263,7 @@ export function DealForm({ deal, stageId, orgId, onDone }: { deal?: CrmDeal; sta
 
 /** Creates or edits an organization. */
 export function OrgForm({ org, onDone }: { org?: CrmOrganization; onDone: (o?: CrmOrganization) => void }) {
+  const { base } = useCrm()
   const me = useMe()
   const [v, setV] = useState({
     name: org?.name ?? '',
@@ -263,7 +276,7 @@ export function OrgForm({ org, onDone }: { org?: CrmOrganization; onDone: (o?: C
   const set = (k: keyof typeof v) => (x: string) => setV((p) => ({ ...p, [k]: x }))
   const save = useCrmMutation(
     (body: CrmOrganizationInput) =>
-      api<CrmOrganization>(org ? `/crm/organizations/${org.id}` : '/crm/organizations', { method: org ? 'PATCH' : 'POST', body: JSON.stringify(body) }),
+      api<CrmOrganization>(org ? `${base}/organizations/${org.id}` : base + '/organizations', { method: org ? 'PATCH' : 'POST', body: JSON.stringify(body) }),
     (o) => onDone(o),
   )
   return (
@@ -299,6 +312,7 @@ export function OrgForm({ org, onDone }: { org?: CrmOrganization; onDone: (o?: C
 
 /** Creates or edits a contact. */
 export function ContactForm({ contact, orgId, onDone }: { contact?: CrmContact; orgId?: string; onDone: (c?: CrmContact) => void }) {
+  const { base } = useCrm()
   const me = useMe()
   const [v, setV] = useState({
     name: contact?.name ?? '',
@@ -312,7 +326,7 @@ export function ContactForm({ contact, orgId, onDone }: { contact?: CrmContact; 
   const set = (k: keyof typeof v) => (x: string) => setV((p) => ({ ...p, [k]: x }))
   const save = useCrmMutation(
     (body: CrmContactInput) =>
-      api<CrmContact>(contact ? `/crm/contacts/${contact.id}` : '/crm/contacts', { method: contact ? 'PATCH' : 'POST', body: JSON.stringify(body) }),
+      api<CrmContact>(contact ? `${base}/contacts/${contact.id}` : base + '/contacts', { method: contact ? 'PATCH' : 'POST', body: JSON.stringify(body) }),
     (c) => onDone(c),
   )
   return (
@@ -385,18 +399,19 @@ export function Due({ a }: { a: Pick<CrmActivity, 'dueAt' | 'done'> }) {
 /** Activities on a deal, contact or organization, with a composer to log
  * a note or plan the next step. */
 export function ActivityPanel({ filter, link }: { filter: string; link: Pick<CrmActivityInput, 'dealId' | 'contactId' | 'organizationId'> }) {
+  const { key, base } = useCrm()
   const role = useCrmRole()
   const canEdit = crmAllows(role, 'editor')
   const list = useQuery({
-    queryKey: crmKeys.activities(filter),
-    queryFn: () => api<{ activities: CrmActivity[] }>(`/crm/activities?${filter}`).then((r) => r.activities),
+    queryKey: crmKeys(key).activities(filter),
+    queryFn: () => api<{ activities: CrmActivity[] }>(`${base}/activities?${filter}`).then((r) => r.activities),
   })
   const [kind, setKind] = useState<CrmActivityKind>('call')
   const [subject, setSubject] = useState('')
   const [due, setDue] = useState('')
   const [notes, setNotes] = useState('')
   const add = useCrmMutation(
-    (body: CrmActivityInput) => api<CrmActivity>('/crm/activities', { method: 'POST', body: JSON.stringify(body) }),
+    (body: CrmActivityInput) => api<CrmActivity>(base + '/activities', { method: 'POST', body: JSON.stringify(body) }),
     () => {
       setSubject('')
       setNotes('')
@@ -473,9 +488,10 @@ export function ActivityPanel({ filter, link }: { filter: string; link: Pick<Crm
 
 /** One activity with a done toggle. */
 export function ActivityRow({ a, canEdit, showLinks }: { a: CrmActivity; canEdit: boolean; showLinks?: boolean }) {
+  const { key, base } = useCrm()
   const Icon = kindIcon[a.kind]
-  const toggle = useCrmMutation((done: boolean) => api<CrmActivity>(`/crm/activities/${a.id}`, { method: 'PATCH', body: JSON.stringify({ done }) }))
-  const del = useCrmMutation(() => api<void>(`/crm/activities/${a.id}`, { method: 'DELETE' }))
+  const toggle = useCrmMutation((done: boolean) => api<CrmActivity>(`${base}/activities/${a.id}`, { method: 'PATCH', body: JSON.stringify({ done }) }))
+  const del = useCrmMutation(() => api<void>(`${base}/activities/${a.id}`, { method: 'DELETE' }))
   return (
     <li className="group flex items-start gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
       {a.kind === 'note' ? (
@@ -505,7 +521,7 @@ export function ActivityRow({ a, canEdit, showLinks }: { a: CrmActivity; canEdit
         <p className="mt-0.5 text-xs text-slate-400">
           {showLinks && a.deal && (
             <>
-              <Link to="/crm/deals/$id" params={{ id: a.deal.id }} className="text-teal-800 hover:underline">
+              <Link to="/spaces/$key/crm/deals/$id" params={{ key, id: a.deal.id }} className="text-teal-800 hover:underline">
                 {a.deal.name}
               </Link>{' '}
               ·{' '}
@@ -513,7 +529,7 @@ export function ActivityRow({ a, canEdit, showLinks }: { a: CrmActivity; canEdit
           )}
           {showLinks && !a.deal && a.contact && (
             <>
-              <Link to="/crm/contacts/$id" params={{ id: a.contact.id }} className="text-teal-800 hover:underline">
+              <Link to="/spaces/$key/crm/contacts/$id" params={{ key, id: a.contact.id }} className="text-teal-800 hover:underline">
                 {a.contact.name}
               </Link>{' '}
               ·{' '}
@@ -521,7 +537,7 @@ export function ActivityRow({ a, canEdit, showLinks }: { a: CrmActivity; canEdit
           )}
           {showLinks && !a.deal && !a.contact && a.organization && (
             <>
-              <Link to="/crm/organizations/$id" params={{ id: a.organization.id }} className="text-teal-800 hover:underline">
+              <Link to="/spaces/$key/crm/organizations/$id" params={{ key, id: a.organization.id }} className="text-teal-800 hover:underline">
                 {a.organization.name}
               </Link>{' '}
               ·{' '}

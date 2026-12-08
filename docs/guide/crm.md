@@ -1,26 +1,30 @@
 # Sales CRM
 
-The sales CRM is a small module beside the wiki for keeping track of customers and deals: organizations,
+The sales CRM keeps track of customers and deals: organizations,
 the people you talk to, deals that move through a pipeline of stages, and the calls, meetings, emails,
 tasks and notes around them.
 
-It is deliberately **separate from spaces**. CRM records do not show up in search or the activity feed, and space
-roles do not give access to it. The assistant and MCP clients act as their user, so they reach the CRM
-only for people with a CRM role, within that role (see [MCP](../mcp.md#sales-crm)).
+The CRM lives in **Sales CRM spaces**. Create as many as you need, for example one per team or market; each
+has its own pipeline, organizations, contacts, deals and activities, and records never link across spaces.
+CRM records do not show up in search or the activity feed. The assistant and MCP clients act as their user,
+so they reach a CRM space only through that user's role in it (see [MCP](../mcp.md#sales-crm)).
 
 ## Access
 
-Nobody can see the CRM until a superadmin grants them a CRM role under **Administration → CRM access**.
-That includes admins and the superadmin themselves. There are three roles:
+Create a space of type **Sales CRM** under **Spaces**. Its members reach its CRM, with their space role:
 
-| Role | Can |
+| Space role | Can |
 |---|---|
 | Viewer | Read organizations, contacts, deals and activities |
 | Editor | Also add and change records, move deals and plan or log activities |
-| Manager | Also delete records and change the pipeline stages |
+| Admin | Also delete records and change the pipeline stages |
 
-People with a role see **Sales CRM** in the left menu. Revoking the role closes the CRM for them at once.
-Grants, revocations and every change to a CRM record are written to the audit log.
+Add and remove members on the space's overview, as for any space. Your CRM spaces are listed under
+**Sales** in the left menu, and inside the space under **Sales CRM**. Removing someone closes the CRM for
+them at once. Every change to a CRM record is written to the audit log.
+
+Installs that used the CRM before CRM spaces got one CRM space, **Sales CRM**, holding all earlier records;
+everyone who had a CRM role became a member with the same role (managers became admins).
 
 ## The pipeline
 
@@ -55,6 +59,6 @@ everyone's, across all deals.
 
 ## Stages
 
-Managers edit the stages under **Stages**: rename them, reorder them, set the win probability and add new
-ones. A stage can be deleted once it holds no deals. New installs start with New lead, Contacted, Needs
+Space admins edit the stages under **Stages**: rename them, reorder them, set the win probability and add new
+ones. A stage can be deleted once it holds no deals. New CRM spaces start with New lead, Contacted, Needs
 analysed, Proposal sent and Negotiation.

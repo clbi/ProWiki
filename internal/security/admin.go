@@ -43,8 +43,6 @@ var adminActions = map[string]adminAction{
 	"scim_token.revoke":           {SeverityMedium, "SCIM provisioning token revoked"},
 	"oauth.authorize":             {SeverityMedium, "MCP client authorized"},
 	"oauth.revoke":                {SeverityLow, "MCP client access revoked"},
-	"crm.access.grant":            {SeverityMedium, "CRM access granted or changed"},
-	"crm.access.revoke":           {SeverityLow, "CRM access revoked"},
 	"settings.update":             {SeverityMedium, "Settings changed"},
 	"integration.create":          {SeverityMedium, "Integration added"},
 	"integration.update":          {SeverityLow, "Integration changed"},
