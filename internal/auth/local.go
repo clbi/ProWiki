@@ -77,7 +77,7 @@ func (s *Service) handlePasswordLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	ip := clientIP(r)
-	attempt := map[string]any{"email": security.Truncate(strings.TrimSpace(body.Email), 200), "method": "password"}
+	attempt := map[string]any{"email": loggedEmail(body.Email), "method": "password"}
 	if err := checkRateLimit(ctx, s.pool, body.Email, ip); err != nil {
 		if errors.Is(err, ErrRateLimited) {
 			s.logSecurity(r, security.Event{Category: security.CategoryAuth, Event: "auth.rate_limited", Severity: security.SeverityMedium,
@@ -189,13 +189,13 @@ func (s *Service) handleForgotPassword(w http.ResponseWriter, r *http.Request) {
 	if err := checkRateLimit(ctx, s.pool, body.Email, ip); err != nil {
 		if errors.Is(err, ErrRateLimited) {
 			s.logSecurity(r, security.Event{Category: security.CategoryAuth, Event: "auth.rate_limited", Severity: security.SeverityMedium,
-				Message: "Password reset blocked after repeated requests", Details: map[string]any{"email": security.Truncate(strings.TrimSpace(body.Email), 200)}})
+				Message: "Password reset blocked after repeated requests", Details: map[string]any{"email": loggedEmail(body.Email)}})
 		}
 		s.passwordError(w, r, err)
 		return
 	}
 	s.logSecurity(r, security.Event{Category: security.CategoryAuth, Event: "auth.password_reset_request", Severity: security.SeverityInfo,
-		Message: security.Describe("auth.password_reset_request"), Details: map[string]any{"email": security.Truncate(strings.TrimSpace(body.Email), 200)}})
+		Message: security.Describe("auth.password_reset_request"), Details: map[string]any{"email": loggedEmail(body.Email)}})
 	// Each request counts as a failure so the endpoint cannot be used to
 	// flood an inbox. The answer is the same whether or not the user exists.
 	if err := recordFailure(ctx, s.pool, "email:"+strings.ToLower(strings.TrimSpace(body.Email)), "ip:"+ip); err != nil {
@@ -326,4 +326,9 @@ func (s *Service) BootstrapAdmin(ctx context.Context) (string, error) {
 		return nil
 	})
 	return link, err
+}
+
+// loggedEmail is a typed email address as the security log keeps it.
+func loggedEmail(email string) string {
+	return security.Truncate(strings.TrimSpace(email), 200)
 }

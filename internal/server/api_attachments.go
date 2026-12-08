@@ -18,6 +18,7 @@ import (
 	"github.com/clbi/prowiki/internal/controls"
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/httpx"
+	"github.com/clbi/prowiki/internal/identity"
 	"github.com/clbi/prowiki/internal/pages"
 	"github.com/clbi/prowiki/internal/security"
 )
@@ -246,6 +247,17 @@ func (a *api) attachmentAccess(ctx context.Context, p auth.Principal, att attach
 			return false, false, err
 		}
 		return acc.CanView, acc.CanEdit, nil
+	}
+	// Evidence follows the control's own rules, as for listing and upload.
+	if att.ControlID != nil {
+		o, err := controls.As(p).Open(ctx, a.pool, *att.ControlID)
+		if errors.Is(err, identity.ErrNotFound) {
+			return false, false, nil
+		}
+		if err != nil {
+			return false, false, err
+		}
+		return true, o.CanEdit(), nil
 	}
 	role, err := authz.SpaceRole(ctx, a.pool, p, att.SpaceID)
 	if err != nil {

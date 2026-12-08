@@ -3,6 +3,7 @@ package recurrences
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -54,9 +55,13 @@ func Wheel(ctx context.Context, db identity.DB, p auth.Principal, spaceID string
 	} else {
 		where += " AND " + authz.ActiveSpace("s")
 	}
+	// Each query numbers its own parameters after the space filter's:
+	// filterArgs are those alone, spaceArgs add the year's first and last
+	// day, and args then the item conditions.
+	filterArgs := slices.Clone(args)
 	args = append(args, first, last)
 	pFirst, pLast := fmt.Sprintf("$%d::date", len(args)-1), fmt.Sprintf("$%d::date", len(args))
-	spaceArgs := args // for queries without items
+	spaceArgs := slices.Clone(args) // for queries without items
 	// where already limits the spaces, so the item condition only adds
 	// item restrictions.
 	itemCond, itemArgs := caller.Visible(items.Scope{ArgOffset: len(args), IncludeArchived: true})
@@ -179,7 +184,7 @@ func Wheel(ctx context.Context, db identity.DB, p auth.Principal, spaceID string
 		return nil, err
 	}
 	rows.Close()
-	ev, err := evidenceEvents(ctx, db, where, spaceArgs[:len(spaceArgs)-2], first, last, time.Now().UTC())
+	ev, err := evidenceEvents(ctx, db, where, filterArgs, first, last, time.Now().UTC())
 	if err != nil {
 		return nil, err
 	}

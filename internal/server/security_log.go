@@ -104,13 +104,10 @@ func inspectBody(r *http.Request) bool {
 // logSecurity writes ev with the actor of the request; failures are logged
 // and never fail the request.
 func (a *api) logSecurity(r *http.Request, ev security.Event) {
-	ctx := context.WithoutCancel(r.Context())
-	if actor, ok := audit.ActorFrom(ctx); ok && ev.ActorID == nil {
+	if actor, ok := audit.ActorFrom(r.Context()); ok && ev.ActorID == nil {
 		ev.ActorID, ev.ActorType = actor.ID, string(actor.Type)
 	}
-	if err := security.Log(ctx, a.pool, ev); err != nil {
-		a.log.ErrorContext(ctx, "write security log", "error", err)
-	}
+	security.LogRequest(r, a.pool, a.log, ev)
 }
 
 // blockAddresses refuses requests from blocked client addresses. Signed-in

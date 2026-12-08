@@ -132,8 +132,8 @@ func TestCreateEveryType(t *testing.T) {
 }
 
 // The migration that moved the global CRM into a CRM space creates that
-// space in SQL; SeedMissingKits gives it a workflow at startup, once.
-func TestSeedMissingKits(t *testing.T) {
+// space in SQL; SeedMigratedCRMKits gives it a workflow at startup, once.
+func TestSeedMigratedCRMKits(t *testing.T) {
 	pool := testdb.New(t)
 	ctx := context.Background()
 	var id string
@@ -141,7 +141,7 @@ func TestSeedMissingKits(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if err := spacetypes.SeedMissingKits(ctx, pool); err != nil {
+		if err := spacetypes.SeedMigratedCRMKits(ctx, pool); err != nil {
 			t.Fatal(err)
 		}
 	}

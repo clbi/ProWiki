@@ -74,13 +74,13 @@ func (s Service) Move(ctx context.Context, db identity.DB, id, from, to string) 
 		if dst, err = s.store(to); err != nil {
 			return err
 		}
-		if err := dst.Put(ctx, objectKey(id), ctype, data); err != nil {
+		if err := dst.Put(ctx, ObjectKey(id), ctype, data); err != nil {
 			return fmt.Errorf("write to %s: %w", to, err)
 		}
 		// Read the new copy back before anything points at it, so a cut
 		// or damaged upload never costs the only good copy.
-		if err := verify(ctx, dst, objectKey(id), sum); err != nil {
-			_ = dst.Delete(ctx, objectKey(id))
+		if err := verify(ctx, dst, ObjectKey(id), sum); err != nil {
+			_ = dst.Delete(ctx, ObjectKey(id))
 			return fmt.Errorf("check the copy in %s: %w", to, err)
 		}
 	}
@@ -90,14 +90,14 @@ func (s Service) Move(ctx context.Context, db identity.DB, id, from, to string) 
 	}
 	if err != nil {
 		if dst != nil {
-			_ = dst.Delete(ctx, objectKey(id))
+			_ = dst.Delete(ctx, ObjectKey(id))
 		}
 		return err
 	}
 	if from != BackendDB {
 		if src, err := s.store(from); err == nil {
 			// A leftover old copy is harmless: no row points at it.
-			_ = src.Delete(ctx, objectKey(id))
+			_ = src.Delete(ctx, ObjectKey(id))
 		}
 	}
 	return nil

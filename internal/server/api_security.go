@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/clbi/prowiki/internal/audit"
 	"github.com/clbi/prowiki/internal/db"
@@ -46,8 +47,6 @@ type securityEvent struct {
 	Details    json.RawMessage `json:"details"`
 }
 
-var securityCategories = map[string]bool{"attack": true, "auth": true, "upload": true, "access": true, "admin": true}
-
 func (a *api) handleSecurityEvents(w http.ResponseWriter, r *http.Request) {
 	if _, ok := requireSuperadmin(w, r); !ok {
 		return
@@ -60,7 +59,7 @@ func (a *api) handleSecurityEvents(w http.ResponseWriter, r *http.Request) {
 		return fmt.Sprintf("$%d", len(args))
 	}
 	if c := q.Get("category"); c != "" {
-		if !securityCategories[c] {
+		if !security.ValidCategory(c) {
 			httpx.WriteError(w, http.StatusBadRequest, "invalid", "unknown category")
 			return
 		}
@@ -72,19 +71,15 @@ func (a *api) handleSecurityEvents(w http.ResponseWriter, r *http.Request) {
 			httpx.WriteError(w, http.StatusBadRequest, "invalid", "severity must be info, low, medium or high")
 			return
 		}
-		var allowed []string
-		for _, sev := range []security.Severity{security.SeverityInfo, security.SeverityLow, security.SeverityMedium, security.SeverityHigh} {
-			if security.Rank(sev) >= rank {
-				allowed = append(allowed, string(sev))
-			}
-		}
+		allowed := security.AtLeast(security.Severity(s))
 		where = append(where, "e.severity = ANY("+arg(allowed)+")")
 	}
 	if ip := strings.TrimSpace(q.Get("ip")); ip != "" {
 		where = append(where, "e.ip = "+arg(ip))
 	}
 	if u := q.Get("actor"); u != "" {
-		if !validUUID(u) {
+		var id pgtype.UUID
+		if id.Scan(u) != nil {
 			httpx.WriteError(w, http.StatusBadRequest, "invalid", "actor must be a user id")
 			return
 		}
@@ -161,8 +156,8 @@ func (a *api) handleSecurityEvents(w http.ResponseWriter, r *http.Request) {
 
 	// Counts for the last 24 hours, by category and severity, unfiltered.
 	summary := map[string]map[string]int{}
-	for c := range securityCategories {
-		summary[c] = map[string]int{}
+	for _, c := range security.Categories {
+		summary[string(c)] = map[string]int{}
 	}
 	srows, err := a.pool.Query(ctx, `
 		SELECT category, severity, count(*) FROM security_events
@@ -188,24 +183,6 @@ func (a *api) handleSecurityEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"events": nonNil(events), "nextBefore": next, "last24h": summary})
-}
-
-func validUUID(s string) bool {
-	if len(s) != 36 {
-		return false
-	}
-	for i, c := range s {
-		switch {
-		case i == 8 || i == 13 || i == 18 || i == 23:
-			if c != '-' {
-				return false
-			}
-		case (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'):
-		default:
-			return false
-		}
-	}
-	return true
 }
 
 // Timeline ranges: how far back and the width of each bar.

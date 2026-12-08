@@ -279,8 +279,7 @@ func (a *api) handleAllowGroup(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// handleSpaceTemplates lists the management system templates a new space
-// can start from (G-11).
+// handleSpaceTypes lists the space types the caller may create.
 func (a *api) handleSpaceTypes(w http.ResponseWriter, r *http.Request) {
 	p, ok := requireUser(w, r)
 	if !ok {
@@ -289,6 +288,8 @@ func (a *api) handleSpaceTypes(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"types": spacetypes.Offered(a.sys.Current().DisabledSpaceTypes, p.User.IsSuperadmin())})
 }
 
+// handleSpaceTemplates lists the management system templates a new space
+// can start from (G-11).
 func (a *api) handleSpaceTemplates(w http.ResponseWriter, r *http.Request) {
 	if _, ok := requireUser(w, r); !ok {
 		return
