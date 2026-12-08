@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/clbi/prowiki/internal/auth"
 	"github.com/clbi/prowiki/internal/identity"
 )
@@ -69,28 +67,42 @@ func RequireCRM(r Role, a CRMAction) error {
 
 // BestCRMRole returns the principal's highest role in any active CRM space,
 // or RoleNone when they reach none. Tool lists use it to decide which CRM
-// tools to offer; each call still checks the role in its own space.
+// tools to offer; each call still checks the role in its own space. It
+// gives the same answer as the highest SpaceRole over those spaces, in one
+// query.
 func BestCRMRole(ctx context.Context, db identity.DB, p auth.Principal) (Role, error) {
 	if p.User.ID == "" {
 		return RoleNone, nil
 	}
 	filter, args := SpaceFilter(p, "s", 1)
-	rows, err := db.Query(ctx, `SELECT s.id FROM spaces s WHERE s.type = $1 AND `+ActiveSpace("s")+` AND `+filter,
-		append([]any{CRMSpaceType}, args...)...)
-	if err != nil {
+	rank := `0`
+	if !p.User.IsAdmin() {
+		// SpaceFilter already leaves out spaces the principal is denied or
+		// not a member of; rank is their best grant there.
+		rank = `(SELECT max(CASE m.role WHEN 'admin' THEN 3 WHEN 'editor' THEN 2 ELSE 1 END) FROM space_members m
+			WHERE m.space_id = s.id AND ((m.principal_type = 'user' AND m.principal_id = $2) OR
+			(m.principal_type = 'group' AND m.principal_id = ANY($3::uuid[]))))`
+	}
+	var found bool
+	var best *int
+	err := db.QueryRow(ctx, `SELECT count(*) > 0, max(`+rank+`) FROM spaces s WHERE s.type = $1 AND `+ActiveSpace("s")+` AND `+filter,
+		append([]any{CRMSpaceType}, args...)...).Scan(&found, &best)
+	switch {
+	case err != nil:
 		return RoleNone, err
+	case !found:
+		return RoleNone, nil
+	case p.User.IsAdmin():
+		return effective(p, RoleAdmin), nil
 	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return RoleNone, err
+	r := RoleViewer
+	switch {
+	case best == nil:
+		return RoleNone, nil
+	case *best == 3:
+		r = RoleAdmin
+	case *best == 2:
+		r = RoleEditor
 	}
-	best := RoleNone
-	for _, id := range ids {
-		r, err := SpaceRole(ctx, db, p, id)
-		if err != nil {
-			return RoleNone, err
-		}
-		best = max(best, r)
-	}
-	return best, nil
+	return effective(p, r), nil
 }

@@ -6267,16 +6267,17 @@ components:
 
     CrmErasureCounts:
       type: object
-      required: [activitiesDeleted, linksRemoved, textsScrubbed, auditEntriesRedacted]
+      required: [activitiesDeleted, linksRemoved, textsScrubbed, assistantRunsScrubbed, auditEntriesRedacted]
       properties:
         activitiesDeleted: { type: integer, description: "Activities only about the contact, deleted with them" }
         linksRemoved: { type: integer, description: "Deals and shared activities unlinked from the contact" }
-        textsScrubbed: { type: integer, description: "Records whose text had the name, email or phone replaced" }
+        textsScrubbed: { type: integer, description: "CRM records whose text had the name, email or phone replaced" }
+        assistantRunsScrubbed: { type: integer, description: "Assistant runs whose prompt or tool calls had the name, email or phone replaced" }
         auditEntriesRedacted: { type: integer, description: "Audit entries redacted" }
 
     CrmErasure:
       type: object
-      required: [id, caseReference, requestItem, erasedBy, erasedAt, activitiesDeleted, linksRemoved, textsScrubbed, auditEntriesRedacted]
+      required: [id, caseReference, requestItem, erasedBy, erasedAt, activitiesDeleted, linksRemoved, textsScrubbed, assistantRunsScrubbed, auditEntriesRedacted]
       properties:
         id: { type: string, format: uuid }
         caseReference: { type: string }
@@ -6293,6 +6294,7 @@ components:
         activitiesDeleted: { type: integer }
         linksRemoved: { type: integer }
         textsScrubbed: { type: integer }
+        assistantRunsScrubbed: { type: integer }
         auditEntriesRedacted: { type: integer }
 
     CrmDealStatus:
