@@ -145,13 +145,24 @@ func UpdateUser(ctx context.Context, db DB, id string, p UserPatch) (User, error
 		}
 	}
 	action := "user.update"
-	switch {
-	case before.Status != after.Status && after.Status == "disabled":
-		action = "user.disable"
-	case before.Status != after.Status:
-		action = "user.enable"
-	case before.GlobalRole != after.GlobalRole:
+	if a := StatusAction(before.Status == "active", after.Status == "active"); a != "" {
+		action = a
+	} else if before.GlobalRole != after.GlobalRole {
 		action = "user.role_change"
 	}
 	return after, audit.Record(ctx, db, audit.Entry{Action: action, ObjectType: "user", ObjectID: id, Before: before, After: after})
+}
+
+// StatusAction names the audit action for a change of a user's active
+// state: "user.disable", "user.enable", or "" when it did not change.
+// Every path that disables or enables users uses it, so deprovisioning
+// reaches the security log under the same name.
+func StatusAction(wasActive, isActive bool) string {
+	switch {
+	case wasActive && !isActive:
+		return "user.disable"
+	case !wasActive && isActive:
+		return "user.enable"
+	}
+	return ""
 }
