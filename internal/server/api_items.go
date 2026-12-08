@@ -2,23 +2,18 @@ package server
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strconv"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/clbi/prowiki/internal/auth"
 	"github.com/clbi/prowiki/internal/authz"
-	"github.com/clbi/prowiki/internal/controls"
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/identity"
 	"github.com/clbi/prowiki/internal/items"
-	"github.com/clbi/prowiki/internal/query"
-	"github.com/clbi/prowiki/internal/risks"
-	"github.com/clbi/prowiki/internal/support"
+	"github.com/clbi/prowiki/internal/views"
 )
 
 func (a *api) itemRoutes(mux *http.ServeMux) {
@@ -206,118 +201,65 @@ func (a *api) handleDeleteType(w http.ResponseWriter, r *http.Request) {
 
 // ---- items ----
 
-const (
-	defaultItemLimit = 200
-	maxItemLimit     = 1000
-)
-
 // handleQueryItems runs a query over the items the caller can see, in one
 // space (/spaces/{key}/items) or all spaces (/items).
 func (a *api) handleQueryItems(w http.ResponseWriter, r *http.Request) {
-	_, list, truncated, ok := a.queryItems(w, r, "", defaultItemLimit)
+	_, list, truncated, ok := a.queryItems(w, r, "", items.DefaultLimit)
 	if !ok {
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": nonNil(list), "truncated": truncated})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": list, "truncated": truncated})
 }
 
 // queryItems runs the q parameter over the items the caller can see, in the
 // space named by the path or the space parameter, or in all spaces. extra is
-// an SQL condition on i (items) that takes no arguments.
+// an SQL condition on i (items) that takes no arguments. On failure it has
+// written the response.
 func (a *api) queryItems(w http.ResponseWriter, r *http.Request, extra string, limit int) (auth.Principal, []items.Item, bool, bool) {
+	p, q, ok := a.itemQuery(w, r, extra)
+	if !ok {
+		return p, nil, false, false
+	}
+	q.Limit = limit
 	if v := r.URL.Query().Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 {
 			httpx.WriteError(w, http.StatusBadRequest, "invalid", "limit must be a positive number")
-			return auth.Principal{}, nil, false, false
+			return p, nil, false, false
 		}
-		limit = min(n, maxItemLimit)
+		q.Limit = n
 	}
-	sc, ok := a.itemScope(w, r, extra)
-	if !ok {
-		return sc.p, nil, false, false
-	}
-	order := sc.orderBy
-	if order == "" {
-		order = "i.updated_at DESC"
-	}
-	rows, err := a.pool.Query(r.Context(), items.SelectSQL(false)+" WHERE "+sc.where+" ORDER BY "+order+
-		", i.id LIMIT "+strconv.Itoa(limit+1), sc.args...)
+	list, truncated, err := items.As(p).List(r.Context(), a.pool, q)
 	if err != nil {
-		a.fail(w, r, err)
-		return sc.p, nil, false, false
+		a.failQuery(w, r, err)
+		return p, nil, false, false
 	}
-	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (items.Item, error) { return items.ScanItem(r) })
-	if err != nil {
-		a.fail(w, r, err)
-		return sc.p, nil, false, false
-	}
-	truncated := len(list) > limit
-	if truncated {
-		list = list[:limit]
-	}
-	if err := sc.caller.Redact(r.Context(), a.pool, list); err != nil {
-		a.fail(w, r, err)
-		return sc.p, nil, false, false
-	}
-	return sc.p, list, truncated, true
+	return p, list, truncated, true
 }
 
-// itemScope is the compiled q parameter together with the permission
-// filter: where selects exactly the items the caller may see that match.
-type itemScope struct {
-	p       auth.Principal
-	where   string // SQL condition on the aliases of items.SelectSQL
-	args    []any
-	orderBy string // from ORDER BY in the query; may be empty
-	caller  *items.Caller
-}
-
-// itemScope resolves the space (path key or space parameter, else all
-// spaces), the caller and the q parameter. On failure it has written the
-// response.
-func (a *api) itemScope(w http.ResponseWriter, r *http.Request, extra string) (itemScope, bool) {
-	var sc itemScope
-	var spaceID string
+// itemQuery resolves the space (path key or space parameter, else all
+// spaces) and the q parameter. On failure it has written the response.
+func (a *api) itemQuery(w http.ResponseWriter, r *http.Request, extra string) (auth.Principal, items.Query, bool) {
+	q := items.Query{Text: r.URL.Query().Get("q"), Extra: extra}
 	if r.PathValue("key") != "" || r.URL.Query().Get("space") != "" {
 		if r.PathValue("key") == "" {
 			r.SetPathValue("key", r.URL.Query().Get("space"))
 		}
-		pr, sp, _, ok := a.loadSpace(w, r, authz.ViewSpace)
-		if !ok {
-			return sc, false
-		}
-		sc.p, spaceID = pr, sp.ID
-	} else {
-		var ok bool
-		if sc.p, ok = requireUser(w, r); !ok {
-			return sc, false
-		}
+		p, sp, _, ok := a.loadSpace(w, r, authz.ViewSpace)
+		q.SpaceID = sp.ID
+		return p, q, ok
 	}
-	sc.caller = items.As(sc.p)
-	where, args := sc.caller.Visible(items.Scope{SpaceID: spaceID})
-	if extra != "" {
-		where += " AND (" + extra + ")"
+	p, ok := requireUser(w, r)
+	return p, q, ok
+}
+
+// failQuery writes a query that does not parse as 400 invalid_query.
+func (a *api) failQuery(w http.ResponseWriter, r *http.Request, err error) {
+	if items.IsQueryError(err) {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_query", err.Error())
+		return
 	}
-	hidden, err := sc.caller.HiddenByField(r.Context(), a.pool)
-	if err != nil {
-		a.fail(w, r, err)
-		return sc, false
-	}
-	q, err := query.Compile(r.URL.Query().Get("q"), query.Env{UserID: sc.p.User.ID, Now: time.Now(), ArgOffset: len(args), HiddenFields: hidden})
-	if err != nil {
-		var qe *query.Error
-		if errors.As(err, &qe) {
-			httpx.WriteError(w, http.StatusBadRequest, "invalid_query", qe.Error())
-			return sc, false
-		}
-		a.fail(w, r, err)
-		return sc, false
-	}
-	sc.where = where + " AND (" + q.Where + ")"
-	sc.args = append(args, q.Args...)
-	sc.orderBy = q.OrderBy
-	return sc, true
+	a.fail(w, r, err)
 }
 
 func (a *api) handleCreateItem(w http.ResponseWriter, r *http.Request) {
@@ -371,39 +313,6 @@ func (a *api) loadItem(w http.ResponseWriter, r *http.Request, action authz.Acti
 	return p, o.Item, o.Role, true
 }
 
-type nextStatus struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Category string `json:"category"`
-	Label    string `json:"label"`
-}
-
-type itemView struct {
-	Item        items.Item     `json:"item"`
-	Type        items.ItemType `json:"type"`
-	Statuses    []items.Status `json:"statuses"`
-	Transitions []nextStatus   `json:"transitions"`
-	Children    []items.Item   `json:"children"`
-	Links       []items.Link   `json:"links"`
-	CanEdit     bool           `json:"canEdit"`
-	MyRole      authz.Role     `json:"myRole"`
-	// Users referred to by user-type custom fields, by id.
-	FieldUsers map[string]*items.UserRef `json:"fieldUsers"`
-	// Links to GitLab branches, merge requests, commits and pipelines.
-	ExternalLinks []items.ExternalLink `json:"externalLinks"`
-	// Whether the caller watches the item, and how many users do.
-	Watching bool `json:"watching"`
-	Watchers int  `json:"watchers"`
-	// Risk assessment, for items of risk types.
-	Risk *risks.View `json:"risk,omitempty"`
-	// Controls linked to the item (mitigating a risk, or with the item as evidence).
-	Controls []controls.ControlRef `json:"controls"`
-	// Restricted is set when the item or its type is limited to some users and groups.
-	Restricted bool `json:"restricted"`
-	// Support is set for support tickets: the item shows its email conversation.
-	Support bool `json:"support"`
-}
-
 func (a *api) handleGetItem(w http.ResponseWriter, r *http.Request) {
 	p, it, role, ok := a.loadItem(w, r, authz.ViewSpace)
 	if !ok {
@@ -413,128 +322,12 @@ func (a *api) handleGetItem(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) writeItem(w http.ResponseWriter, r *http.Request, p auth.Principal, id string, role authz.Role) {
-	ctx := r.Context()
-	it, err := items.Get(ctx, a.pool, id)
+	v, err := views.Item(r.Context(), a.pool, p, id, role)
 	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	typ, err := items.GetType(ctx, a.pool, it.SpaceID, it.TypeID)
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	wf, err := items.GetWorkflow(ctx, a.pool, typ.WorkflowID)
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	next := []nextStatus{}
-	for _, s := range wf.Statuses {
-		if s.ID == it.StatusID {
-			continue
-		}
-		if t, ok := wf.Allowed(it.StatusName, s.Name); ok {
-			label := t.Name
-			if label == "" {
-				label = s.Name
-			}
-			next = append(next, nextStatus{ID: s.ID, Name: s.Name, Category: s.Category, Label: label})
-		}
-	}
-	caller := items.As(p)
-	childFilter, childArgs := caller.Visible(items.Scope{ArgOffset: 1, IncludeArchived: true})
-	children, err := items.Children(ctx, a.pool, it.ID, childFilter, childArgs)
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	filter, args := caller.Visible(items.Scope{Item: "o", ArgOffset: 1, IncludeArchived: true})
-	links, err := items.Links(ctx, a.pool, it.ID, filter, args)
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	fieldUsers, err := items.FieldUsers(ctx, a.pool, typ, it)
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	external, err := items.ExternalLinks(ctx, a.pool, it.ID)
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	watching, watchers, err := items.Watching(ctx, a.pool, it, p.User.ID)
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	var risk *risks.View
-	if typ.Risk {
-		m, err := risks.GetMatrix(ctx, a.pool)
-		if err != nil {
-			a.fail(w, r, err)
-			return
-		}
-		rk, err := risks.Get(ctx, a.pool, m, it.ID)
-		if err != nil {
-			a.fail(w, r, err)
-			return
-		}
-		v := risks.ViewOf(p, role, m, rk)
-		risk = &v
-	}
-	ctrlFilter, ctrlArgs := authz.SpaceFilter(p, "s", 0)
-	linkedControls, err := controls.ForItem(ctx, a.pool, it.ID, ctrlFilter, ctrlArgs)
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	hidden, err := caller.Hidden(ctx, a.pool)
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	var restricted bool
-	if err := a.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM item_restrictions WHERE item_id = $1 OR type_id = $2)`, it.ID, it.TypeID).Scan(&restricted); err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	isSupport, err := support.IsSupportItem(ctx, a.pool, it)
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	one := []items.Item{it}
-	if err := caller.Redact(ctx, a.pool, one); err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	it = one[0]
-	if err := caller.Redact(ctx, a.pool, children); err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	if keys := hidden[typ.ID]; len(keys) > 0 {
-		defs := []items.FieldDef{}
-		for _, f := range typ.Fields {
-			if !keys[f.Key] {
-				defs = append(defs, f)
-			}
-		}
-		typ.Fields = defs
-		if fieldUsers, err = items.FieldUsers(ctx, a.pool, typ, it); err != nil {
-			a.fail(w, r, err)
-			return
-		}
-	}
-	httpx.WriteJSON(w, http.StatusOK, itemView{
-		Watching: watching, Watchers: watchers, Risk: risk, Controls: nonNil(linkedControls), Restricted: restricted, Support: isSupport,
-		Item: it, Type: typ, Statuses: wf.Statuses, Transitions: next,
-		Children: nonNil(children), Links: nonNil(links),
-		CanEdit: role.Allows(authz.EditContent), MyRole: role, FieldUsers: fieldUsers, ExternalLinks: nonNil(external),
-	})
+	httpx.WriteJSON(w, http.StatusOK, v)
 }
 
 func (a *api) handleUpdateItem(w http.ResponseWriter, r *http.Request) {

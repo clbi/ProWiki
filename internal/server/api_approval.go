@@ -10,6 +10,7 @@ import (
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/pages"
+	"github.com/clbi/prowiki/internal/views"
 )
 
 // Page approval (G-12).
@@ -43,39 +44,17 @@ func (a *api) saveOrSubmit(r *http.Request, tx pgx.Tx, id, userID string, e page
 	return err
 }
 
-func (a *api) approvalView(r *http.Request, pg pages.Page, acc authz.PageAccess) (pageApproval, error) {
-	var v pageApproval
-	var err error
-	if v.Approval, err = pages.GetApproval(r.Context(), a.pool, pg); err != nil {
-		return v, err
-	}
-	p, ok := auth.PrincipalFrom(r.Context())
-	if !ok {
-		return v, nil
-	}
-	v.CanManage = acc.CanEdit && (acc.SpaceRole >= authz.RoleAdmin || p.User.IsAdmin())
-	if v.CanApprove, err = pages.CanApprove(r.Context(), a.pool, pg, p.User.ID, p.User.IsAdmin()); err != nil {
-		return v, err
-	}
-	v.CanApprove = v.CanApprove && !acc.Archived // archived spaces are read-only
-	// Only those who edit or approve see that a draft exists.
-	if !acc.CanEdit && !v.CanApprove {
-		v.Draft = nil
-	}
-	return v, nil
-}
-
-func (a *api) loadApprovalPage(w http.ResponseWriter, r *http.Request) (auth.Principal, pages.Page, authz.PageAccess, pageApproval, bool) {
+func (a *api) loadApprovalPage(w http.ResponseWriter, r *http.Request) (auth.Principal, pages.Page, authz.PageAccess, views.ApprovalView, bool) {
 	p, acc, ok := a.loadPage(w, r, false)
 	if !ok {
-		return p, pages.Page{}, acc, pageApproval{}, false
+		return p, pages.Page{}, acc, views.ApprovalView{}, false
 	}
 	pg, err := pages.Get(r.Context(), a.pool, r.PathValue("id"))
 	if err != nil {
 		a.fail(w, r, err)
-		return p, pg, acc, pageApproval{}, false
+		return p, pg, acc, views.ApprovalView{}, false
 	}
-	v, err := a.approvalView(r, pg, acc)
+	v, err := views.Approval(r.Context(), a.pool, p, pg, acc)
 	if err != nil {
 		a.fail(w, r, err)
 		return p, pg, acc, v, false
