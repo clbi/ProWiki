@@ -347,6 +347,39 @@ export type CrmDealInput = {
 
 export type CrmDealStatus = 'open' | 'won' | 'lost'
 
+export type CrmErasure = {
+  id: string
+  caseReference: string
+  requestItem: {
+    id: string
+    key: string
+  } | null
+  erasedBy: UserRef | null
+  erasedAt: string
+  activitiesDeleted: number
+  linksRemoved: number
+  textsScrubbed: number
+  auditEntriesRedacted: number
+}
+
+export type CrmErasureCounts = {
+  /** Activities only about the contact, deleted with them */
+  activitiesDeleted: number
+  /** Deals and shared activities unlinked from the contact */
+  linksRemoved: number
+  /** Records whose text had the name, email or phone replaced */
+  textsScrubbed: number
+  /** Audit entries redacted */
+  auditEntriesRedacted: number
+}
+
+export type CrmErasureInput = {
+  /** Identifies the data subject request, such as a ticket number. Do not name the person. */
+  caseReference: string
+  /** Key of the item that tracks the request, such as PIMS-12 */
+  requestItem?: string
+}
+
 export type CrmOrganization = {
   id: string
   name: string

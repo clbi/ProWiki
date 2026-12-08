@@ -14,6 +14,7 @@ import {
   Meta,
   OrgForm,
 } from '../components/CrmBits'
+import { EraseContactDialog } from '../components/CrmErasure'
 import { crmKeys, kindIcon, stagesQuery, useCrm, useCrmMutation, useCrmRole } from '../lib/crmData'
 import { Button, ErrorText, Input, Select } from '../components/ui'
 import { api } from '../lib/api'
@@ -779,6 +780,7 @@ export function CrmContactScreen({ id }: { id: string }) {
   const nav = useNavigate()
   const contact = useQuery({ queryKey: ['crm', 'contact', id], queryFn: () => api<CrmContact>(`${base}/contacts/${id}`) })
   const [editing, setEditing] = useState(false)
+  const [erasing, setErasing] = useState(false)
   const del = useCrmMutation(() => api<void>(`${base}/contacts/${id}`, { method: 'DELETE' }), () => nav({ to: base + '/contacts' }))
   const c = contact.data
   if (!c) return <CrmShell tab="contacts">{contact.error ? <ErrorText error={contact.error} /> : null}</CrmShell>
@@ -807,6 +809,7 @@ export function CrmContactScreen({ id }: { id: string }) {
         </div>
       </div>
       <ErrorText error={del.error} />
+      {erasing && <EraseContactDialog contact={c} onClose={() => setErasing(false)} onErased={() => nav({ to: base + '/erasures' })} />}
       <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
         <aside className="space-y-6">
           {editing ? (
@@ -823,9 +826,14 @@ export function CrmContactScreen({ id }: { id: string }) {
                     Edit
                   </Button>
                   {crmAllows(role, 'manager') && (
-                    <Button variant="danger" onClick={() => confirm(`Delete ${c.name}? Their deals stay.`) && del.mutate(undefined)}>
-                      Delete
-                    </Button>
+                    <>
+                      <Button variant="danger" onClick={() => confirm(`Delete ${c.name}? Their deals stay.`) && del.mutate(undefined)}>
+                        Delete
+                      </Button>
+                      <Button variant="secondary" onClick={() => setErasing(true)} title="GDPR right to erasure">
+                        Erase personal data
+                      </Button>
+                    </>
                   )}
                 </div>
               )}
