@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -103,10 +104,16 @@ func NewRequest(r *http.Request, requestID string) Request {
 	}
 }
 
+// OnFly reports whether ProWiki runs on Fly.io, whose proxy sets
+// Fly-Client-IP. Elsewhere that header comes from the client and is
+// ignored, so nobody can pick the address that gets logged or blocked.
+var OnFly = os.Getenv("FLY_APP_NAME") != ""
+
 // ClientIP returns the address of the client. Behind a reverse proxy on a
-// private or loopback address (as on Fly.io), it trusts the proxy's
-// Fly-Client-IP or the last X-Forwarded-For entry; a client connecting
-// directly cannot spoof its address with these headers.
+// private or loopback address it trusts the last X-Forwarded-For entry,
+// which the proxy itself appends (Caddy, AWS ALB, Azure Container Apps),
+// and on Fly.io the proxy's Fly-Client-IP. A client connecting directly
+// cannot spoof its address with these headers.
 func ClientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
@@ -116,8 +123,10 @@ func ClientIP(r *http.Request) string {
 	if ip == nil || !(ip.IsPrivate() || ip.IsLoopback()) {
 		return host
 	}
-	if v := strings.TrimSpace(r.Header.Get("Fly-Client-IP")); net.ParseIP(v) != nil {
-		return v
+	if OnFly {
+		if v := strings.TrimSpace(r.Header.Get("Fly-Client-IP")); net.ParseIP(v) != nil {
+			return v
+		}
 	}
 	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
 		parts := strings.Split(xff, ",")

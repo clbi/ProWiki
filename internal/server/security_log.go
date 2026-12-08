@@ -119,13 +119,41 @@ func (a *api) logSecurity(r *http.Request, ev security.Event) {
 func blockAddresses(list *security.Blocklist) middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if req, ok := security.RequestFrom(r.Context()); ok && req.IP != "" && list.Blocked(r.Context(), req.IP) {
+			if blockedIP(r, list) {
 				if p, ok := auth.PrincipalFrom(r.Context()); !ok || !p.User.IsSuperadmin() {
-					httpx.WriteError(w, http.StatusForbidden, "blocked", "requests from your address are blocked for now")
+					writeBlocked(w)
 					return
 				}
 			}
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// blockBeforeAuth refuses requests from a blocked address before
+// authentication looks at them, so a blocked address cannot keep guessing
+// tokens or fill the security log with failed attempts. Only requests with
+// a session cookie go on, because a signed-in superadmin passes the block;
+// blockAddresses refuses everyone else once the session is known.
+func blockBeforeAuth(list *security.Blocklist) middleware {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if blockedIP(r, list) {
+				if c, err := r.Cookie(auth.SessionCookie); err != nil || c.Value == "" || r.Header.Get("Authorization") != "" {
+					writeBlocked(w)
+					return
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+func blockedIP(r *http.Request, list *security.Blocklist) bool {
+	req, ok := security.RequestFrom(r.Context())
+	return ok && req.IP != "" && list.Blocked(r.Context(), req.IP)
+}
+
+func writeBlocked(w http.ResponseWriter) {
+	httpx.WriteError(w, http.StatusForbidden, "blocked", "requests from your address are blocked for now")
 }

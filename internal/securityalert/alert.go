@@ -14,7 +14,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/clbi/prowiki/internal/db"
-	"github.com/clbi/prowiki/internal/jobs"
 	"github.com/clbi/prowiki/internal/notify"
 	"github.com/clbi/prowiki/internal/security"
 	"github.com/clbi/prowiki/internal/sysconfig"
@@ -59,25 +58,47 @@ func Check(ctx context.Context, pool *pgxpool.Pool, v sysconfig.Values, blocklis
 	if err != nil {
 		return nil, err
 	}
+	raised := found[:0]
 	for i := range found {
-		a := &found[i]
-		err := db.WithTx(ctx, pool, func(tx pgx.Tx) error { return raise(ctx, tx, v, window, a) })
+		a := found[i]
+		var ok bool
+		err := db.WithTx(ctx, pool, func(tx pgx.Tx) error {
+			var err error
+			ok, err = raise(ctx, tx, v, window, &a)
+			return err
+		})
 		if err != nil {
-			return found[:i], fmt.Errorf("security alert for %s: %w", a.IP, err)
+			return raised, fmt.Errorf("security alert for %s: %w", a.IP, err)
 		}
+		if !ok {
+			continue
+		}
+		raised = append(raised, a)
 		if a.Blocked && blocklist != nil {
 			blocklist.Invalidate()
 		}
 	}
-	return found, nil
+	return raised, nil
 }
 
-func raise(ctx context.Context, tx pgx.Tx, v sysconfig.Values, window time.Duration, a *Alert) error {
+// raise alerts on a.IP unless another replica just did. It reports whether
+// it raised the alert.
+func raise(ctx context.Context, tx pgx.Tx, v sysconfig.Values, window time.Duration, a *Alert) (bool, error) {
+	// Every replica runs Check; the lock and the second look make sure only
+	// one of them alerts and notifies about an address.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('prowiki.security_alert:' || $1))`, a.IP); err != nil {
+		return false, err
+	}
+	var done bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM security_events WHERE event = 'security.alert' AND ip = $1
+		AND occurred_at > now() - make_interval(secs => $2))`, a.IP, window.Seconds()).Scan(&done); err != nil || done {
+		return false, err
+	}
 	summary := fmt.Sprintf("%d suspicious events from %s in %d minutes (%s)", a.Count, a.IP, v.SecurityAlertWindowMinutes, strings.Join(a.Events, ", "))
 	if v.SecurityAutoBlock && security.Blockable(a.IP) {
 		until := time.Now().Add(time.Duration(v.SecurityBlockMinutes) * time.Minute)
 		if _, err := security.SetBlock(ctx, tx, a.IP, summary, until, true, nil); err != nil {
-			return err
+			return false, err
 		}
 		a.Blocked = true
 	}
@@ -88,36 +109,7 @@ func raise(ctx context.Context, tx pgx.Tx, v sysconfig.Values, window time.Durat
 	if err := security.Log(ctx, tx, security.Event{Category: security.CategoryAttack, Event: "security.alert", Severity: security.SeverityHigh,
 		Message: msg, ActorType: "system", IP: a.IP,
 		Details: map[string]any{"count": a.Count, "events": a.Events, "windowMinutes": v.SecurityAlertWindowMinutes, "blocked": a.Blocked}}); err != nil {
-		return err
+		return false, err
 	}
-	return notifySuperadmins(ctx, tx, "Security alert: "+a.IP, msg, "/settings/security?ip="+a.IP)
-}
-
-// notifySuperadmins sends a security notification to every active
-// superadmin, queueing an email for those who want instant email.
-func notifySuperadmins(ctx context.Context, tx pgx.Tx, title, body, link string) error {
-	rows, err := tx.Query(ctx, `
-		INSERT INTO notifications (user_id, kind, title, body, link)
-		SELECT id, $1, $2, $3, $4 FROM users WHERE global_role = 'superadmin' AND status = 'active'
-		RETURNING id, coalesce((SELECT email FROM notification_settings s WHERE s.user_id = notifications.user_id), 'instant')`,
-		notify.KindSecurity, title, security.Truncate(body, 500), link)
-	if err != nil {
-		return err
-	}
-	type sent struct{ id, mode string }
-	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (sent, error) {
-		var s sent
-		return s, r.Scan(&s.id, &s.mode)
-	})
-	if err != nil {
-		return err
-	}
-	for _, s := range list {
-		if s.mode == notify.EmailInstant {
-			if err := jobs.Enqueue(ctx, tx, notify.JobEmail, map[string]string{"id": s.id}); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
+	return true, notify.Superadmins(ctx, tx, notify.KindSecurity, "Security alert: "+a.IP, msg, "/settings/security?ip="+a.IP)
 }

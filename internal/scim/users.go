@@ -374,7 +374,15 @@ func (h *Handler) updateUser(r *http.Request, id string) (user, error) {
 		if before.Email == u.Email && before.DisplayName == u.DisplayName && before.Active == u.Active && before.ExternalID == u.ExternalID {
 			return nil
 		}
-		return audit.Record(ctx, tx, audit.Entry{Action: "user.update", ObjectType: "user", ObjectID: u.ID, Before: before, After: u,
+		// Deprovisioning usually arrives as active:false, not DELETE; name it
+		// so the security log records who lost access.
+		action := "user.update"
+		if before.Active && !u.Active {
+			action = "user.disable"
+		} else if !before.Active && u.Active {
+			action = "user.enable"
+		}
+		return audit.Record(ctx, tx, audit.Entry{Action: action, ObjectType: "user", ObjectID: u.ID, Before: before, After: u,
 			Metadata: map[string]any{"provisioning": tokenName(ctx)}})
 	})
 	return u, err

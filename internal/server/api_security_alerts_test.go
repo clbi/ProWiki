@@ -140,6 +140,26 @@ func TestSecurityAlertsAndBlocks(t *testing.T) {
 	if code := anon.from("198.51.100.99", "GET", "/api/v1/meta", ""); code != http.StatusOK {
 		t.Fatalf("other address: %d", code)
 	}
+	// Token guesses from a blocked address are refused before they are
+	// checked, so they are not logged.
+	var before int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM security_events WHERE ip = $1 AND event = 'auth.invalid_token'`, attacker).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range []string{"Bearer pw_guess", "Basic Zm9vOmJhcg=="} {
+		r := httptest.NewRequest("GET", "/api/v1/me", nil)
+		r.RemoteAddr = net.JoinHostPort(attacker, "5555")
+		r.Header.Set("Authorization", h)
+		rec := httptest.NewRecorder()
+		root.h.ServeHTTP(rec, r)
+		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "blocked") {
+			t.Fatalf("token from blocked address: %d %s", rec.Code, rec.Body)
+		}
+	}
+	var after int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM security_events WHERE ip = $1 AND event = 'auth.invalid_token'`, attacker).Scan(&after); err != nil || after != before {
+		t.Fatalf("token guesses from a blocked address were logged: %d -> %d (%v)", before, after, err)
+	}
 
 	root.do("GET", "/api/v1/security/overview", "", &ov)
 	if len(ov.Blocks) != 1 || ov.Blocks[0].IP != attacker || !ov.Blocks[0].Automatic || len(ov.TopAddresses) == 0 ||
@@ -187,6 +207,12 @@ func TestSecurityAlertsAndBlocks(t *testing.T) {
 	}
 	if code := anon.from(attacker, "GET", "/api/v1/meta", ""); code != http.StatusOK {
 		t.Fatalf("after unblock: %d", code)
+	}
+
+	// Manual blocks are in the audit log too.
+	var audited int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action IN ('ip.block', 'ip.unblock')`).Scan(&audited); err != nil || audited != 2 {
+		t.Fatalf("audited blocks: %d %v", audited, err)
 	}
 
 	// Blocks and alerts are in the security log.

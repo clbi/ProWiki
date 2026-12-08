@@ -90,13 +90,8 @@ func LogAdmin(ctx context.Context, db Execer, c AdminChange) error {
 		return nil
 	}
 	sev := a.severity
-	if c.Action == "user.role_change" || c.Action == "user.create" {
-		var after struct {
-			GlobalRole string `json:"globalRole"`
-		}
-		if json.Unmarshal(c.After, &after) == nil && (after.GlobalRole == "admin" || after.GlobalRole == "superadmin") {
-			sev = SeverityHigh
-		}
+	if c.ObjectType == "user" && promotesToAdmin(c.Before, c.After) {
+		sev = SeverityHigh
 	}
 	details := map[string]any{"action": c.Action, "objectType": c.ObjectType, "objectId": c.ObjectID}
 	if c.SpaceID != nil {
@@ -113,6 +108,22 @@ func LogAdmin(ctx context.Context, db Execer, c AdminChange) error {
 	}
 	return Log(ctx, db, Event{Category: CategoryAdmin, Event: c.Action, Severity: sev, Message: a.message,
 		ActorID: c.ActorID, ActorType: c.ActorType, Details: details})
+}
+
+// promotesToAdmin reports whether a user change gives someone the admin or
+// superadmin role, whatever else the same change did (such as reactivating
+// the user), so the security log never files a promotion as routine.
+func promotesToAdmin(before, after []byte) bool {
+	var b, a struct {
+		GlobalRole string `json:"globalRole"`
+	}
+	if json.Unmarshal(after, &a) != nil || (a.GlobalRole != "admin" && a.GlobalRole != "superadmin") {
+		return false
+	}
+	if len(before) > 0 && json.Unmarshal(before, &b) == nil && b.GlobalRole == a.GlobalRole {
+		return false
+	}
+	return true
 }
 
 const maxValueBytes = 4 << 10

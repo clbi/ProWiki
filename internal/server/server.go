@@ -266,6 +266,9 @@ func New(d Deps) http.Handler {
 	if d.Auth != nil {
 		d.Auth.Routes(mux)
 		root = d.Auth.Middleware(inner)
+		if d.Pool != nil {
+			root = blockBeforeAuth(blocks)(root)
+		}
 	}
 	if oauth != nil {
 		oauth, scimHandler = guard(oauth), guard(scimHandler)
