@@ -273,6 +273,19 @@ PostgreSQL Flexible Server, Key Vault, Azure Files and Log Analytics, and
 `.github/workflows/azure-deploy.yml` deploys them on every merge to `main`.
 Step-by-step guide (Swedish), including a cost estimate: [azure.md](azure.md).
 
+### AWS (ECS Fargate)
+
+[`deploy/aws/`](../deploy/aws/) has Terraform for ECS on Fargate, RDS for
+PostgreSQL, Secrets Manager, S3 and an Application Load Balancer with ACM, and
+`.github/workflows/aws-deploy.yml` rolls out every new image from `main`.
+Step-by-step guide (Swedish), including a cost estimate: [aws.md](aws.md).
+
+### One Ubuntu server
+
+[`deploy/ubuntu/`](../deploy/ubuntu/) runs PostgreSQL, ProWiki and Caddy
+(automatic HTTPS) with Docker Compose, with a nightly backup script. Guide
+(Swedish): [ubuntu.md](ubuntu.md).
+
 ### AWS App Runner and similar
 
 Use the image, set the environment variables as secrets, expose port 8080 and

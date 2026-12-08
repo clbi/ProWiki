@@ -1,0 +1,20 @@
+# Caddy gets and renews a Let's Encrypt certificate for PROWIKI_DOMAIN. The
+# name must resolve to this server and ports 80 and 443 must be reachable.
+# For a server only on the internal network, see docs/ubuntu.md ("Internt nät").
+{
+	email {$ACME_EMAIL}
+}
+
+{$PROWIKI_DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	reverse_proxy prowiki:8080 {
+		health_uri /readyz
+		health_interval 30s
+	}
+}

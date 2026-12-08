@@ -1,0 +1,37 @@
+name: Ubuntu Compose
+
+# Checks the single-server setup in deploy/ubuntu: the Compose file resolves
+# and the backup script passes shellcheck.
+
+on:
+  pull_request:
+    paths:
+      - "deploy/ubuntu/**"
+      - ".github/workflows/ubuntu-compose.yml"
+  push:
+    branches: [main]
+    paths:
+      - "deploy/ubuntu/**"
+      - ".github/workflows/ubuntu-compose.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: deploy/ubuntu
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compose file
+        run: |
+          sed -e 's/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=ci/' \
+              -e 's/^PROWIKI_SECRET_KEY=$/PROWIKI_SECRET_KEY=ci/' .env.example > .env
+          docker compose config --quiet
+      - name: Caddyfile
+        run: docker run --rm -e PROWIKI_DOMAIN=wiki.example.com -e ACME_EMAIL=it@example.com
+          -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2 caddy validate --config /etc/caddy/Caddyfile
+      - name: shellcheck
+        run: shellcheck backup.sh
