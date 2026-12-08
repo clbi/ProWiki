@@ -136,8 +136,11 @@ func HandleEmail(pool *pgxpool.Pool, m Mailer, baseURL string) jobs.Handler {
 			n.Actor = &Actor{DisplayName: *aName}
 		}
 		why := "You get this email because you watch this item in ProWiki."
-		if n.Kind == KindSecurity {
+		switch n.Kind {
+		case KindSecurity:
 			why = "You get this email because you are a superadmin in ProWiki."
+		case KindReminder:
+			why = "You get this email because ProWiki reminds you about something you are responsible for."
 		}
 		body := Describe(n) + "\n\n" + baseURL + n.Link + "\n\n-- \n" + why + "\nChange email settings: " +
 			baseURL + "/settings/notifications\n"

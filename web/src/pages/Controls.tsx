@@ -81,6 +81,11 @@ function Overview() {
                 <CircleAlert className="size-3.5" aria-hidden /> {p.testsOverdue} tests overdue
               </span>
             )}
+            {p.evidenceOverdue > 0 && (
+              <span className="flex items-center gap-1 font-medium text-red-700">
+                <CircleAlert className="size-3.5" aria-hidden /> {p.evidenceOverdue} evidence overdue
+              </span>
+            )}
           </div>
         </Link>
       ))}

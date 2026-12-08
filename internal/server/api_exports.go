@@ -178,7 +178,8 @@ func (a *api) handleExportControls(w http.ResponseWriter, r *http.Request) {
 			return export.Table{}, err
 		}
 		t := export.Table{Name: "Controls", Columns: []string{"Ref", "Title", "Description", "Owner", "Status", "Effectiveness", "Test every (months)",
-			"Last tested", "Next test due", "Test overdue", "Evidence", "Requirements", "Updated"}}
+			"Last tested", "Next test due", "Test overdue", "Evidence", "Evidence every (months)", "Last evidence", "Next evidence due", "Evidence overdue",
+			"Requirements", "Updated"}}
 		for _, c := range v.Controls {
 			owner := ""
 			if c.Owner != nil {
@@ -189,7 +190,8 @@ func (a *api) handleExportControls(w http.ResponseWriter, r *http.Request) {
 				reqs = append(reqs, q.FrameworkKey+" "+q.Ref)
 			}
 			t.Add(c.Ref, c.Title, c.Description, owner, c.Status, c.Effectiveness, intCell(c.TestFrequencyMonths), dateCell(c.LastTestedAt),
-				dateCell(c.NextTestDue), c.TestOverdue, c.Evidence, strings.Join(reqs, "; "), c.UpdatedAt)
+				dateCell(c.NextTestDue), c.TestOverdue, c.Evidence, intCell(c.EvidenceFrequencyMonths), dateCell(c.LastEvidenceAt), dateCell(c.NextEvidenceDue),
+				c.EvidenceOverdue, strings.Join(reqs, "; "), c.UpdatedAt)
 		}
 		return t, nil
 	})

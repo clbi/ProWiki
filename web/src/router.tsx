@@ -187,9 +187,11 @@ const faqRoute = createRoute({
 const spaceControlsRoute = createRoute({
   getParentRoute: () => spaceRoute,
   path: 'controls',
+  validateSearch: (s: Record<string, unknown>): { control?: string } => ({ control: typeof s.control === 'string' && s.control ? s.control : undefined }),
   component: function SpaceControlsRoute() {
     const { key } = spaceRoute.useParams()
-    return <SpaceControls key={key} spaceKey={key} />
+    const { control } = spaceControlsRoute.useSearch()
+    return <SpaceControls key={key} spaceKey={key} initial={control} />
   },
 })
 const soaRoute = createRoute({

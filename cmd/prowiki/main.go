@@ -21,6 +21,7 @@ import (
 	"github.com/clbi/prowiki/internal/automation"
 	"github.com/clbi/prowiki/internal/config"
 	"github.com/clbi/prowiki/internal/contracts"
+	"github.com/clbi/prowiki/internal/controls"
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/gitlab"
 	"github.com/clbi/prowiki/internal/graphsync"
@@ -143,6 +144,11 @@ func run() error {
 			log.Warn("could not check contract deadlines", "error", err)
 		} else if n > 0 {
 			log.Info("contract reminders and renewals", "count", n)
+		}
+		if n, err := controls.RemindEvidence(ctx, pool, log, time.Now().UTC()); err != nil && ctx.Err() == nil {
+			log.Warn("could not check control evidence", "error", err)
+		} else if n > 0 {
+			log.Info("control evidence reminders", "count", n)
 		}
 		if v := system.Current(); v.EmailEnabled() && time.Now().Hour() == v.DigestHour {
 			if err := notify.SendDigests(ctx, pool, mailer, cfg.BaseURL); err != nil && ctx.Err() == nil {

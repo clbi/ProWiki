@@ -7,16 +7,29 @@ import { attachmentsQuery, formatSize, isImage, useUploader } from '../lib/attac
 import { ErrorText } from './ui'
 
 /**
- * Files attached to a page or item. owner is the API path, e.g. /pages/<id>
- * or /items/SHOP-1. Editors can upload (button or drop) and delete.
+ * Files attached to a page, item or control. owner is the API path, e.g.
+ * /pages/<id>, /items/SHOP-1 or /controls/<id>. Editors can upload (button
+ * or drop) and delete. onUploaded runs after files were uploaded.
  */
-export function Attachments({ owner, canEdit, className }: { owner: string; canEdit: boolean; className?: string }) {
+export function Attachments({
+  owner,
+  canEdit,
+  className,
+  title = 'Attachments',
+  onUploaded,
+}: {
+  owner: string
+  canEdit: boolean
+  className?: string
+  title?: string
+  onUploaded?: () => void
+}) {
   const qc = useQueryClient()
   const list = useQuery(attachmentsQuery(owner))
   const uploader = useUploader(owner)
   const input = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
-  const upload = useMutation({ mutationFn: uploader })
+  const upload = useMutation({ mutationFn: uploader, onSuccess: () => onUploaded?.() })
   const remove = useMutation({
     mutationFn: (a: Attachment) => api(`/attachments/${a.id}`, { method: 'DELETE' }),
     onSuccess: () => qc.invalidateQueries({ queryKey: attachmentsQuery(owner).queryKey }),
@@ -26,7 +39,7 @@ export function Attachments({ owner, canEdit, className }: { owner: string; canE
 
   return (
     <section
-      aria-label="Attachments"
+      aria-label={title}
       className={clsx('rounded-lg border border-slate-200 bg-white p-4', over && 'border-brand-400 bg-brand-50', className)}
       onDragOver={(e) => {
         if (!canEdit || !e.dataTransfer.types.includes('Files')) return
@@ -44,7 +57,7 @@ export function Attachments({ owner, canEdit, className }: { owner: string; canE
     >
       <div className="flex items-center gap-2">
         <h2 className="flex items-center gap-1.5 text-sm font-semibold">
-          <Paperclip className="size-4 text-slate-500" aria-hidden /> Attachments
+          <Paperclip className="size-4 text-slate-500" aria-hidden /> {title}
           <span className="font-normal text-slate-500">{files.length}</span>
         </h2>
         {canEdit && (

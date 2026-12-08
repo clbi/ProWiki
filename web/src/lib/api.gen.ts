@@ -73,6 +73,7 @@ export type Attachment = {
   spaceId: string
   pageId: string | null
   itemId: string | null
+  controlId?: string
   filename: string
   /** Detected from the content */
   contentType: string
@@ -173,6 +174,11 @@ export type Control = {
   /** Recurring test items are scheduled */
   testsScheduled: boolean
   evidence: string
+  evidenceFrequencyMonths: number | null
+  lastEvidenceAt: string | null
+  nextEvidenceDue: string | null
+  /** The due date has passed */
+  evidenceOverdue: boolean
   requirements: RequirementRef[]
   links: ControlLink[]
   updatedAt: string
@@ -188,6 +194,10 @@ export type ControlInput = {
   testFrequencyMonths?: number | null
   lastTestedAt?: string | null
   evidence?: string
+  /** Months between evidence collections; the owner is reminded when evidence is due */
+  evidenceFrequencyMonths?: number | null
+  /** When evidence was last collected. Attaching a file or linking an evidence item sets it to today */
+  lastEvidenceAt?: string | null
   requirementIds?: string[]
   /** Create recurring test items every testFrequencyMonths */
   scheduleTests?: boolean

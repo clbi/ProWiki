@@ -93,6 +93,8 @@ export const emptyControl: ControlInput = {
   testFrequencyMonths: null,
   lastTestedAt: null,
   evidence: '',
+  evidenceFrequencyMonths: null,
+  lastEvidenceAt: null,
   requirementIds: [],
   scheduleTests: false,
 }
@@ -108,6 +110,8 @@ export function inputOfControl(c: Control): ControlInput {
     testFrequencyMonths: c.testFrequencyMonths,
     lastTestedAt: c.lastTestedAt,
     evidence: c.evidence,
+    evidenceFrequencyMonths: c.evidenceFrequencyMonths,
+    lastEvidenceAt: c.lastEvidenceAt,
     requirementIds: c.requirements.map((r) => r.id),
     scheduleTests: c.testsScheduled,
   }
@@ -124,13 +128,13 @@ export function nextRef(controls: { ref: string }[]): string {
   return best.prefix + String(best.n + 1).padStart(best.width, '0')
 }
 
-/** Filters controls by text, status and whether tests are overdue. */
+/** Filters controls by text, status and whether a test or evidence is overdue. */
 export function filterControls(list: Control[], q: string, status: ControlStatus | '', overdue: boolean): Control[] {
   const needle = q.trim().toLowerCase()
   return list.filter(
     (c) =>
       (!status || c.status === status) &&
-      (!overdue || c.testOverdue) &&
+      (!overdue || c.testOverdue || c.evidenceOverdue) &&
       (!needle || `${c.ref} ${c.title} ${c.requirements.map((r) => r.ref).join(' ')}`.toLowerCase().includes(needle)),
   )
 }

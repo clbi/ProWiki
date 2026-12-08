@@ -147,6 +147,7 @@ func (o Opened) Patch(ctx context.Context, tx pgx.Tx, patch Patch, today time.Ti
 func InputOf(c Control) Input {
 	in := Input{Ref: c.Ref, Title: c.Title, Description: c.Description, Status: c.Status, Effectiveness: c.Effectiveness,
 		TestFrequencyMonths: c.TestFrequencyMonths, LastTestedAt: c.LastTestedAt, Evidence: c.Evidence,
+		EvidenceFrequencyMonths: c.EvidenceFrequencyMonths, LastEvidenceAt: c.LastEvidenceAt,
 		ScheduleTests: c.TestsScheduled, RequirementIDs: []string{}}
 	if c.Owner != nil {
 		in.OwnerID = &c.Owner.ID

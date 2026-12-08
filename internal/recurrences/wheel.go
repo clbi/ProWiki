@@ -17,11 +17,12 @@ type Event struct {
 	Date         string  `json:"date"`
 	Title        string  `json:"title"`
 	Category     string  `json:"category"`
-	Kind         string  `json:"kind"` // recurrence, page_review, risk_review, contract_notice or contract_end
+	Kind         string  `json:"kind"` // recurrence, page_review, risk_review, contract_notice, contract_end or control_evidence
 	SpaceKey     string  `json:"spaceKey"`
 	ItemKey      *string `json:"itemKey,omitempty"`
 	PageID       *string `json:"pageId,omitempty"`
 	RecurrenceID *string `json:"recurrenceId,omitempty"`
+	ControlID    *string `json:"controlId,omitempty"`
 	Status       string  `json:"status,omitempty"`
 	Done         bool    `json:"done"`
 	// Planned is true for a future occurrence that has no item yet.
@@ -33,6 +34,7 @@ const (
 	CategoryPageReviews = "Page reviews"
 	CategoryRiskReviews = "Risk reviews"
 	CategoryContracts   = "Contracts"
+	CategoryEvidence    = "Control evidence"
 )
 
 // Wheel lists a year's events that the principal may see, in one space
@@ -176,8 +178,71 @@ func Wheel(ctx context.Context, db identity.DB, p auth.Principal, spaceID string
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	rows.Close()
+	ev, err := evidenceEvents(ctx, db, where, spaceArgs[:len(spaceArgs)-2], first, last, time.Now().UTC())
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, ev...)
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Date < out[j].Date })
 	return out, nil
+}
+
+// evidenceEvents are the dates in [first, last] when controls need new
+// evidence: the next due date, then one per interval after it. An
+// implemented control with an interval but no evidence yet is due today.
+// The rules match controls.EvidenceDueSQL and EvidenceOverdueSQL.
+func evidenceEvents(ctx context.Context, db identity.DB, where string, args []any, first, last, now time.Time) ([]Event, error) {
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	rows, err := db.Query(ctx, `SELECT c.id::text, c.ref, c.title, s.key, c.status, c.evidence_frequency_months, c.last_evidence_at
+		FROM controls c JOIN spaces s ON s.id = c.space_id
+		WHERE `+where+` AND c.evidence_frequency_months IS NOT NULL AND c.status <> 'not_applicable'`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Event
+	for rows.Next() {
+		var id, ref, title, spaceKey, status string
+		var months int
+		var lastAt *time.Time
+		if err := rows.Scan(&id, &ref, &title, &spaceKey, &status, &months, &lastAt); err != nil {
+			return nil, err
+		}
+		add := func(d time.Time, planned, missing bool) {
+			if d.Before(first) || d.After(last) {
+				return
+			}
+			cid := id
+			e := Event{Date: d.Format(time.DateOnly), Title: "Evidence due: " + ref + " " + title, Category: CategoryEvidence, Kind: "control_evidence",
+				SpaceKey: spaceKey, ControlID: &cid, Planned: planned}
+			if missing || !planned && d.Before(today) {
+				e.Status = "overdue"
+			}
+			out = append(out, e)
+		}
+		if lastAt == nil {
+			if status == "implemented" {
+				add(today, false, true)
+			}
+			continue
+		}
+		due := addMonths(*lastAt, months)
+		for i := 0; i < 400 && !due.After(last); i++ {
+			add(due, i > 0, false)
+			due = addMonths(*lastAt, months*(i+2))
+		}
+	}
+	return out, rows.Err()
+}
+
+// addMonths adds n months to d and, like Postgres, clamps to the last day
+// of the month (January 31 plus one month is February 28 or 29).
+func addMonths(d time.Time, n int) time.Time {
+	y, m, day := d.Date()
+	firstOf := time.Date(y, m+time.Month(n), 1, 0, 0, 0, 0, time.UTC)
+	lastDay := firstOf.AddDate(0, 1, -1).Day()
+	return time.Date(firstOf.Year(), firstOf.Month(), min(day, lastDay), 0, 0, 0, 0, time.UTC)
 }
 
 func nonNil(ids []string) []string {
