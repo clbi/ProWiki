@@ -58,7 +58,10 @@ func backupCommand(args []string) error {
 
 	switch args[0] {
 	case "run", "list":
-		system := sysconfig.New(cfg, os.Getenv, pool, log)
+		system, err := sysconfig.New(cfg, os.Getenv, pool, log)
+		if err != nil {
+			return err
+		}
 		if err := system.Load(ctx); err != nil {
 			return fmt.Errorf("load system settings: %w", err)
 		}
@@ -95,7 +98,10 @@ func backupCommand(args []string) error {
 		} else {
 			// The backup storage's settings come from the environment and
 			// whatever the database holds now.
-			system := sysconfig.New(cfg, os.Getenv, pool, log)
+			system, err := sysconfig.New(cfg, os.Getenv, pool, log)
+			if err != nil {
+				return err
+			}
 			if err := system.Load(ctx); err != nil {
 				log.Warn("could not load system settings; using the environment", "error", err)
 			}
@@ -120,7 +126,10 @@ func backupCommand(args []string) error {
 			Schema: cfg.DatabaseSchema, Passphrase: pass, Replace: *replace, FilesToDB: *toDB, Log: log,
 			Progress: func(msg string) { fmt.Println(msg) },
 			Storage: func(ctx context.Context, q identity.DB) (*storage.Files, error) {
-				sys := sysconfig.New(cfg, os.Getenv, q, log)
+				sys, err := sysconfig.New(cfg, os.Getenv, q, log)
+				if err != nil {
+					return nil, err
+				}
 				if err := sys.Load(ctx); err != nil {
 					return nil, err
 				}

@@ -4,7 +4,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 )
@@ -34,7 +33,6 @@ func TestLoadErrors(t *testing.T) {
 		"bad level":    {"PROWIKI_DATABASE_URL": "x", "PROWIKI_LOG_LEVEL": "loud"},
 		"bad format":   {"PROWIKI_DATABASE_URL": "x", "PROWIKI_LOG_FORMAT": "xml"},
 		"bad duration": {"PROWIKI_DATABASE_URL": "x", "PROWIKI_SHUTDOWN_TIMEOUT": "soon"},
-		"bad max size": {"PROWIKI_DATABASE_URL": "x", "PROWIKI_ATTACHMENT_MAX_MB": "0"},
 		"s3 no keys":   {"PROWIKI_DATABASE_URL": "x", "PROWIKI_S3_BUCKET": "files"},
 	}
 	for name, m := range cases {
@@ -48,12 +46,12 @@ func TestLoadErrors(t *testing.T) {
 
 func TestLoadAttachments(t *testing.T) {
 	c, err := load(env(map[string]string{"PROWIKI_DATABASE_URL": "x"}))
-	if err != nil || c.AttachmentMaxBytes != 25<<20 || c.S3Bucket != "" {
+	if err != nil || c.S3Bucket != "" {
 		t.Fatalf("defaults: %v %+v", err, c)
 	}
-	c, err = load(env(map[string]string{"PROWIKI_DATABASE_URL": "x", "PROWIKI_ATTACHMENT_MAX_MB": "100", "PROWIKI_S3_BUCKET": "files",
+	c, err = load(env(map[string]string{"PROWIKI_DATABASE_URL": "x", "PROWIKI_S3_BUCKET": "files",
 		"PROWIKI_S3_REGION": "eu-north-1", "PROWIKI_S3_ACCESS_KEY_ID": "k", "PROWIKI_S3_SECRET_ACCESS_KEY": "s"}))
-	if err != nil || c.AttachmentMaxBytes != 100<<20 || c.S3Endpoint != "https://s3.eu-north-1.amazonaws.com" {
+	if err != nil || c.S3Endpoint != "https://s3.eu-north-1.amazonaws.com" {
 		t.Fatalf("s3: %v %+v", err, c)
 	}
 }
@@ -153,16 +151,13 @@ func TestLoadBranding(t *testing.T) {
 	if err := os.WriteFile(file, []byte("<svg/>"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	c, err := load(env(map[string]string{"PROWIKI_DATABASE_URL": "x", "PROWIKI_APP_NAME": " Ops Wiki ", "PROWIKI_ACCENT_COLOR": " #2E7D32 ", "PROWIKI_LOGO_FILE": file}))
-	if err != nil || c.AppName != "Ops Wiki" || c.AccentColor != "#2e7d32" || c.LogoType != "image/svg+xml" || string(c.Logo) != "<svg/>" {
+	c, err := load(env(map[string]string{"PROWIKI_DATABASE_URL": "x", "PROWIKI_LOGO_FILE": file}))
+	if err != nil || c.LogoType != "image/svg+xml" || string(c.Logo) != "<svg/>" {
 		t.Fatalf("%v %+v", err, c)
 	}
 	for _, bad := range []map[string]string{
 		{"PROWIKI_LOGO_FILE": filepath.Join(dir, "missing.png")},
 		{"PROWIKI_LOGO_FILE": filepath.Join(dir, "logo.txt")},
-		{"PROWIKI_APP_NAME": strings.Repeat("x", 41)},
-		{"PROWIKI_ACCENT_COLOR": "green"},
-		{"PROWIKI_ACCENT_COLOR": "#2e7d3"},
 	} {
 		bad["PROWIKI_DATABASE_URL"] = "x"
 		if _, err := load(env(bad)); err == nil {

@@ -46,15 +46,7 @@ type Config struct {
 	DefaultRole string
 	// SessionTTL is how long a browser session lasts without activity.
 	SessionTTL time.Duration
-	// MembersCanCreateSpaces lets users with the member role create spaces.
-	MembersCanCreateSpaces bool
-	// DisabledSpaceTypes are space types that only superadmins may create.
-	DisabledSpaceTypes []string
 
-	// AppName replaces ProWiki as the name shown in the app.
-	AppName string
-	// AccentColor replaces the default petrol accent, as #rrggbb.
-	AccentColor string
 	// Logo is a custom logo image read from PROWIKI_LOGO_FILE, of LogoType.
 	Logo     []byte
 	LogoType string
@@ -67,24 +59,11 @@ type Config struct {
 	SMTPFrom     string
 	// SMTPTLS is starttls, tls or none.
 	SMTPTLS string
-	// DigestHour is the hour of day (server time zone) for daily digests.
-	DigestHour int
 
 	// WebhookAllowPrivate lets outbound webhooks reach private and loopback
 	// addresses. Off by default so space admins cannot probe the network.
 	WebhookAllowPrivate bool
 
-	// AttachmentMaxBytes is the largest accepted attachment.
-	AttachmentMaxBytes int64
-
-	// Security alerts: superadmins are alerted when one address causes
-	// SecurityAlertThreshold suspicious events (0 turns alerts off) within
-	// SecurityAlertWindowMinutes; SecurityAutoBlock also blocks the address
-	// for SecurityBlockMinutes.
-	SecurityAlertThreshold     int
-	SecurityAlertWindowMinutes int
-	SecurityAutoBlock          bool
-	SecurityBlockMinutes       int
 	// S3 stores attachment content in a bucket; an empty bucket keeps it in Postgres.
 	S3Endpoint        string
 	S3Region          string
@@ -93,9 +72,6 @@ type Config struct {
 	S3SecretAccessKey string
 	S3PathStyle       bool
 	S3Prefix          string
-	// AttachmentStorage picks the backend for new files: db, local, s3 or
-	// sharepoint. Empty means s3 when a bucket is set, otherwise db.
-	AttachmentStorage string
 	// StorageDir is the folder for the local backend.
 	StorageDir string
 	// SharePoint* configure a SharePoint or OneDrive document library.
@@ -178,10 +154,6 @@ func load(getenv func(string) string) (Config, error) {
 	if c.MigrateOnStart, err = parseBool(getenv("PROWIKI_MIGRATE_ON_START"), true); err != nil {
 		return c, fmt.Errorf("PROWIKI_MIGRATE_ON_START: %w", err)
 	}
-	if c.MembersCanCreateSpaces, err = parseBool(getenv("PROWIKI_MEMBERS_CAN_CREATE_SPACES"), true); err != nil {
-		return c, fmt.Errorf("PROWIKI_MEMBERS_CAN_CREATE_SPACES: %w", err)
-	}
-	c.DisabledSpaceTypes = splitList(getenv("PROWIKI_DISABLED_SPACE_TYPES"))
 	if c.WebhookAllowPrivate, err = parseBool(getenv("PROWIKI_WEBHOOK_ALLOW_PRIVATE"), false); err != nil {
 		return c, fmt.Errorf("PROWIKI_WEBHOOK_ALLOW_PRIVATE: %w", err)
 	}
@@ -219,9 +191,6 @@ func load(getenv func(string) string) (Config, error) {
 	}
 	if c.LocalAccounts, err = parseBool(getenv("PROWIKI_LOCAL_ACCOUNTS"), len(c.OIDCProviders) == 0); err != nil {
 		return c, fmt.Errorf("PROWIKI_LOCAL_ACCOUNTS: %w", err)
-	}
-	if err := loadSecurity(&c, getenv); err != nil {
-		return c, err
 	}
 	if err := loadAttachments(&c, getenv); err != nil {
 		return c, err
@@ -447,14 +416,6 @@ var LogoTypes = map[string]string{
 }
 
 func loadBranding(c *Config, getenv func(string) string, readFile func(string) ([]byte, error)) error {
-	c.AppName = strings.TrimSpace(getenv("PROWIKI_APP_NAME"))
-	if utf8.RuneCountInString(c.AppName) > MaxAppNameLength {
-		return fmt.Errorf("PROWIKI_APP_NAME can be at most %d characters", MaxAppNameLength)
-	}
-	c.AccentColor = strings.ToLower(strings.TrimSpace(getenv("PROWIKI_ACCENT_COLOR")))
-	if c.AccentColor != "" && !ValidAccentColor(c.AccentColor) {
-		return fmt.Errorf("PROWIKI_ACCENT_COLOR must be a colour like #1f6f8b")
-	}
 	file := strings.TrimSpace(getenv("PROWIKI_LOGO_FILE"))
 	if file == "" {
 		return nil
@@ -496,51 +457,10 @@ func loadSMTP(c *Config, getenv func(string) string) error {
 	if c.SMTPHost != "" && c.SMTPFrom == "" {
 		return fmt.Errorf("PROWIKI_SMTP_FROM is required when PROWIKI_SMTP_HOST is set")
 	}
-	hour, err := strconv.Atoi(valueOr(getenv("PROWIKI_DIGEST_HOUR"), "7"))
-	if err != nil || hour < 0 || hour > 23 {
-		return fmt.Errorf("PROWIKI_DIGEST_HOUR must be 0 to 23")
-	}
-	c.DigestHour = hour
-	return nil
-}
-
-func loadSecurity(c *Config, getenv func(string) string) error {
-	for _, v := range []struct {
-		name     string
-		def      string
-		lo, hi   int
-		dst      *int
-		errorMsg string
-	}{
-		{"PROWIKI_SECURITY_ALERT_THRESHOLD", "20", 0, 10000, &c.SecurityAlertThreshold, "0 (off) to 10000"},
-		{"PROWIKI_SECURITY_ALERT_WINDOW_MINUTES", "10", 1, 1440, &c.SecurityAlertWindowMinutes, "1 to 1440"},
-		{"PROWIKI_SECURITY_BLOCK_MINUTES", "60", 1, 43200, &c.SecurityBlockMinutes, "1 to 43200"},
-	} {
-		n, err := strconv.Atoi(valueOr(getenv(v.name), v.def))
-		if err != nil || n < v.lo || n > v.hi {
-			return fmt.Errorf("%s must be %s", v.name, v.errorMsg)
-		}
-		*v.dst = n
-	}
-	var err error
-	if c.SecurityAutoBlock, err = parseBool(getenv("PROWIKI_SECURITY_AUTO_BLOCK"), false); err != nil {
-		return fmt.Errorf("PROWIKI_SECURITY_AUTO_BLOCK: %w", err)
-	}
 	return nil
 }
 
 func loadAttachments(c *Config, getenv func(string) string) error {
-	mb, err := strconv.Atoi(valueOr(getenv("PROWIKI_ATTACHMENT_MAX_MB"), "25"))
-	if err != nil || mb < 1 || mb > 5120 {
-		return fmt.Errorf("PROWIKI_ATTACHMENT_MAX_MB must be 1 to 5120")
-	}
-	c.AttachmentMaxBytes = int64(mb) << 20
-	c.AttachmentStorage = strings.ToLower(strings.TrimSpace(getenv("PROWIKI_ATTACHMENT_STORAGE")))
-	switch c.AttachmentStorage {
-	case "", "db", "local", "s3", "sharepoint":
-	default:
-		return fmt.Errorf("PROWIKI_ATTACHMENT_STORAGE must be db, local, s3 or sharepoint")
-	}
 	c.StorageDir = strings.TrimSpace(getenv("PROWIKI_STORAGE_DIR"))
 	c.SharePointSiteURL = strings.TrimSpace(getenv("PROWIKI_SHAREPOINT_SITE_URL"))
 	c.SharePointLibrary = strings.TrimSpace(getenv("PROWIKI_SHAREPOINT_LIBRARY"))
@@ -556,6 +476,7 @@ func loadAttachments(c *Config, getenv func(string) string) error {
 	c.S3AccessKeyID = getenv("PROWIKI_S3_ACCESS_KEY_ID")
 	c.S3SecretAccessKey = getenv("PROWIKI_S3_SECRET_ACCESS_KEY")
 	c.S3Prefix = getenv("PROWIKI_S3_PREFIX")
+	var err error
 	if c.S3PathStyle, err = parseBool(getenv("PROWIKI_S3_PATH_STYLE"), false); err != nil {
 		return fmt.Errorf("PROWIKI_S3_PATH_STYLE: %w", err)
 	}

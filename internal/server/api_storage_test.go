@@ -14,7 +14,6 @@ import (
 	"github.com/clbi/prowiki/internal/config"
 	"github.com/clbi/prowiki/internal/jobs"
 	"github.com/clbi/prowiki/internal/storage"
-	"github.com/clbi/prowiki/internal/sysconfig"
 	"github.com/clbi/prowiki/internal/testdb"
 )
 
@@ -23,8 +22,8 @@ func TestAttachmentStorageBackends(t *testing.T) {
 	ctx := context.Background()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	cfg := config.Config{BaseURL: "http://prowiki.test", SessionTTL: time.Hour, DevMode: true, DefaultRole: "member", BootstrapAdminEmail: "root@example.com",
-		SecretKey: "k", MembersCanCreateSpaces: true, AttachmentMaxBytes: 25 << 20}
-	sys := sysconfig.New(cfg, func(string) string { return "" }, pool, log)
+		SecretKey: "k"}
+	sys := newSystem(t, cfg, func(string) string { return "" }, pool, log)
 	svc := auth.NewService(cfg, pool, log)
 	svc.SetSystem(sys)
 	files := &storage.Files{Sys: sys, Log: log}

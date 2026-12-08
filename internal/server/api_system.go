@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/mail"
@@ -14,7 +13,6 @@ import (
 
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/schedule"
-	"github.com/clbi/prowiki/internal/spacetypes"
 	"github.com/clbi/prowiki/internal/storage"
 	"github.com/clbi/prowiki/internal/sysconfig"
 )
@@ -236,21 +234,6 @@ func (a *api) handleSetSystemSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	var body sysconfig.Patch
 	if !httpx.DecodeJSON(w, r, &body) {
-		return
-	}
-	if raw, ok := body.Values[sysconfig.DisabledSpaceTypes]; ok {
-		var keys []string
-		if err := json.Unmarshal(raw, &keys); err != nil {
-			httpx.WriteError(w, http.StatusBadRequest, "invalid", "disabledSpaceTypes must be a list of space types")
-			return
-		}
-		if err := spacetypes.CheckKeys(keys); err != nil {
-			a.fail(w, r, err)
-			return
-		}
-	}
-	if err := a.storage.CheckPatch(r.Context(), a.pool, body); err != nil {
-		a.fail(w, r, err)
 		return
 	}
 	_, err := a.sys.Update(r.Context(), a.pool, body, p.User.ID)

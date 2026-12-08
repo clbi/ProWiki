@@ -10,7 +10,6 @@ import (
 
 	"github.com/clbi/prowiki/internal/auth"
 	"github.com/clbi/prowiki/internal/config"
-	"github.com/clbi/prowiki/internal/sysconfig"
 	"github.com/clbi/prowiki/internal/testdb"
 )
 
@@ -21,8 +20,8 @@ func TestDisabledSpaceTypes(t *testing.T) {
 	ctx := context.Background()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	cfg := config.Config{BaseURL: "http://prowiki.test", SessionTTL: 8 * time.Hour, DevMode: true, DefaultRole: "member",
-		BootstrapAdminEmail: "root@example.com", MembersCanCreateSpaces: true, AttachmentMaxBytes: 25 << 20, SecretKey: "k"}
-	sys := sysconfig.New(cfg, func(string) string { return "" }, pool, log)
+		BootstrapAdminEmail: "root@example.com", SecretKey: "k"}
+	sys := newSystem(t, cfg, func(string) string { return "" }, pool, log)
 	if err := sys.Load(ctx); err != nil {
 		t.Fatal(err)
 	}

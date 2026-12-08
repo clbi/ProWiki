@@ -21,6 +21,7 @@ import (
 	"github.com/clbi/prowiki/internal/schedule"
 	"github.com/clbi/prowiki/internal/scim"
 	"github.com/clbi/prowiki/internal/security"
+	"github.com/clbi/prowiki/internal/spacetypes"
 	"github.com/clbi/prowiki/internal/storage"
 	"github.com/clbi/prowiki/internal/support"
 	"github.com/clbi/prowiki/internal/sysconfig"
@@ -192,6 +193,9 @@ func New(d Deps) http.Handler {
 		if d.Storage == nil {
 			d.Storage = &storage.Files{Sys: sys, Log: d.Log}
 		}
+		// Rules other packages own hold for every settings change.
+		sys.Check(spacetypes.CheckPatch)
+		sys.Check(d.Storage.CheckPatch)
 		a := &api{log: d.Log, pool: d.Pool, sys: sys, baseURL: strings.TrimSuffix(d.BaseURL, "/"),
 			emailEnabledStatic: d.EmailEnabled && d.System == nil, storage: d.Storage, backupSvc: d.Backups, scheduler: d.Scheduler, version: d.Version,
 			newProvider: d.AIProvider, mux: mux, mailer: d.Mailer, blocks: blocks,

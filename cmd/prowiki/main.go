@@ -127,7 +127,10 @@ func run() error {
 	// System settings: environment values, overridden by what superadmins
 	// save in the app. The store also sends email with the SMTP settings in
 	// effect.
-	system := sysconfig.New(cfg, os.Getenv, pool, log)
+	system, err := sysconfig.New(cfg, os.Getenv, pool, log)
+	if err != nil {
+		return err
+	}
 	if err := system.Load(ctx); err != nil {
 		log.Warn("could not load system settings; using the environment", "error", err)
 	}

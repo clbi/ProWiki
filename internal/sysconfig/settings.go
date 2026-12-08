@@ -2,8 +2,10 @@ package sysconfig
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/clbi/prowiki/internal/attachments"
@@ -59,32 +61,36 @@ type setting struct {
 	apply func(v *Values, raw json.RawMessage, secret func(string) (string, bool)) error
 	// patch validates the new value raw and saves it in st.
 	patch func(s *Store, st *stored, raw json.RawMessage) error
+	// fromEnv, when set, reads the setting's environment variable (or its
+	// default when unset) into v with the same checks as patch. Settings
+	// without it are read by package config (FromConfig).
+	fromEnv func(v *Values, raw string) error
 }
 
 // settings are the system settings, in the order the API lists them.
 var settings = []setting{
-	value(AppName, "PROWIKI_APP_NAME", func(v *Values) *string { return &v.AppName }, validAppName),
+	fromEnv(value(AppName, "PROWIKI_APP_NAME", func(v *Values) *string { return &v.AppName }, validAppName), ""),
 	logo(),
-	value(AccentColor, "PROWIKI_ACCENT_COLOR", func(v *Values) *string { return &v.AccentColor }, validAccentColor),
+	fromEnv(value(AccentColor, "PROWIKI_ACCENT_COLOR", func(v *Values) *string { return &v.AccentColor }, validAccentColor), "", strings.ToLower),
 	value(DefaultRole, "PROWIKI_DEFAULT_ROLE", func(v *Values) *string { return &v.DefaultRole }, func(r string) error {
 		if r != identity.RoleMember && r != identity.RoleGuest {
 			return invalid("the default role must be member or guest")
 		}
 		return nil
-	}),
-	value(MembersCanCreateSpaces, "PROWIKI_MEMBERS_CAN_CREATE_SPACES", func(v *Values) *bool { return &v.MembersCanCreateSpaces }, nil),
-	value(DisabledSpaceTypes, "PROWIKI_DISABLED_SPACE_TYPES", func(v *Values) *[]string { return &v.DisabledSpaceTypes }, nil),
-	value(SessionTTL, "PROWIKI_SESSION_TTL", func(v *Values) *int { return &v.SessionTTLMinutes }, between(5, 60*24*90, "sessions must last 5 minutes to 90 days")),
-	value(AttachmentMax, "PROWIKI_ATTACHMENT_MAX_MB", func(v *Values) *int { return &v.AttachmentMaxMB }, between(1, 5120, "the attachment limit must be 1 to 5120 MB")),
-	value(DigestHour, "PROWIKI_DIGEST_HOUR", func(v *Values) *int { return &v.DigestHour }, between(0, 23, "the digest hour must be 0 to 23")),
+	}).setting,
+	fromEnv(value(MembersCanCreateSpaces, "PROWIKI_MEMBERS_CAN_CREATE_SPACES", func(v *Values) *bool { return &v.MembersCanCreateSpaces }, nil), true),
+	fromEnv(value(DisabledSpaceTypes, "PROWIKI_DISABLED_SPACE_TYPES", func(v *Values) *[]string { return &v.DisabledSpaceTypes }, nil), nil),
+	value(SessionTTL, "PROWIKI_SESSION_TTL", func(v *Values) *int { return &v.SessionTTLMinutes }, between(5, 60*24*90, "sessions must last 5 minutes to 90 days")).setting,
+	fromEnv(value(AttachmentMax, "PROWIKI_ATTACHMENT_MAX_MB", func(v *Values) *int { return &v.AttachmentMaxMB }, between(1, 5120, "the attachment limit must be 1 to 5120 MB")), 25),
+	fromEnv(value(DigestHour, "PROWIKI_DIGEST_HOUR", func(v *Values) *int { return &v.DigestHour }, between(0, 23, "the digest hour must be 0 to 23")), 7),
 	localAccounts(),
-	value(SecurityAlertThreshold, "PROWIKI_SECURITY_ALERT_THRESHOLD", func(v *Values) *int { return &v.SecurityAlertThreshold },
-		between(0, 10000, "the alert threshold must be 0 (off) to 10000 events")),
-	value(SecurityAlertWindow, "PROWIKI_SECURITY_ALERT_WINDOW_MINUTES", func(v *Values) *int { return &v.SecurityAlertWindowMinutes },
-		between(1, 1440, "the alert window must be 1 to 1440 minutes")),
-	value(SecurityAutoBlock, "PROWIKI_SECURITY_AUTO_BLOCK", func(v *Values) *bool { return &v.SecurityAutoBlock }, nil),
-	value(SecurityBlockMinutes, "PROWIKI_SECURITY_BLOCK_MINUTES", func(v *Values) *int { return &v.SecurityBlockMinutes },
-		between(1, 43200, "blocks must last 1 minute to 30 days")),
+	fromEnv(value(SecurityAlertThreshold, "PROWIKI_SECURITY_ALERT_THRESHOLD", func(v *Values) *int { return &v.SecurityAlertThreshold },
+		between(0, 10000, "the alert threshold must be 0 (off) to 10000 events")), 20),
+	fromEnv(value(SecurityAlertWindow, "PROWIKI_SECURITY_ALERT_WINDOW_MINUTES", func(v *Values) *int { return &v.SecurityAlertWindowMinutes },
+		between(1, 1440, "the alert window must be 1 to 1440 minutes")), 10),
+	fromEnv(value(SecurityAutoBlock, "PROWIKI_SECURITY_AUTO_BLOCK", func(v *Values) *bool { return &v.SecurityAutoBlock }, nil), false),
+	fromEnv(value(SecurityBlockMinutes, "PROWIKI_SECURITY_BLOCK_MINUTES", func(v *Values) *int { return &v.SecurityBlockMinutes },
+		between(1, 43200, "blocks must last 1 minute to 30 days")), 60),
 	{
 		name: Email, env: []string{"PROWIKI_SMTP_HOST"}, secrets: []string{smtpPassword},
 		apply: func(v *Values, raw json.RawMessage, secret func(string) (string, bool)) error {
@@ -151,13 +157,13 @@ var settings = []setting{
 			return nil
 		},
 	},
-	value(AttachmentStorage, "PROWIKI_ATTACHMENT_STORAGE", func(v *Values) *string { return &v.AttachmentStorage }, func(b string) error {
+	fromEnv(value(AttachmentStorage, "PROWIKI_ATTACHMENT_STORAGE", func(v *Values) *string { return &v.AttachmentStorage }, func(b string) error {
 		switch b {
 		case "db", "local", "s3", "sharepoint":
 			return nil
 		}
 		return invalid("attachment storage must be db, local, s3 or sharepoint")
-	}),
+	}), "", strings.ToLower),
 	{
 		name: LocalStorageSetting, env: []string{"PROWIKI_STORAGE_DIR"},
 		apply: func(v *Values, raw json.RawMessage, _ func(string) (string, bool)) error {
@@ -222,10 +228,18 @@ var settings = []setting{
 	apiKey(AzureOpenAIAPIKey, "AZURE_OPENAI_API_KEY", func(v *Values) *string { return &v.AzureOpenAIAPIKey }),
 }
 
+// typed is a plain-valued setting with what fromEnv needs to read its
+// environment variable.
+type typed[T any] struct {
+	setting
+	field func(*Values) *T
+	valid func(T) error
+}
+
 // value is a setting with a plain JSON value, checked by valid (nil
 // accepts any value).
-func value[T any](name, env string, field func(*Values) *T, valid func(T) error) setting {
-	return setting{
+func value[T any](name, env string, field func(*Values) *T, valid func(T) error) typed[T] {
+	return typed[T]{field: field, valid: valid, setting: setting{
 		name: name, env: []string{env},
 		apply: func(v *Values, raw json.RawMessage, _ func(string) (string, bool)) error {
 			if raw == nil {
@@ -246,7 +260,80 @@ func value[T any](name, env string, field func(*Values) *T, valid func(T) error)
 			st.set(name, x)
 			return nil
 		},
+	}}
+}
+
+// fromEnv makes t read its environment variable, with def when it is unset
+// and the same checks as a value saved in the app. norm, if given, is
+// applied to the environment value first (such as lower case).
+func fromEnv[T any](t typed[T], def T, norm ...func(T) T) setting {
+	d := t.setting
+	d.fromEnv = func(v *Values, raw string) error {
+		x := def
+		if strings.TrimSpace(raw) != "" {
+			var err error
+			if x, err = parseEnv[T](raw); err != nil {
+				return err
+			}
+			for _, f := range norm {
+				x = f(x)
+			}
+			if t.valid != nil {
+				if err := t.valid(x); err != nil {
+					return errors.New(Message(err))
+				}
+			}
+		}
+		*t.field(v) = x
+		return nil
 	}
+	return d
+}
+
+// parseEnv reads an environment variable as a string, bool, whole number
+// or comma-separated list.
+func parseEnv[T any](raw string) (T, error) {
+	var x T
+	raw = strings.TrimSpace(raw)
+	switch p := any(&x).(type) {
+	case *string:
+		*p = raw
+	case *bool:
+		b, err := strconv.ParseBool(raw)
+		if err != nil {
+			return x, errors.New("must be true or false")
+		}
+		*p = b
+	case *int:
+		n, err := strconv.Atoi(raw)
+		if err != nil {
+			return x, errors.New("must be a whole number")
+		}
+		*p = n
+	case *[]string:
+		for _, s := range strings.Split(raw, ",") {
+			if s = strings.TrimSpace(s); s != "" {
+				*p = append(*p, s)
+			}
+		}
+	default:
+		return x, fmt.Errorf("unsupported type %T", x)
+	}
+	return x, nil
+}
+
+// envValues reads the settings that parse their own environment variable
+// into v. An invalid value is an error naming the variable.
+func envValues(getenv func(string) string, v *Values) error {
+	for _, d := range settings {
+		if d.fromEnv == nil {
+			continue
+		}
+		if err := d.fromEnv(v, getenv(d.env[0])); err != nil {
+			return fmt.Errorf("%s: %w", d.env[0], err)
+		}
+	}
+	return nil
 }
 
 func between(lo, hi int, msg string) func(int) error {
@@ -261,7 +348,7 @@ func between(lo, hi int, msg string) func(int) error {
 // localAccounts is password sign-in. Unless saved or set by the
 // environment, it is on exactly when there is no identity provider.
 func localAccounts() setting {
-	d := value(LocalAccounts, "PROWIKI_LOCAL_ACCOUNTS", func(v *Values) *bool { return &v.LocalAccounts }, nil)
+	d := value(LocalAccounts, "PROWIKI_LOCAL_ACCOUNTS", func(v *Values) *bool { return &v.LocalAccounts }, nil).setting
 	d.apply = func(v *Values, raw json.RawMessage, _ func(string) (string, bool)) error {
 		if raw == nil {
 			v.LocalAccounts = len(v.Providers) == 0
