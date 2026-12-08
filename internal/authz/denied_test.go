@@ -80,14 +80,31 @@ func TestDeniedGroup(t *testing.T) {
 		"staffOnly": {User: staffOnly, GroupIDs: []string{staff.ID}},
 	}
 	ownerP := principals["owner"]
+	open := func(p auth.Principal, spaceID string) (spaces.Opened, error) {
+		return spaces.As(p).OpenID(ctx, pool, spaceID)
+	}
+	denyAs := func(_ *testing.T, p auth.Principal, spaceID, groupID string) error {
+		o, err := open(p, spaceID)
+		if err != nil {
+			return err
+		}
+		return o.DenyGroup(ctx, pool, groupID)
+	}
+	allowAs := func(_ *testing.T, p auth.Principal, spaceID, groupID string) error {
+		o, err := open(p, spaceID)
+		if err != nil {
+			return err
+		}
+		return o.AllowGroup(ctx, pool, groupID)
+	}
 
-	if err := spaces.DenyGroup(ctx, pool, principals["direct"], space.ID, contractors.ID); err == nil {
+	if err := denyAs(t, principals["direct"], space.ID, contractors.ID); err == nil {
 		t.Fatal("a member must not deny a group they belong to")
 	}
-	if err := spaces.DenyGroup(ctx, pool, ownerP, space.ID, contractors.ID); err != nil {
+	if err := denyAs(t, ownerP, space.ID, contractors.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := spaces.DenyGroup(ctx, pool, ownerP, space.ID, contractors.ID); err != nil {
+	if err := denyAs(t, ownerP, space.ID, contractors.ID); err != nil {
 		t.Fatalf("denying twice: %v", err)
 	}
 	denied, err := spaces.DeniedGroups(ctx, pool, space.ID)
@@ -143,13 +160,13 @@ func TestDeniedGroup(t *testing.T) {
 		t.Errorf("notified %v; want root and staffOnly only", reached)
 	}
 
-	if err := spaces.AllowGroup(ctx, pool, space.ID, contractors.ID); err != nil {
+	if err := allowAs(t, ownerP, space.ID, contractors.ID); err != nil {
 		t.Fatal(err)
 	}
 	if r, _ := authz.SpaceRole(ctx, pool, principals["direct"], space.ID); r != authz.RoleEditor {
 		t.Errorf("after allow: SpaceRole = %v, want editor", r)
 	}
-	if err := spaces.AllowGroup(ctx, pool, space.ID, contractors.ID); !errors.Is(err, identity.ErrNotFound) {
+	if err := allowAs(t, ownerP, space.ID, contractors.ID); !errors.Is(err, identity.ErrNotFound) {
 		t.Errorf("allowing again: %v, want not found", err)
 	}
 }

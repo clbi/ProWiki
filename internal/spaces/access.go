@@ -50,6 +50,7 @@ type Opened struct {
 	CanDelete bool `json:"canDelete"`
 
 	member authz.Role
+	p      auth.Principal
 }
 
 // Open returns the space with key. Spaces the principal may not view are
@@ -81,7 +82,7 @@ func (a Access) open(ctx context.Context, db identity.DB, s Space) (Opened, erro
 	if err != nil {
 		return Opened{}, err
 	}
-	o := Opened{Space: s, member: member}
+	o := Opened{Space: s, member: member, p: a.p}
 	o.Role = readOnly(member, archived)
 	if !o.Role.Allows(authz.ViewSpace) {
 		return Opened{}, authz.ErrForbidden

@@ -209,27 +209,15 @@ func (a *api) handleCreateControl(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &in) {
 		return
 	}
-	var c controls.Control
-	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) (err error) {
-		c, err = controls.As(p).Create(r.Context(), tx, s.ID, in, today())
-		return err
-	}); err != nil {
+	c, err := controls.As(p).Save(r.Context(), a.pool, today(), func(tx pgx.Tx) (string, error) {
+		c, err := controls.As(p).Create(r.Context(), tx, s.ID, in, today())
+		return c.ID, err
+	})
+	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	a.runControlTests(r, c.ID, in.ScheduleTests)
-	a.writeControl(w, r, p, c.ID, http.StatusCreated)
-}
-
-// runControlTests creates test items that are already due, so a newly
-// scheduled test shows up without waiting for the hourly run.
-func (a *api) runControlTests(r *http.Request, controlID string, enabled bool) {
-	if !enabled {
-		return
-	}
-	if err := controls.RunDueTests(r.Context(), a.pool, controlID, today()); err != nil {
-		a.log.WarnContext(r.Context(), "control test run failed", "control", controlID, "error", err)
-	}
+	httpx.WriteJSON(w, http.StatusCreated, c)
 }
 
 // openControl opens the control in the {id} path value for the caller.
@@ -247,17 +235,12 @@ func (a *api) openControl(w http.ResponseWriter, r *http.Request) (auth.Principa
 }
 
 func (a *api) writeControl(w http.ResponseWriter, r *http.Request, p auth.Principal, id string, status int) {
-	c, err := controls.Get(r.Context(), a.pool, id)
+	c, err := controls.As(p).View(r.Context(), a.pool, id)
 	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	list := []controls.Control{c}
-	if err := controls.As(p).VisibleLinks(r.Context(), a.pool, list); err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	httpx.WriteJSON(w, status, list[0])
+	httpx.WriteJSON(w, status, c)
 }
 
 func (a *api) handleGetControl(w http.ResponseWriter, r *http.Request) {
@@ -277,15 +260,15 @@ func (a *api) handleUpdateControl(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &in) {
 		return
 	}
-	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
+	c, err := controls.As(p).Save(r.Context(), a.pool, today(), func(tx pgx.Tx) (string, error) {
 		_, err := o.Update(r.Context(), tx, in, today())
-		return err
-	}); err != nil {
+		return o.ID, err
+	})
+	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	a.runControlTests(r, o.ID, in.ScheduleTests)
-	a.writeControl(w, r, p, o.ID, http.StatusOK)
+	httpx.WriteJSON(w, http.StatusOK, c)
 }
 
 // handlePatchControl changes only what the body names; see controls.Patch.
@@ -298,16 +281,15 @@ func (a *api) handlePatchControl(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &patch) {
 		return
 	}
-	var in controls.Input
-	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) (err error) {
-		_, in, err = o.Patch(r.Context(), tx, patch, today())
-		return err
-	}); err != nil {
+	c, err := controls.As(p).Save(r.Context(), a.pool, today(), func(tx pgx.Tx) (string, error) {
+		_, _, err := o.Patch(r.Context(), tx, patch, today())
+		return o.ID, err
+	})
+	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	a.runControlTests(r, o.ID, in.ScheduleTests)
-	a.writeControl(w, r, p, o.ID, http.StatusOK)
+	httpx.WriteJSON(w, http.StatusOK, c)
 }
 
 func (a *api) handleDeleteControl(w http.ResponseWriter, r *http.Request) {
