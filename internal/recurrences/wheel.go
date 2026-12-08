@@ -193,61 +193,52 @@ func Wheel(ctx context.Context, db identity.DB, p auth.Principal, spaceID string
 	return out, nil
 }
 
+// EvidenceDueSQL is the date control c's evidence is due for the k-th
+// time after its latest evidence (k is a SQL integer expression), or NULL
+// when it has no interval or no evidence yet. controls.EvidenceDueSQL is
+// the next one (k = 1); the annual wheel lists the following ones too, so
+// both use this one rule, month-end clamping included.
+func EvidenceDueSQL(k string) string {
+	return `(c.last_evidence_at + make_interval(months => c.evidence_frequency_months * ` + k + `))::date`
+}
+
 // evidenceEvents are the dates in [first, last] when controls need new
 // evidence: the next due date, then one per interval after it. An
 // implemented control with an interval but no evidence yet is due today.
-// The rules match controls.EvidenceDueSQL and EvidenceOverdueSQL.
+// Controls that do not apply have none, as in controls.EvidenceOverdueSQL.
 func evidenceEvents(ctx context.Context, db identity.DB, where string, args []any, first, last, now time.Time) ([]Event, error) {
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-	rows, err := db.Query(ctx, `SELECT c.id::text, c.ref, c.title, s.key, c.status, c.evidence_frequency_months, c.last_evidence_at
+	n := len(args)
+	from, to, day := fmt.Sprintf("$%d::date", n+1), fmt.Sprintf("$%d::date", n+2), fmt.Sprintf("$%d::date", n+3)
+	// k = 0 is the missing evidence of an implemented control, due today.
+	rows, err := db.Query(ctx, `SELECT c.id::text, c.ref, c.title, s.key, d.k, d.due
 		FROM controls c JOIN spaces s ON s.id = c.space_id
-		WHERE `+where+` AND c.evidence_frequency_months IS NOT NULL AND c.status <> 'not_applicable'`, args...)
+		CROSS JOIN LATERAL (SELECT k, `+EvidenceDueSQL("k")+` AS due FROM generate_series(1, 400) k
+			UNION ALL SELECT 0, `+day+` WHERE c.last_evidence_at IS NULL AND c.status = 'implemented') d
+		WHERE `+where+` AND c.evidence_frequency_months IS NOT NULL AND c.status <> 'not_applicable'
+		  AND d.due BETWEEN `+from+` AND `+to+`
+		ORDER BY d.due`, append(args, first, last, today)...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []Event
 	for rows.Next() {
-		var id, ref, title, spaceKey, status string
-		var months int
-		var lastAt *time.Time
-		if err := rows.Scan(&id, &ref, &title, &spaceKey, &status, &months, &lastAt); err != nil {
+		var id, ref, title, spaceKey string
+		var k int
+		var due time.Time
+		if err := rows.Scan(&id, &ref, &title, &spaceKey, &k, &due); err != nil {
 			return nil, err
 		}
-		add := func(d time.Time, planned, missing bool) {
-			if d.Before(first) || d.After(last) {
-				return
-			}
-			cid := id
-			e := Event{Date: d.Format(time.DateOnly), Title: "Evidence due: " + ref + " " + title, Category: CategoryEvidence, Kind: "control_evidence",
-				SpaceKey: spaceKey, ControlID: &cid, Planned: planned}
-			if missing || !planned && d.Before(today) {
-				e.Status = "overdue"
-			}
-			out = append(out, e)
+		planned := k > 1
+		e := Event{Date: due.Format(time.DateOnly), Title: "Evidence due: " + ref + " " + title, Category: CategoryEvidence, Kind: "control_evidence",
+			SpaceKey: spaceKey, ControlID: &id, Planned: planned}
+		if k == 0 || !planned && due.Before(today) {
+			e.Status = "overdue"
 		}
-		if lastAt == nil {
-			if status == "implemented" {
-				add(today, false, true)
-			}
-			continue
-		}
-		due := addMonths(*lastAt, months)
-		for i := 0; i < 400 && !due.After(last); i++ {
-			add(due, i > 0, false)
-			due = addMonths(*lastAt, months*(i+2))
-		}
+		out = append(out, e)
 	}
 	return out, rows.Err()
-}
-
-// addMonths adds n months to d and, like Postgres, clamps to the last day
-// of the month (January 31 plus one month is February 28 or 29).
-func addMonths(d time.Time, n int) time.Time {
-	y, m, day := d.Date()
-	firstOf := time.Date(y, m+time.Month(n), 1, 0, 0, 0, 0, time.UTC)
-	lastDay := firstOf.AddDate(0, 1, -1).Day()
-	return time.Date(firstOf.Year(), firstOf.Month(), min(day, lastDay), 0, 0, 0, 0, time.UTC)
 }
 
 func nonNil(ids []string) []string {

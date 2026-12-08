@@ -16,6 +16,7 @@ import (
 	"github.com/clbi/prowiki/internal/auth"
 	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/httpx"
+	"github.com/clbi/prowiki/internal/security"
 	"github.com/clbi/prowiki/internal/settings"
 	"github.com/clbi/prowiki/internal/tools"
 )
@@ -101,7 +102,8 @@ func (a *api) newMCPServer(req mcpRequest, apiHandler http.Handler) *mcp.Server 
 			InputSchema: t.Schema,
 			Annotations: &mcp.ToolAnnotations{Title: t.Title, ReadOnlyHint: !t.Write, DestructiveHint: &destructive, OpenWorldHint: new(false)},
 		}, func(ctx context.Context, r *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			out, err := t.Run(asUser(ctx), env, r.Params.Arguments)
+			ctx = asUser(ctx)
+			out, err := t.Run(ctx, env, r.Params.Arguments)
 			if err != nil {
 				return a.toolError(ctx, t.Name, err), nil
 			}
@@ -116,7 +118,8 @@ func (a *api) newMCPServer(req mcpRequest, apiHandler http.Handler) *mcp.Server 
 	readJSON := func(ctx context.Context, uri, tool string, args map[string]string) (*mcp.ReadResourceResult, error) {
 		t, _ := tools.Get(tool)
 		raw, _ := json.Marshal(args)
-		out, err := t.Run(asUser(ctx), env, raw)
+		ctx = asUser(ctx)
+		out, err := t.Run(ctx, env, raw)
 		if err != nil {
 			var te *tools.Error
 			if errors.As(err, &te) && te.Status == http.StatusNotFound {
@@ -155,7 +158,9 @@ func (a *api) toolError(ctx context.Context, tool string, err error) *mcp.CallTo
 }
 
 // toolErrorText explains a failed tool call to a model without revealing
-// internals; unexpected errors are logged.
+// internals; unexpected errors are logged. Tool calls do not pass the HTTP
+// middleware that writes the security log, so a refusal (403) is logged
+// here as access.denied, as it is for a REST request.
 func (a *api) toolErrorText(ctx context.Context, tool string, err error) string {
 	var te *tools.Error
 	var ae *tools.ArgumentError
@@ -164,12 +169,27 @@ func (a *api) toolErrorText(ctx context.Context, tool string, err error) string 
 		if te.Status == http.StatusNotFound {
 			return "not found, or you do not have access"
 		}
+		if te.Status == http.StatusForbidden {
+			a.logToolDenied(ctx, tool)
+		}
 		return te.Error()
 	case errors.As(err, &ae):
 		return ae.Error()
 	}
 	a.log.ErrorContext(ctx, "tool failed", "tool", tool, "error", err)
 	return "internal error"
+}
+
+// logToolDenied records a refused tool call in the security log, with the
+// actor in ctx (MCP or the assistant) and the tool's name.
+func (a *api) logToolDenied(ctx context.Context, tool string) {
+	ctx = context.WithoutCancel(ctx)
+	actor, _ := audit.ActorFrom(ctx)
+	ev := security.Event{Category: security.CategoryAccess, Event: "access.denied", Severity: security.SeverityLow,
+		Message: security.Describe("access.denied"), ActorID: actor.ID, ActorType: string(actor.Type), Details: map[string]any{"tool": tool}}
+	if err := security.Log(ctx, a.pool, ev); err != nil {
+		a.log.ErrorContext(ctx, "write security log", "error", err)
+	}
 }
 
 // apiCaller runs REST API requests in-process, as the principal in the

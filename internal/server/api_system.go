@@ -193,8 +193,9 @@ func (a *api) handleBranding(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]string{"name": v.Name(), "logoUrl": logoURL(v), "accentColor": v.Accent()})
 }
 
-// defaultLogo is the logo shown until a custom one is set, the same as
-// the web app's favicon.
+// defaultLogo is the logo shown until a custom one is set: a copy of
+// web/public/favicon.svg, which a test keeps equal, so the server can serve
+// it without the built frontend.
 const defaultLogo = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="4" fill="#183e4f"/>` +
 	`<path d="M9 23V9h7a5 5 0 0 1 0 10h-3v4z" fill="#fff"/></svg>`
 
