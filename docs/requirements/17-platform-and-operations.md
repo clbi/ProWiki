@@ -277,8 +277,14 @@ Feature: Restore a backup
     When I run "prowiki backup restore" without --replace
     Then nothing is changed and I am told to use an empty database or --replace
 
+  @OPS-014
+  Scenario: Restore an older backup over an upgraded database
+    Given the database is on a newer version than the backup
+    When I run "prowiki backup restore --replace"
+    Then the database is emptied and rolled back to the backup's version before the backup is loaded
+
   @OPS-013
   Scenario: Damaged or incomplete backups are detected
     When a part is missing, cut short or changed, or the passphrase is wrong
-    Then the restore stops before committing anything and names the problem
+    Then the restore stops before changing anything, migrations included, and names the problem
 ```

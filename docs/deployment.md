@@ -369,7 +369,7 @@ keys under **AI settings**), without a restart:
 | Attachment storage (S3) | `PROWIKI_S3_*` (locked when `PROWIKI_S3_BUCKET` is set) |
 | Attachment storage (server folder) | `PROWIKI_STORAGE_DIR` |
 | Attachment storage (SharePoint/OneDrive) | `PROWIKI_SHAREPOINT_*` (locked when `PROWIKI_SHAREPOINT_SITE_URL` or `PROWIKI_SHAREPOINT_DRIVE_ID` is set) |
-| Encrypted backups | `PROWIKI_BACKUP_*` (locked when `PROWIKI_BACKUP_TARGET` or `PROWIKI_BACKUP_PASSPHRASE` is set); see [Backups](backup.md) |
+| Encrypted backups | `PROWIKI_BACKUP_*` (locked when `PROWIKI_BACKUP_TARGET` is set); see [Backups](backup.md) |
 | Claude API, OpenAI and Azure OpenAI keys | `PROWIKI_ANTHROPIC_API_KEY`, `PROWIKI_OPENAI_API_KEY`, `PROWIKI_AZURE_OPENAI_API_KEY` |
 
 The environment variable always wins: when it is set, the setting is shown as

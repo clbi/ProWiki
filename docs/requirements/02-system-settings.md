@@ -174,6 +174,7 @@ Feature: Encrypted backups
   @SYS-040
   Scenario: A failed backup is reported
     When a backup fails, such as because the storage cannot be reached
+    Or a backup makes no progress for ten minutes, such as when the server restarts or a storage call hangs
     Then every superadmin gets a notification, and an email if they want instant email
     And the failure is in the backup history and the security log
 
@@ -182,6 +183,12 @@ Feature: Encrypted backups
     Given backups go to the server folder
     When I try to remove the server folder's settings
     Then I am told that backups need it
+
+  @SYS-042
+  Scenario: Backup settings from the environment
+    Given PROWIKI_BACKUP_TARGET is set, with the passphrase and optionally the schedule, hour and number to keep
+    Then the backup settings are locked in the app to those values
+    And PROWIKI_BACKUP_PASSPHRASE on its own leaves the saved settings alone and is only used to restore
 ```
 
 ## Branding

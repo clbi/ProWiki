@@ -89,9 +89,9 @@ func backupCommand(args []string) error {
 		if (*from == "") == (*name == "") {
 			return errors.New("give either --from <folder or file> or --name <backup name>")
 		}
-		var src io.ReadCloser
+		var open func() (io.ReadCloser, error)
 		if *from != "" {
-			src, err = backup.Open(*from)
+			open = func() (io.ReadCloser, error) { return backup.Open(*from) }
 		} else {
 			// The backup storage's settings come from the environment and
 			// whatever the database holds now.
@@ -107,12 +107,8 @@ func backupCommand(args []string) error {
 			if serr != nil {
 				return serr
 			}
-			src, err = backup.OpenStore(ctx, st, *name)
+			open = func() (io.ReadCloser, error) { return backup.OpenStore(ctx, st, *name) }
 		}
-		if err != nil {
-			return err
-		}
-		defer src.Close()
 		pass := cfg.BackupPassphrase
 		if pass == "" {
 			if pass, err = askPassphrase(); err != nil {
@@ -120,7 +116,7 @@ func backupCommand(args []string) error {
 			}
 		}
 		start := time.Now()
-		rep, err := backup.RestoreDatabase(ctx, pool, src, backup.RestoreOptions{
+		rep, err := backup.RestoreDatabase(ctx, pool, open, backup.RestoreOptions{
 			Schema: cfg.DatabaseSchema, Passphrase: pass, Replace: *replace, FilesToDB: *toDB, Log: log,
 			Progress: func(msg string) { fmt.Println(msg) },
 			Storage: func(ctx context.Context, q identity.DB) (*storage.Files, error) {

@@ -3,6 +3,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"embed"
 	"errors"
 	"fmt"
@@ -79,11 +80,29 @@ func Version(ctx context.Context, pool *pgxpool.Pool, schema string) (int64, err
 // MigrateTo creates the schema if needed and applies pending migrations up
 // to version, or all of them when version is 0.
 func MigrateTo(ctx context.Context, pool *pgxpool.Pool, schema string, version int64, log *slog.Logger) error {
+	return withGoose(ctx, pool, schema, log, func(sqlDB *sql.DB) error {
+		if version > 0 {
+			return goose.UpToContext(ctx, sqlDB, "migrations", version)
+		}
+		return goose.UpContext(ctx, sqlDB, "migrations")
+	})
+}
+
+// MigrateDownTo rolls the schema back to version with the migrations'
+// down steps. Data the rolled-back migrations held is lost; restore uses
+// it on emptied tables only.
+func MigrateDownTo(ctx context.Context, pool *pgxpool.Pool, schema string, version int64, log *slog.Logger) error {
+	return withGoose(ctx, pool, schema, log, func(sqlDB *sql.DB) error {
+		return goose.DownToContext(ctx, sqlDB, "migrations", version)
+	})
+}
+
+// withGoose runs fn with goose set up for schema, holding the migration
+// lock so only one replica migrates at a time.
+func withGoose(ctx context.Context, pool *pgxpool.Pool, schema string, log *slog.Logger, fn func(*sql.DB) error) error {
 	if _, err := pool.Exec(ctx, "CREATE SCHEMA IF NOT EXISTS "+pgx.Identifier{schema}.Sanitize()); err != nil {
 		return fmt.Errorf("create schema: %w", err)
 	}
-
-	// Hold a session advisory lock so only one replica migrates at a time.
 	conn, err := pool.Acquire(ctx)
 	if err != nil {
 		return fmt.Errorf("acquire connection: %w", err)
@@ -105,13 +124,7 @@ func MigrateTo(ctx context.Context, pool *pgxpool.Pool, schema string, version i
 	if err := goose.SetDialect("postgres"); err != nil {
 		return err
 	}
-	if version > 0 {
-		if err := goose.UpToContext(ctx, sqlDB, "migrations", version); err != nil {
-			return fmt.Errorf("apply migrations: %w", err)
-		}
-		return nil
-	}
-	if err := goose.UpContext(ctx, sqlDB, "migrations"); err != nil {
+	if err := fn(sqlDB); err != nil {
 		return fmt.Errorf("apply migrations: %w", err)
 	}
 	return nil

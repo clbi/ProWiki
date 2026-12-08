@@ -11,6 +11,7 @@
 package backup
 
 import (
+	"archive/tar"
 	"compress/gzip"
 	"context"
 	"crypto/rand"
@@ -22,6 +23,7 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"filippo.io/age"
@@ -30,6 +32,7 @@ import (
 
 	"github.com/clbi/prowiki/internal/attachments"
 	"github.com/clbi/prowiki/internal/audit"
+	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/identity"
 	"github.com/clbi/prowiki/internal/notify"
 	"github.com/clbi/prowiki/internal/storage"
@@ -48,6 +51,12 @@ const (
 
 // DefaultPartSize is the size of each uploaded part.
 const DefaultPartSize = 32 << 20
+
+// beat is how often a running backup shows it is alive.
+var beat = time.Minute
+
+// errNoProgress fails a backup that stopped making progress.
+var errNoProgress = errors.New("the backup made no progress for 10 minutes (a storage call may hang); it was stopped")
 
 // stale is how long a running backup may go without a sign of life before
 // it counts as interrupted, such as when the server stopped.
@@ -186,10 +195,60 @@ func Read(ctx context.Context, conn *pgx.Conn, r io.Reader, passphrase string, h
 		return Manifest{}, Summary{}, fmt.Errorf("not a ProWiki backup: %w", err)
 	}
 	m, sum, err := Restore(ctx, conn, gz, h)
-	if errors.Is(err, io.ErrUnexpectedEOF) {
-		err = fmt.Errorf("%w: a part is missing or cut short", ErrIncomplete)
+	if err != nil {
+		err = checkErr(err)
 	}
 	return m, sum, err
+}
+
+// Check reads a whole backup without touching the database: it decrypts
+// it, checks every part (when r checks them) and makes sure the archive is
+// complete. It returns the manifest.
+func Check(r io.Reader, passphrase string) (Manifest, error) {
+	var m Manifest
+	plain, err := Decrypt(r, passphrase)
+	if err != nil {
+		return m, err
+	}
+	gz, err := gzip.NewReader(plain)
+	if err != nil {
+		return m, fmt.Errorf("not a ProWiki backup: %w", err)
+	}
+	tr := tar.NewReader(gz)
+	complete := false
+	for first := true; ; first = false {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return m, checkErr(err)
+		}
+		switch {
+		case first && hdr.Name != "manifest.json":
+			return m, fmt.Errorf("not a ProWiki backup: no manifest")
+		case first:
+			if err := json.NewDecoder(tr).Decode(&m); err != nil {
+				return m, fmt.Errorf("read the manifest: %w", err)
+			}
+		case hdr.Name == "end.json":
+			complete = true
+		}
+		if _, err := io.Copy(io.Discard, tr); err != nil {
+			return m, checkErr(err)
+		}
+	}
+	if !complete {
+		return m, ErrIncomplete
+	}
+	return m, nil
+}
+
+func checkErr(err error) error {
+	if errors.Is(err, io.ErrUnexpectedEOF) {
+		return fmt.Errorf("%w: a part is missing or cut short", ErrIncomplete)
+	}
+	return err
 }
 
 // partWriter uploads the stream in parts of a fixed size.
@@ -201,11 +260,13 @@ type partWriter struct {
 	buf   []byte
 	parts []Part
 	total int64
-	// alive is called after each part, to show the run is making progress.
-	alive func()
+	// written counts the bytes streamed so far; the heartbeat reads it
+	// from another goroutine to tell progress from a hung run.
+	written atomic.Int64
 }
 
 func (p *partWriter) Write(b []byte) (int, error) {
+	p.written.Add(int64(len(b)))
 	n := 0
 	for len(b) > 0 {
 		k := min(p.size-len(p.buf), len(b))
@@ -232,9 +293,6 @@ func (p *partWriter) flush() error {
 	p.parts = append(p.parts, part)
 	p.total += part.Size
 	p.buf = p.buf[:0]
-	if p.alive != nil {
-		p.alive()
-	}
 	return nil
 }
 
@@ -286,13 +344,45 @@ func (s *Service) claim(ctx context.Context, trigger, userID string, v sysconfig
 	return run, err
 }
 
-// failStale marks backups that stopped making progress as failed.
+// staleError is the error of a run that stopped making progress.
+const staleError = "interrupted: the server stopped or lost its connection while the backup ran"
+
+// failStale marks backups that stopped making progress as failed, and
+// records and reports each like any failed backup. Run it in a
+// transaction.
 func failStale(ctx context.Context, db identity.DB) error {
-	_, err := db.Exec(ctx, `
-		UPDATE backup_runs SET state = 'failed', finished_at = now(),
-			error = 'interrupted: the server stopped or lost its connection while the backup ran'
-		WHERE state = 'running' AND updated_at < now() - make_interval(secs => $1)`, stale.Seconds())
-	return err
+	rows, err := db.Query(ctx, `
+		UPDATE backup_runs SET state = 'failed', finished_at = now(), updated_at = now(), error = $2
+		WHERE state = 'running' AND updated_at < now() - make_interval(secs => $1)
+		RETURNING id, name, target`, stale.Seconds(), staleError)
+	if err != nil {
+		return err
+	}
+	runs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Run, error) {
+		var run Run
+		return run, r.Scan(&run.ID, &run.Name, &run.Target)
+	})
+	if err != nil {
+		return err
+	}
+	ctx = audit.WithActor(ctx, audit.SystemActor)
+	for _, run := range runs {
+		if err := reportFailure(ctx, db, run, staleError); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// reportFailure writes a failed backup to the audit and security logs and
+// tells the superadmins. The run is already marked failed.
+func reportFailure(ctx context.Context, db identity.DB, run Run, msg string) error {
+	if err := audit.Record(ctx, db, audit.Entry{Action: "backup.fail", ObjectType: "backup", ObjectID: run.ID,
+		After: map[string]any{"name": run.Name, "target": run.Target, "error": msg}}); err != nil {
+		return err
+	}
+	return notify.Superadmins(ctx, db, notify.KindBackup, "Backup failed",
+		"could not finish the backup "+run.Name+": "+msg, "/settings/system")
 }
 
 // Start begins a backup in the background and returns it at once. ctx
@@ -342,25 +432,35 @@ func (s *Service) execute(ctx context.Context, run Run, v sysconfig.Values) (err
 	if err != nil {
 		s.log().Error("backup failed", "name", run.Name, "error", err)
 		if pw != nil {
-			for _, p := range pw.parts {
-				_ = st.Delete(done, key(run.Name, p.Name))
-			}
+			// The part being uploaded when it failed may be there too.
+			_ = s.deleteParts(done, st, run.Name, len(pw.parts)+1)
 		}
 		if ferr := s.fail(done, run, err); ferr != nil {
 			s.log().Error("could not record the failed backup", "name", run.Name, "error", ferr)
 		}
 		return err
 	}
-	if _, err := s.Pool.Exec(done, `
-		UPDATE backup_runs SET state = 'succeeded', finished_at = now(), updated_at = now(),
-			parts = $2, size = $3, tables = $4, rows = $5, files = $6, missing = $7
-		WHERE id = $1`, run.ID, len(pw.parts), pw.total, sum.Tables, sum.Rows, sum.Files, sum.Missing); err != nil {
+	if err := db.WithTx(done, s.Pool, func(tx pgx.Tx) error {
+		// Only a run still running succeeds; one failed as stale meanwhile
+		// stays failed, and its parts go.
+		tag, err := tx.Exec(done, `
+			UPDATE backup_runs SET state = 'succeeded', finished_at = now(), updated_at = now(),
+				parts = $2, size = $3, tables = $4, rows = $5, files = $6, missing = $7
+			WHERE id = $1 AND state = 'running'`, run.ID, len(pw.parts), pw.total, sum.Tables, sum.Rows, sum.Files, sum.Missing)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return errAlreadyFailed
+		}
+		return audit.Record(done, tx, audit.Entry{Action: "backup.succeed", ObjectType: "backup", ObjectID: run.ID,
+			After: map[string]any{"name": run.Name, "target": run.Target, "size": pw.total, "parts": len(pw.parts), "files": sum.Files,
+				"missing": sum.Missing, "seconds": int(time.Since(start).Seconds())}})
+	}); err != nil {
+		if errors.Is(err, errAlreadyFailed) {
+			_ = s.deleteParts(done, st, run.Name, len(pw.parts))
+		}
 		return err
-	}
-	if err := audit.Record(done, s.Pool, audit.Entry{Action: "backup.succeed", ObjectType: "backup", ObjectID: run.ID,
-		After: map[string]any{"name": run.Name, "target": run.Target, "size": pw.total, "parts": len(pw.parts), "files": sum.Files,
-			"missing": sum.Missing, "seconds": int(time.Since(start).Seconds())}}); err != nil {
-		s.log().Warn("could not audit the backup", "error", err)
 	}
 	s.log().Info("backup finished", "name", run.Name, "target", run.Target, "bytes", pw.total, "files", sum.Files, "missing", sum.Missing)
 	if sum.Missing > 0 {
@@ -381,28 +481,42 @@ func (s *Service) write(ctx context.Context, run Run, st attachments.Store, pass
 	if size <= 0 {
 		size = DefaultPartSize
 	}
-	alive := func() {
-		_, _ = s.Pool.Exec(context.WithoutCancel(ctx), `UPDATE backup_runs SET updated_at = now() WHERE id = $1`, run.ID)
-	}
-	// Dumping a large table can take a while between parts.
-	beat, stop := context.WithCancel(ctx)
-	defer stop()
+	// The heartbeat shows other replicas the run is alive while data keeps
+	// flowing. A run that makes no progress for the stale time (such as a
+	// storage call that hangs) is cancelled, so it fails and frees the way
+	// for the next backup instead of blocking it.
+	work, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	ctx = work
+	pw := &partWriter{ctx: ctx, st: st, name: run.Name, size: size}
 	go func() {
-		t := time.NewTicker(time.Minute)
+		t := time.NewTicker(beat)
 		defer t.Stop()
+		last, quiet := int64(0), time.Now()
 		for {
 			select {
-			case <-beat.Done():
+			case <-work.Done():
 				return
 			case <-t.C:
-				alive()
+			}
+			if n := pw.written.Load(); n != last {
+				last, quiet = n, time.Now()
+				_, _ = s.Pool.Exec(context.WithoutCancel(work), `UPDATE backup_runs SET updated_at = now() WHERE id = $1`, run.ID)
+			} else if time.Since(quiet) >= stale {
+				cancel(errNoProgress)
+				return
 			}
 		}
 	}()
-	pw := &partWriter{ctx: ctx, st: st, name: run.Name, size: size, alive: alive}
+	stopped := func(err error) (*partWriter, Summary, error) {
+		if cause := context.Cause(work); errors.Is(cause, errNoProgress) {
+			err = cause
+		}
+		return pw, Summary{}, err
+	}
 	conn, err := s.Pool.Acquire(ctx)
 	if err != nil {
-		return pw, Summary{}, err
+		return stopped(err)
 	}
 	defer conn.Release()
 	svc := s.Files.Service(0)
@@ -418,11 +532,13 @@ func (s *Service) write(ctx context.Context, run Run, st attachments.Store, pass
 		err = pw.flush()
 	}
 	if err != nil {
+		_, _, err = stopped(err)
 		return pw, sum, err
 	}
 	idx := Index{Format: Format, Name: run.Name, AppVersion: s.Version, CreatedAt: run.StartedAt, Parts: pw.parts, Summary: sum}
 	raw, _ := json.MarshalIndent(idx, "", "  ")
 	if err := st.Put(ctx, indexKey(run.Name), "application/json", raw); err != nil {
+		_, _, err = stopped(err)
 		return pw, sum, fmt.Errorf("upload index.json: %w", err)
 	}
 	return pw, sum, nil
@@ -436,20 +552,36 @@ func (s *Service) fail(ctx context.Context, run Run, cause error) error {
 		msg = msg[:2000]
 	}
 	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE backup_runs SET state = 'failed', finished_at = now(), updated_at = now(), error = $2 WHERE id = $1`,
-			run.ID, msg); err != nil {
+		// A run already failed as stale was reported then.
+		tag, err := tx.Exec(ctx, `UPDATE backup_runs SET state = 'failed', finished_at = now(), updated_at = now(), error = $2
+			WHERE id = $1 AND state = 'running'`, run.ID, msg)
+		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
-		if err := audit.Record(ctx, tx, audit.Entry{Action: "backup.fail", ObjectType: "backup", ObjectID: run.ID,
-			After: map[string]any{"name": run.Name, "target": run.Target, "error": msg}}); err != nil {
-			return err
-		}
-		return notify.Superadmins(ctx, tx, notify.KindBackup, "Backup failed",
-			"could not finish the backup "+run.Name+": "+msg, "/settings/system")
+		return reportFailure(ctx, tx, run, msg)
 	})
 }
 
+// errAlreadyFailed is returned when a backup finishes after it was failed
+// as stale.
+var errAlreadyFailed = errors.New("the backup was stopped as stale before it finished")
+
+// deleteParts removes a backup's parts and index from st.
+func (s *Service) deleteParts(ctx context.Context, st attachments.Store, name string, parts int) error {
+	var errs []error
+	for n := 1; n <= parts; n++ {
+		if err := st.Delete(ctx, partKey(name, n)); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if err := st.Delete(ctx, indexKey(name)); err != nil {
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
 // prune deletes the files of successful backups beyond the newest keep.
+// ctx carries the audit actor.
 func (s *Service) prune(ctx context.Context, keep int) error {
 	if keep < 1 {
 		return nil
@@ -479,20 +611,17 @@ func (s *Service) prune(ctx context.Context, keep int) error {
 			errs = append(errs, fmt.Errorf("%s: %w", o.name, err))
 			continue
 		}
-		var derr error
-		for n := 1; n <= o.parts; n++ {
-			if err := st.Delete(ctx, partKey(o.name, n)); err != nil {
-				derr = err
-			}
-		}
-		if err := st.Delete(ctx, indexKey(o.name)); err != nil {
-			derr = err
-		}
-		if derr != nil {
+		if derr := s.deleteParts(ctx, st, o.name, o.parts); derr != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", o.name, derr))
 			continue
 		}
-		if _, err := s.Pool.Exec(ctx, `UPDATE backup_runs SET deleted_at = now() WHERE id = $1`, o.id); err != nil {
+		if err := db.WithTx(ctx, s.Pool, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, `UPDATE backup_runs SET deleted_at = now() WHERE id = $1`, o.id); err != nil {
+				return err
+			}
+			return audit.Record(ctx, tx, audit.Entry{Action: "backup.delete", ObjectType: "backup", ObjectID: o.id,
+				After: map[string]any{"name": o.name, "target": o.target, "reason": "retention"}})
+		}); err != nil {
 			return err
 		}
 		s.log().Info("deleted old backup", "name", o.name)
@@ -517,7 +646,7 @@ func scanRun(row pgx.CollectableRow) (Run, error) {
 
 // List returns the latest backups, newest first.
 func (s *Service) List(ctx context.Context, limit int) ([]Run, error) {
-	if err := failStale(ctx, s.Pool); err != nil {
+	if err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error { return failStale(ctx, tx) }); err != nil {
 		return nil, err
 	}
 	rows, err := s.Pool.Query(ctx, selectRun+` ORDER BY r.started_at DESC LIMIT $1`, limit)
@@ -548,7 +677,7 @@ func Slot(b sysconfig.Backup, now time.Time) time.Time {
 	if t.After(now) {
 		t = t.AddDate(0, 0, -1)
 	}
-	if b.Schedule != "" && b.Schedule != "daily" {
+	if b.Weekly() {
 		for strings.ToLower(t.Weekday().String()) != b.Schedule {
 			t = t.AddDate(0, 0, -1)
 		}
@@ -559,7 +688,7 @@ func Slot(b sysconfig.Backup, now time.Time) time.Time {
 // Next is the next scheduled start after now.
 func Next(b sysconfig.Backup, now time.Time) time.Time {
 	days := 1
-	if b.Schedule != "" && b.Schedule != "daily" {
+	if b.Weekly() {
 		days = 7
 	}
 	return Slot(b, now).AddDate(0, 0, days)
@@ -586,14 +715,27 @@ func (s *Service) Due(ctx context.Context, now time.Time) (bool, error) {
 		return false, nil
 	}
 	if err != nil {
-		// A broken setup fails the scheduled backup, so superadmins hear of it.
-		run := Run{Name: newName(now), Trigger: TriggerScheduled, Target: v.Backup.Target}
-		if ierr := s.Pool.QueryRow(ctx, `
-			INSERT INTO backup_runs (name, trigger, state, target, started_at, updated_at) VALUES ($1, 'scheduled', 'running', $2, $3, $3)
-			RETURNING id`, run.Name, run.Target, now).Scan(&run.ID); ierr != nil {
-			return false, errors.Join(err, ierr)
-		}
-		return false, s.fail(audit.WithActor(ctx, audit.SystemActor), run, err)
+		// A broken setup fails the scheduled backup, so superadmins hear of
+		// it: once, even with several replicas checking.
+		ctx := audit.WithActor(ctx, audit.SystemActor)
+		return false, pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+			if _, lerr := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('prowiki.backup'))`); lerr != nil {
+				return lerr
+			}
+			var done bool
+			if qerr := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM backup_runs WHERE trigger = 'scheduled' AND started_at >= $1)`, slot).
+				Scan(&done); qerr != nil || done {
+				return qerr
+			}
+			msg := err.Error()
+			run := Run{Name: newName(now), Trigger: TriggerScheduled, Target: v.Backup.Target}
+			if ierr := tx.QueryRow(ctx, `
+				INSERT INTO backup_runs (name, trigger, state, target, started_at, updated_at, finished_at, error)
+				VALUES ($1, 'scheduled', 'failed', $2, $3, $3, $3, $4) RETURNING id`, run.Name, run.Target, now, msg).Scan(&run.ID); ierr != nil {
+				return errors.Join(err, ierr)
+			}
+			return reportFailure(ctx, tx, run, msg)
+		})
 	}
 	return true, nil
 }

@@ -58,6 +58,7 @@ var adminActions = map[string]adminAction{
 	"backup.start":                {SeverityLow, "Backup started"},
 	"backup.succeed":              {SeverityInfo, "Backup finished"},
 	"backup.fail":                 {SeverityHigh, "Backup failed"},
+	"backup.delete":               {SeverityInfo, "Old backup deleted by retention"},
 	"backup.restore":              {SeverityHigh, "Database restored from a backup"},
 	"crm.contact.erase":           {SeverityMedium, "Personal data erased from a CRM space"},
 }

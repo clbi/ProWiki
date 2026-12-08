@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
+	"github.com/clbi/prowiki/internal/attachments"
 	"github.com/clbi/prowiki/internal/config"
 )
 
@@ -15,8 +17,9 @@ const (
 	backupPassphrase = "backupPassphrase"
 )
 
-// MinBackupPassphrase is the shortest accepted backup passphrase.
-const MinBackupPassphrase = 16
+// MinBackupPassphrase is the shortest accepted backup passphrase, in
+// characters (as the browser counts them for most text).
+const MinBackupPassphrase = config.MinBackupPassphrase
 
 // Backup configures encrypted backups of the database and every
 // attachment.
@@ -34,6 +37,20 @@ type Backup struct {
 	Passphrase string `json:"-"`
 }
 
+// WithDefaults fills in the default schedule and number to keep.
+func (b Backup) WithDefaults() Backup {
+	if b.Schedule == "" {
+		b.Schedule = config.DefaultBackupSchedule
+	}
+	if b.Keep == 0 {
+		b.Keep = config.DefaultBackupKeep
+	}
+	return b
+}
+
+// Weekly reports whether backups run on one weekday rather than daily.
+func (b Backup) Weekly() bool { return b.Schedule != "" && b.Schedule != config.DefaultBackupSchedule }
+
 // Enabled reports whether backups are on.
 func (b Backup) Enabled() bool { return b.Target != "" }
 
@@ -48,14 +65,9 @@ type BackupPatch struct {
 }
 
 func validBackup(p BackupPatch) (Backup, error) {
-	m := Backup{Target: strings.TrimSpace(p.Target), Schedule: strings.ToLower(strings.TrimSpace(p.Schedule)), Hour: p.Hour, Keep: p.Keep}
-	switch m.Target {
-	case "", "local", "s3", "sharepoint":
-	default:
+	m := Backup{Target: strings.TrimSpace(p.Target), Schedule: strings.ToLower(strings.TrimSpace(p.Schedule)), Hour: p.Hour, Keep: p.Keep}.WithDefaults()
+	if !config.ValidBackupTarget(m.Target) {
 		return m, invalid("backups go to local, s3 or sharepoint")
-	}
-	if m.Schedule == "" {
-		m.Schedule = "daily"
 	}
 	if !slices.Contains(config.BackupSchedules, m.Schedule) {
 		return m, invalid("the backup schedule must be daily or a weekday")
@@ -63,13 +75,10 @@ func validBackup(p BackupPatch) (Backup, error) {
 	if m.Hour < 0 || m.Hour > 23 {
 		return m, invalid("the backup hour must be 0 to 23")
 	}
-	if m.Keep == 0 {
-		m.Keep = 14
-	}
 	if m.Keep < 1 || m.Keep > 1000 {
 		return m, invalid("keep 1 to 1000 backups")
 	}
-	if p.Passphrase != nil && *p.Passphrase != "" && len(*p.Passphrase) < MinBackupPassphrase {
+	if p.Passphrase != nil && *p.Passphrase != "" && utf8.RuneCountInString(*p.Passphrase) < MinBackupPassphrase {
 		return m, invalid("the backup passphrase must be at least %d characters", MinBackupPassphrase)
 	}
 	return m, nil
@@ -77,7 +86,11 @@ func validBackup(p BackupPatch) (Backup, error) {
 
 func backupSetting() setting {
 	return setting{
-		name: BackupSetting, env: []string{"PROWIKI_BACKUP_TARGET", "PROWIKI_BACKUP_PASSPHRASE"}, secrets: []string{backupPassphrase},
+		// PROWIKI_BACKUP_TARGET alone locks the setting; the schedule, hour,
+		// keep and passphrase variables go with it (config refuses them
+		// without it). PROWIKI_BACKUP_PASSPHRASE on its own is only for
+		// restoring and leaves the saved setting as it is.
+		name: BackupSetting, env: []string{"PROWIKI_BACKUP_TARGET"}, secrets: []string{backupPassphrase},
 		apply: func(v *Values, raw json.RawMessage, secret func(string) (string, bool)) error {
 			if raw == nil {
 				return nil
@@ -120,15 +133,15 @@ func (v Values) BackupProblem() error {
 	switch b.Target {
 	case "":
 		return nil
-	case "s3":
+	case attachments.BackendS3:
 		if v.S3.Bucket == "" {
 			return invalid("set up the S3 bucket under attachment storage before sending backups to it")
 		}
-	case "local":
+	case attachments.BackendLocal:
 		if v.LocalStorage.Dir == "" {
 			return invalid("set the server folder under attachment storage before sending backups to it")
 		}
-	case "sharepoint":
+	case attachments.BackendSharePoint:
 		if !v.SharePoint.Configured() {
 			return invalid("set up the SharePoint library under attachment storage before sending backups to it")
 		}

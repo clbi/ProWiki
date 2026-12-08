@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -45,11 +46,34 @@ type RestoreReport struct {
 	Migrated int64
 }
 
-// RestoreDatabase restores an encrypted backup read from r into the
-// database: it migrates an empty database to the backup's migration,
-// loads every table, stores the attachments and then applies the newer
-// migrations of this build.
-func RestoreDatabase(ctx context.Context, pool *pgxpool.Pool, r io.Reader, o RestoreOptions) (RestoreReport, error) {
+// truncateAll empties every table of the current schema but goose's.
+func truncateAll(ctx context.Context, pool *pgxpool.Pool) error {
+	rows, err := pool.Query(ctx, `
+		SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+		WHERE n.nspname = current_schema() AND c.relkind IN ('r', 'p') AND NOT c.relispartition AND c.relname <> 'goose_db_version'`)
+	if err != nil {
+		return err
+	}
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || len(names) == 0 {
+		return err
+	}
+	ids := make([]string, len(names))
+	for i, n := range names {
+		ids[i] = pgx.Identifier{n}.Sanitize()
+	}
+	_, err = pool.Exec(ctx, "TRUNCATE "+strings.Join(ids, ", ")+" RESTART IDENTITY CASCADE")
+	return err
+}
+
+// RestoreDatabase restores an encrypted backup into the database. It
+// first reads the whole backup to check the passphrase, every part and
+// the version, so a wrong, damaged or too new backup changes nothing. Then
+// it migrates the database to the backup's migration (rolling an emptied
+// database back with --replace when it is newer), loads every table,
+// stores the attachments and applies the newer migrations of this build.
+// open is called twice, once per pass.
+func RestoreDatabase(ctx context.Context, pool *pgxpool.Pool, open func() (io.ReadCloser, error), o RestoreOptions) (RestoreReport, error) {
 	var rep RestoreReport
 	log := o.Log
 	if log == nil {
@@ -68,6 +92,26 @@ func RestoreDatabase(ctx context.Context, pool *pgxpool.Pool, r io.Reader, o Res
 			return rep, fmt.Errorf("the database already has data; restore into an empty database, or pass --replace to overwrite everything in it")
 		}
 	}
+	if o.Progress != nil {
+		o.Progress("checking the backup")
+	}
+	src, err := open()
+	if err != nil {
+		return rep, err
+	}
+	m, err := Check(src, o.Passphrase)
+	src.Close()
+	if err != nil {
+		return rep, err
+	}
+	if m.Migration > db.Latest() {
+		return rep, fmt.Errorf("the backup was taken at migration %d, but this ProWiki only knows migrations up to %d; restore with ProWiki %s or newer",
+			m.Migration, db.Latest(), m.AppVersion)
+	}
+	if current > m.Migration && !o.Replace {
+		return rep, fmt.Errorf("the database is at migration %d, newer than the backup's %d; restore into an empty database, or pass --replace", current, m.Migration)
+	}
+
 	conn, err := pool.Acquire(ctx)
 	if err != nil {
 		return rep, err
@@ -75,17 +119,28 @@ func RestoreDatabase(ctx context.Context, pool *pgxpool.Pool, r io.Reader, o Res
 	defer conn.Release()
 
 	var files *storage.Files
+	// Files put back in their storage are removed again if the restore
+	// fails, since no row will point at them.
+	type placed struct {
+		st attachments.Store
+		id string
+	}
+	var put []placed
 	var filesErr error
 	built := false
 	hooks := RestoreHooks{
 		Progress: o.Progress,
 		Prepare: func(ctx context.Context, m Manifest) error {
-			if m.Migration > db.Latest() {
-				return fmt.Errorf("the backup was taken at migration %d, but this ProWiki only knows migrations up to %d; restore with ProWiki %s or newer",
-					m.Migration, db.Latest(), m.AppVersion)
-			}
 			if current > m.Migration {
-				return fmt.Errorf("the database is at migration %d, newer than the backup's %d; restore into an empty database", current, m.Migration)
+				// --replace over a newer database: empty it and roll it back
+				// to the backup's migration.
+				if o.Progress != nil {
+					o.Progress(fmt.Sprintf("rolling the emptied database back to %d", m.Migration))
+				}
+				if err := truncateAll(ctx, pool); err != nil {
+					return err
+				}
+				return db.MigrateDownTo(ctx, pool, o.Schema, m.Migration, log)
 			}
 			if o.Progress != nil {
 				o.Progress(fmt.Sprintf("migrating the database to %d", m.Migration))
@@ -105,6 +160,7 @@ func RestoreDatabase(ctx context.Context, pool *pgxpool.Pool, r io.Reader, o Res
 					st, err := files.Store(backend)
 					if err == nil {
 						if err = st.Put(ctx, attachments.ObjectKey(id), "application/octet-stream", data); err == nil {
+							put = append(put, placed{st, id})
 							rep.ToStorage++
 							return nil
 						}
@@ -119,8 +175,16 @@ func RestoreDatabase(ctx context.Context, pool *pgxpool.Pool, r io.Reader, o Res
 			return nil
 		},
 	}
-	rep.Manifest, rep.Summary, err = Read(ctx, conn.Conn(), r, o.Passphrase, hooks)
+	src, err = open()
 	if err != nil {
+		return rep, err
+	}
+	rep.Manifest, rep.Summary, err = Read(ctx, conn.Conn(), src, o.Passphrase, hooks)
+	src.Close()
+	if err != nil {
+		for _, p := range put {
+			_ = p.st.Delete(context.WithoutCancel(ctx), attachments.ObjectKey(p.id))
+		}
 		return rep, err
 	}
 	conn.Release()
