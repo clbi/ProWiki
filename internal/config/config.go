@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/clbi/prowiki/internal/attachments"
 )
 
 // Config holds all runtime configuration.
@@ -258,7 +260,7 @@ const (
 // ValidBackupTarget reports whether target names a storage backups can go
 // to; empty turns backups off. The names are attachment storage backends.
 func ValidBackupTarget(target string) bool {
-	return slices.Contains([]string{"", "local", "s3", "sharepoint"}, target)
+	return slices.Contains([]string{"", attachments.BackendLocal, attachments.BackendS3, attachments.BackendSharePoint}, target)
 }
 
 func loadBackup(c *Config, getenv func(string) string) error {

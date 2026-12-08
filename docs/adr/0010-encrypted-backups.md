@@ -46,3 +46,24 @@ image with only the ProWiki binary, so `pg_dump` is not available.
   bucket or library with versioning for protection against losing the
   storage itself.
 - Very large installs may prefer provider snapshots; both can be used.
+
+## Addendum 2026-12-08: restoring over an existing database
+
+The decision above restores only into an empty database. `prowiki backup
+restore --replace` (PR #88) also restores over a database that has data:
+
+- Without `--replace` a database with users is refused, as before.
+- With it, the whole backup is first read and checked (`backup.Check`:
+  passphrase, every part, checksums), so a bad backup changes nothing.
+- A database on the backup's migration or an older one is migrated up to
+  the backup's migration and then loaded in one transaction, as above.
+- A database on a newer migration is emptied (`TRUNCATE` of every table)
+  and migrated down to the backup's migration (`db.MigrateDownTo`) before
+  the load, because the load must match the backup's schema. Down
+  migrations cannot run inside the load transaction, so this step is not
+  undone if the load then fails: the database is left empty on the
+  backup's migration, and the restore is run again. The check before it
+  makes that unlikely, and an operator replacing a database has the backup
+  at hand.
+- Down migrations must therefore stay correct; each migration's `Down`
+  section is part of the restore path, not only of development.
