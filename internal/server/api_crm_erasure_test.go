@@ -132,7 +132,9 @@ func TestCRMErasure(t *testing.T) {
 
 	// The erasure is logged: in the erasure list, the audit log and the
 	// security log, and on the request item.
-	var list struct{ Erasures []struct{ CaseReference string } }
+	var list struct {
+		Erasures []struct{ CaseReference string }
+	}
 	if code := root.do("GET", base+"/erasures", "", &list); code != http.StatusOK || len(list.Erasures) != 1 || list.Erasures[0].CaseReference != "DSR-1" {
 		t.Fatalf("erasures: %d %+v", code, list)
 	}
@@ -144,7 +146,9 @@ func TestCRMErasure(t *testing.T) {
 	if sec != 1 {
 		t.Fatalf("security log: %d", sec)
 	}
-	var comments struct{ Comments []struct{ Body json.RawMessage } }
+	var comments struct {
+		Comments []struct{ Body json.RawMessage }
+	}
 	root.do("GET", "/api/v1/items/PRIV-1/comments", "", &comments)
 	if len(comments.Comments) != 1 || !strings.Contains(string(comments.Comments[0].Body), "case DSR-1") {
 		t.Fatalf("request comment: %+v", comments)

@@ -236,6 +236,11 @@ Modeled after Confluence, with one model for pages and items.
   guests only see what is shared with them.
 - **Space:** users and groups get a space role (`viewer`, `editor`, `admin`).
   Space admins manage members, workflows, item types and templates.
+- **Denied groups:** space admins can deny groups access to a space. A deny
+  wins over every grant, direct or through another group, everywhere the
+  space is reached (pages, items, search, activity, notifications, exports,
+  AI and MCP). Global admins and superadmins are not affected, and a space
+  admin cannot deny a group they belong to.
 - **Page restrictions:** a page can restrict view and/or edit to specific
   users and groups. Restrictions are inherited by child pages and can only
   narrow access, never widen it beyond the space.

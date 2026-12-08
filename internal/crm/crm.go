@@ -138,14 +138,16 @@ func like(q string) string {
 // --- People ---
 
 // Users lists the active users who are members of the CRM space, directly
-// or through a group, for owner pickers. Global admins reach every space
-// but are listed only when they are members.
+// or through a group, and not in a group denied the space, for owner
+// pickers. Global admins reach every space but are listed only when they
+// are members.
 func Users(ctx context.Context, db DB, spaceID string) ([]UserRef, error) {
 	rows, err := db.Query(ctx, `SELECT DISTINCT u.id, u.display_name, u.email, lower(u.display_name)
 		FROM space_members m
 		LEFT JOIN group_members g ON m.principal_type = 'group' AND g.group_id = m.principal_id
 		JOIN users u ON u.id = CASE WHEN m.principal_type = 'user' THEN m.principal_id ELSE g.user_id END
-		WHERE m.space_id = $1 AND u.status = 'active' ORDER BY lower(u.display_name)`, spaceID)
+		WHERE m.space_id = $1 AND u.status = 'active' AND NOT `+authz.UserDeniedSQL("$1", "u.id")+`
+		ORDER BY lower(u.display_name)`, spaceID)
 	if err != nil {
 		return nil, err
 	}
