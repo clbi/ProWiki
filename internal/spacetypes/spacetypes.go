@@ -15,8 +15,13 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/clbi/prowiki/internal/audit"
 
 	"github.com/clbi/prowiki/internal/contracts"
+	"github.com/clbi/prowiki/internal/crm"
+	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/identity"
 	"github.com/clbi/prowiki/internal/items"
 	"github.com/clbi/prowiki/internal/mstemplates"
@@ -34,6 +39,7 @@ const (
 	SectionFAQ         Section = "faq"
 	SectionContracts   Section = "contracts"
 	SectionVendorRisks Section = "vendor-risks"
+	SectionCRM         Section = "crm"
 )
 
 // Type is a space type.
@@ -78,6 +84,11 @@ var registry = []Type{
 		Description: "A vendor register with criticality, owners, services and data processed, due diligence with questionnaires, periodic reviews in the annual wheel, vendor risks in the risk register, offboarding, and register views for DORA, NIS2 and processors.",
 		content: func(ctx context.Context, tx pgx.Tx, s spaces.Space, userID string, now time.Time) error {
 			return vendors.SeedSpace(ctx, tx, s.ID, s.Key, userID, now)
+		}},
+	{Key: crm.SpaceType, Name: "Sales CRM", kit: items.SimpleKit, Sections: []Section{SectionCRM},
+		Description: "A sales CRM: organizations, contacts, deals in a stage pipeline, and calls, meetings, tasks and notes. Space members reach it: viewers read, editors add and change, admins also delete and shape the pipeline.",
+		content: func(ctx context.Context, tx pgx.Tx, s spaces.Space, _ string, _ time.Time) error {
+			return crm.SeedSpace(ctx, tx, s.ID)
 		}},
 }
 
@@ -156,4 +167,29 @@ func SeedItems(ctx context.Context, db identity.DB, s spaces.Space) error {
 		return err
 	}
 	return items.SeedKit(ctx, db, s.ID, t.kit())
+}
+
+// SeedMissingKits gives CRM spaces without a workflow their type's
+// workflow and item types. The migration that turned the global CRM into a
+// CRM space (00036) creates that space in SQL, without them.
+func SeedMissingKits(ctx context.Context, pool *pgxpool.Pool) error {
+	ctx = audit.WithActor(ctx, audit.SystemActor)
+	rows, err := pool.Query(ctx, `SELECT id, type FROM spaces s WHERE s.type = $1
+		AND NOT EXISTS (SELECT 1 FROM workflows w WHERE w.space_id = s.id)`, crm.SpaceType)
+	if err != nil {
+		return err
+	}
+	type row struct{ ID, Type string }
+	list, err := pgx.CollectRows(rows, pgx.RowToStructByPos[row])
+	if err != nil {
+		return err
+	}
+	for _, x := range list {
+		if err := db.WithTx(ctx, pool, func(tx pgx.Tx) error {
+			return SeedItems(ctx, tx, spaces.Space{ID: x.ID, Type: x.Type})
+		}); err != nil {
+			return fmt.Errorf("seed space %s: %w", x.ID, err)
+		}
+	}
+	return nil
 }

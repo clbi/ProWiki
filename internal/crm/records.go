@@ -53,8 +53,9 @@ func scanOrg(r pgx.Row) (Organization, error) {
 }
 
 // ListOrganizations lists organizations, filtered by name when q is set.
-func ListOrganizations(ctx context.Context, db DB, q string) ([]Organization, error) {
-	rows, err := db.Query(ctx, orgSelect+` WHERE $1 = '' OR o.name ILIKE $2 ORDER BY lower(o.name) LIMIT 1000`, strings.TrimSpace(q), like(q))
+func ListOrganizations(ctx context.Context, db DB, spaceID, q string) ([]Organization, error) {
+	rows, err := db.Query(ctx, orgSelect+` WHERE o.space_id = $3 AND ($1 = '' OR o.name ILIKE $2) ORDER BY lower(o.name) LIMIT 1000`,
+		strings.TrimSpace(q), like(q), spaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -62,22 +63,22 @@ func ListOrganizations(ctx context.Context, db DB, q string) ([]Organization, er
 }
 
 // GetOrganization returns one organization.
-func GetOrganization(ctx context.Context, db DB, id string) (Organization, error) {
+func GetOrganization(ctx context.Context, db DB, spaceID, id string) (Organization, error) {
 	if !validID(id) {
 		return Organization{}, ErrNotFound
 	}
-	o, err := scanOrg(db.QueryRow(ctx, orgSelect+` WHERE o.id = $1`, id))
+	o, err := scanOrg(db.QueryRow(ctx, orgSelect+` WHERE o.id = $1 AND o.space_id = $2`, id, spaceID))
 	return o, mapErr(err)
 }
 
 // SaveOrganization creates an organization when id is empty, otherwise
 // changes it. A new organization belongs to actor unless it names an owner.
-func SaveOrganization(ctx context.Context, tx DB, id string, in OrganizationInput, actor string) (Organization, error) {
+func SaveOrganization(ctx context.Context, tx DB, spaceID, id string, in OrganizationInput, actor string) (Organization, error) {
 	var before Organization
 	o := Organization{}
 	if id != "" {
 		var err error
-		if before, err = GetOrganization(ctx, tx, id); err != nil {
+		if before, err = GetOrganization(ctx, tx, spaceID, id); err != nil {
 			return before, err
 		}
 		o = before
@@ -112,8 +113,8 @@ func SaveOrganization(ctx context.Context, tx DB, id string, in OrganizationInpu
 		return o, err
 	}
 	if id == "" {
-		err = tx.QueryRow(ctx, `INSERT INTO crm_organizations (name, website, phone, address, notes, owner_id)
-			VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`, o.Name, o.Website, o.Phone, o.Address, o.Notes, ownerArg).Scan(&id)
+		err = tx.QueryRow(ctx, `INSERT INTO crm_organizations (name, website, phone, address, notes, owner_id, space_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`, o.Name, o.Website, o.Phone, o.Address, o.Notes, ownerArg, spaceID).Scan(&id)
 	} else {
 		_, err = tx.Exec(ctx, `UPDATE crm_organizations SET name = $2, website = $3, phone = $4, address = $5, notes = $6,
 			owner_id = $7, updated_at = now() WHERE id = $1`, id, o.Name, o.Website, o.Phone, o.Address, o.Notes, ownerArg)
@@ -121,29 +122,29 @@ func SaveOrganization(ctx context.Context, tx DB, id string, in OrganizationInpu
 	if err != nil {
 		return o, mapErr(err)
 	}
-	after, err := GetOrganization(ctx, tx, id)
+	after, err := GetOrganization(ctx, tx, spaceID, id)
 	if err != nil {
 		return after, err
 	}
 	action := "crm.organization.update"
 	if before.ID == "" {
 		action = "crm.organization.create"
-		return after, record(ctx, tx, action, "crm_organization", id, nil, after)
+		return after, record(ctx, tx, spaceID, action, "crm_organization", id, nil, after)
 	}
-	return after, record(ctx, tx, action, "crm_organization", id, before, after)
+	return after, record(ctx, tx, spaceID, action, "crm_organization", id, before, after)
 }
 
 // DeleteOrganization removes an organization. Its contacts and deals stay,
 // without the organization; its own activities go.
-func DeleteOrganization(ctx context.Context, tx DB, id string) error {
-	before, err := GetOrganization(ctx, tx, id)
+func DeleteOrganization(ctx context.Context, tx DB, spaceID, id string) error {
+	before, err := GetOrganization(ctx, tx, spaceID, id)
 	if err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM crm_organizations WHERE id = $1`, id); err != nil {
 		return mapErr(err)
 	}
-	return record(ctx, tx, "crm.organization.delete", "crm_organization", id, before, nil)
+	return record(ctx, tx, spaceID, "crm.organization.delete", "crm_organization", id, before, nil)
 }
 
 // --- Contacts ---
@@ -192,7 +193,7 @@ func scanContact(r pgx.Row) (Contact, error) {
 
 // ListContacts lists contacts, filtered by name, email or organization
 // name when q is set, and by organization when orgID is set.
-func ListContacts(ctx context.Context, db DB, q, orgID string) ([]Contact, error) {
+func ListContacts(ctx context.Context, db DB, spaceID, q, orgID string) ([]Contact, error) {
 	if orgID != "" && !validID(orgID) {
 		return nil, invalid("organization is not a valid id")
 	}
@@ -201,7 +202,8 @@ func ListContacts(ctx context.Context, db DB, q, orgID string) ([]Contact, error
 		org = orgID
 	}
 	rows, err := db.Query(ctx, contactSelect+` WHERE ($1 = '' OR c.name ILIKE $2 OR c.email ILIKE $2 OR o.name ILIKE $2)
-		AND ($3::uuid IS NULL OR c.organization_id = $3) ORDER BY lower(c.name) LIMIT 1000`, strings.TrimSpace(q), like(q), org)
+		AND ($3::uuid IS NULL OR c.organization_id = $3) AND c.space_id = $4 ORDER BY lower(c.name) LIMIT 1000`,
+		strings.TrimSpace(q), like(q), org, spaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -209,21 +211,21 @@ func ListContacts(ctx context.Context, db DB, q, orgID string) ([]Contact, error
 }
 
 // GetContact returns one contact.
-func GetContact(ctx context.Context, db DB, id string) (Contact, error) {
+func GetContact(ctx context.Context, db DB, spaceID, id string) (Contact, error) {
 	if !validID(id) {
 		return Contact{}, ErrNotFound
 	}
-	c, err := scanContact(db.QueryRow(ctx, contactSelect+` WHERE c.id = $1`, id))
+	c, err := scanContact(db.QueryRow(ctx, contactSelect+` WHERE c.id = $1 AND c.space_id = $2`, id, spaceID))
 	return c, mapErr(err)
 }
 
 // SaveContact creates a contact when id is empty, otherwise changes it.
-func SaveContact(ctx context.Context, tx DB, id string, in ContactInput, actor string) (Contact, error) {
+func SaveContact(ctx context.Context, tx DB, spaceID, id string, in ContactInput, actor string) (Contact, error) {
 	var before Contact
 	c := Contact{}
 	if id != "" {
 		var err error
-		if before, err = GetContact(ctx, tx, id); err != nil {
+		if before, err = GetContact(ctx, tx, spaceID, id); err != nil {
 			return before, err
 		}
 		c = before
@@ -273,9 +275,12 @@ func SaveContact(ctx context.Context, tx DB, id string, in ContactInput, actor s
 	if err != nil {
 		return c, err
 	}
+	if err := inSpace(ctx, tx, "crm_organizations", "organization", spaceID, orgArg); err != nil {
+		return c, err
+	}
 	if id == "" {
-		err = tx.QueryRow(ctx, `INSERT INTO crm_contacts (name, email, phone, job_title, notes, organization_id, owner_id)
-			VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`, c.Name, c.Email, c.Phone, c.JobTitle, c.Notes, orgArg, ownerArg).Scan(&id)
+		err = tx.QueryRow(ctx, `INSERT INTO crm_contacts (name, email, phone, job_title, notes, organization_id, owner_id, space_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`, c.Name, c.Email, c.Phone, c.JobTitle, c.Notes, orgArg, ownerArg, spaceID).Scan(&id)
 	} else {
 		_, err = tx.Exec(ctx, `UPDATE crm_contacts SET name = $2, email = $3, phone = $4, job_title = $5, notes = $6,
 			organization_id = $7, owner_id = $8, updated_at = now() WHERE id = $1`,
@@ -284,26 +289,26 @@ func SaveContact(ctx context.Context, tx DB, id string, in ContactInput, actor s
 	if err != nil {
 		return c, mapErr(err)
 	}
-	after, err := GetContact(ctx, tx, id)
+	after, err := GetContact(ctx, tx, spaceID, id)
 	if err != nil {
 		return after, err
 	}
 	if before.ID == "" {
-		return after, record(ctx, tx, "crm.contact.create", "crm_contact", id, nil, after)
+		return after, record(ctx, tx, spaceID, "crm.contact.create", "crm_contact", id, nil, after)
 	}
-	return after, record(ctx, tx, "crm.contact.update", "crm_contact", id, before, after)
+	return after, record(ctx, tx, spaceID, "crm.contact.update", "crm_contact", id, before, after)
 }
 
 // DeleteContact removes a contact. Their deals stay, without the contact.
-func DeleteContact(ctx context.Context, tx DB, id string) error {
-	before, err := GetContact(ctx, tx, id)
+func DeleteContact(ctx context.Context, tx DB, spaceID, id string) error {
+	before, err := GetContact(ctx, tx, spaceID, id)
 	if err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM crm_contacts WHERE id = $1`, id); err != nil {
 		return mapErr(err)
 	}
-	return record(ctx, tx, "crm.contact.delete", "crm_contact", id, before, nil)
+	return record(ctx, tx, spaceID, "crm.contact.delete", "crm_contact", id, before, nil)
 }
 
 // --- Deals ---
@@ -401,9 +406,9 @@ func scanDeal(r pgx.Row) (Deal, error) {
 }
 
 // ListDeals lists deals by stage and position, newest closed first.
-func ListDeals(ctx context.Context, db DB, f DealFilter) ([]Deal, error) {
-	args := []any{}
-	where := []string{"true"}
+func ListDeals(ctx context.Context, db DB, spaceID string, f DealFilter) ([]Deal, error) {
+	args := []any{spaceID}
+	where := []string{"d.space_id = $1"}
 	add := func(cond string, v any) {
 		args = append(args, v)
 		where = append(where, strings.ReplaceAll(cond, "?", "$"+strconv.Itoa(len(args))))
@@ -438,11 +443,11 @@ func ListDeals(ctx context.Context, db DB, f DealFilter) ([]Deal, error) {
 }
 
 // GetDeal returns one deal.
-func GetDeal(ctx context.Context, db DB, id string) (Deal, error) {
+func GetDeal(ctx context.Context, db DB, spaceID, id string) (Deal, error) {
 	if !validID(id) {
 		return Deal{}, ErrNotFound
 	}
-	d, err := scanDeal(db.QueryRow(ctx, dealSelect+` WHERE d.id = $1`, id))
+	d, err := scanDeal(db.QueryRow(ctx, dealSelect+` WHERE d.id = $1 AND d.space_id = $2`, id, spaceID))
 	return d, mapErr(err)
 }
 
@@ -450,12 +455,12 @@ func GetDeal(ctx context.Context, db DB, id string) (Deal, error) {
 // deal without a stage starts in the first stage, last in its column.
 // Moving a deal to another stage without a position puts it last there.
 // Setting won or lost records when; reopening clears it.
-func SaveDeal(ctx context.Context, tx DB, id string, in DealInput, actor string) (Deal, error) {
+func SaveDeal(ctx context.Context, tx DB, spaceID, id string, in DealInput, actor string) (Deal, error) {
 	var before Deal
 	d := Deal{Currency: "SEK", Status: StatusOpen}
 	if id != "" {
 		var err error
-		if before, err = GetDeal(ctx, tx, id); err != nil {
+		if before, err = GetDeal(ctx, tx, spaceID, id); err != nil {
 			return before, err
 		}
 		d = before
@@ -536,10 +541,13 @@ func SaveDeal(ctx context.Context, tx DB, id string, in DealInput, actor string)
 		stageMoved = true
 	}
 	if d.Stage.ID == "" {
-		if err := tx.QueryRow(ctx, `SELECT id FROM crm_stages ORDER BY position, created_at LIMIT 1`).Scan(&d.Stage.ID); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT id FROM crm_stages WHERE space_id = $1 ORDER BY position, created_at LIMIT 1`, spaceID).Scan(&d.Stage.ID); err != nil {
 			return d, invalid("the pipeline has no stages")
 		}
 		stageMoved = true
+	}
+	if err := inSpace(ctx, tx, "crm_stages", "stage", spaceID, d.Stage.ID); err != nil {
+		return d, err
 	}
 	if in.Position != nil {
 		d.Position = *in.Position
@@ -570,6 +578,12 @@ func SaveDeal(ctx context.Context, tx DB, id string, in DealInput, actor string)
 	if err != nil {
 		return d, err
 	}
+	if err := inSpace(ctx, tx, "crm_organizations", "organization", spaceID, orgArg); err != nil {
+		return d, err
+	}
+	if err := inSpace(ctx, tx, "crm_contacts", "contact", spaceID, contactArg); err != nil {
+		return d, err
+	}
 	// A deal for a contact at an organization belongs to that organization
 	// too, unless it says otherwise.
 	if contactArg != nil && orgArg == nil && in.OrganizationID == nil {
@@ -580,10 +594,10 @@ func SaveDeal(ctx context.Context, tx DB, id string, in DealInput, actor string)
 	}
 	if id == "" {
 		err = tx.QueryRow(ctx, `INSERT INTO crm_deals (title, value, currency, stage_id, status, lost_reason, organization_id,
-			contact_id, owner_id, expected_close, position, notes, closed_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
+			contact_id, owner_id, expected_close, position, notes, closed_at, space_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
 			d.Title, d.Value, d.Currency, d.Stage.ID, d.Status, d.LostReason, orgArg, contactArg, ownerArg, d.ExpectedClose,
-			d.Position, d.Notes, d.ClosedAt).Scan(&id)
+			d.Position, d.Notes, d.ClosedAt, spaceID).Scan(&id)
 	} else {
 		_, err = tx.Exec(ctx, `UPDATE crm_deals SET title = $2, value = $3, currency = $4, stage_id = $5, status = $6,
 			lost_reason = $7, organization_id = $8, contact_id = $9, owner_id = $10, expected_close = $11, position = $12,
@@ -594,12 +608,12 @@ func SaveDeal(ctx context.Context, tx DB, id string, in DealInput, actor string)
 	if err != nil {
 		return d, mapErr(err)
 	}
-	after, err := GetDeal(ctx, tx, id)
+	after, err := GetDeal(ctx, tx, spaceID, id)
 	if err != nil {
 		return after, err
 	}
 	if before.ID == "" {
-		return after, record(ctx, tx, "crm.deal.create", "crm_deal", id, nil, after)
+		return after, record(ctx, tx, spaceID, "crm.deal.create", "crm_deal", id, nil, after)
 	}
 	action := "crm.deal.update"
 	if before.Status != after.Status {
@@ -608,19 +622,19 @@ func SaveDeal(ctx context.Context, tx DB, id string, in DealInput, actor string)
 		action = "crm.deal.move"
 	}
 	before.NextActivity, after.NextActivity = nil, nil
-	return after, record(ctx, tx, action, "crm_deal", id, before, after)
+	return after, record(ctx, tx, spaceID, action, "crm_deal", id, before, after)
 }
 
 // DeleteDeal removes a deal and its activities.
-func DeleteDeal(ctx context.Context, tx DB, id string) error {
-	before, err := GetDeal(ctx, tx, id)
+func DeleteDeal(ctx context.Context, tx DB, spaceID, id string) error {
+	before, err := GetDeal(ctx, tx, spaceID, id)
 	if err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM crm_deals WHERE id = $1`, id); err != nil {
 		return mapErr(err)
 	}
-	return record(ctx, tx, "crm.deal.delete", "crm_deal", id, before, nil)
+	return record(ctx, tx, spaceID, "crm.deal.delete", "crm_deal", id, before, nil)
 }
 
 // --- Activities ---
@@ -692,7 +706,7 @@ func scanActivity(r pgx.Row) (Activity, error) {
 
 // ListActivities lists activities: open ones by due date first, then done
 // ones newest first.
-func ListActivities(ctx context.Context, db DB, f ActivityFilter) ([]Activity, error) {
+func ListActivities(ctx context.Context, db DB, spaceID string, f ActivityFilter) ([]Activity, error) {
 	for _, s := range []string{f.DealID, f.ContactID, f.OrganizationID, f.OwnerID} {
 		if s != "" && !validID(s) {
 			return nil, invalid("not a valid id")
@@ -710,8 +724,9 @@ func ListActivities(ctx context.Context, db DB, f ActivityFilter) ([]Activity, e
 		AND ($3::uuid IS NULL OR a.organization_id = $3 OR d.organization_id = $3 OR c.organization_id = $3)
 		AND ($4::uuid IS NULL OR a.owner_id = $4)
 		AND (NOT $5 OR NOT a.done)
+		AND a.space_id = $6
 		ORDER BY a.done, CASE WHEN a.done THEN NULL ELSE a.due_at END NULLS LAST, coalesce(a.done_at, a.created_at) DESC
-		LIMIT 1000`, nul(f.DealID), nul(f.ContactID), nul(f.OrganizationID), nul(f.OwnerID), f.OpenOnly)
+		LIMIT 1000`, nul(f.DealID), nul(f.ContactID), nul(f.OrganizationID), nul(f.OwnerID), f.OpenOnly, spaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -719,23 +734,23 @@ func ListActivities(ctx context.Context, db DB, f ActivityFilter) ([]Activity, e
 }
 
 // GetActivity returns one activity.
-func GetActivity(ctx context.Context, db DB, id string) (Activity, error) {
+func GetActivity(ctx context.Context, db DB, spaceID, id string) (Activity, error) {
 	if !validID(id) {
 		return Activity{}, ErrNotFound
 	}
-	a, err := scanActivity(db.QueryRow(ctx, activitySelect+` WHERE a.id = $1`, id))
+	a, err := scanActivity(db.QueryRow(ctx, activitySelect+` WHERE a.id = $1 AND a.space_id = $2`, id, spaceID))
 	return a, mapErr(err)
 }
 
 // SaveActivity creates an activity when id is empty, otherwise changes it.
 // A new activity must be on a deal, contact or organization. Notes are
 // done when created.
-func SaveActivity(ctx context.Context, tx DB, id string, in ActivityInput, actor string) (Activity, error) {
+func SaveActivity(ctx context.Context, tx DB, spaceID, id string, in ActivityInput, actor string) (Activity, error) {
 	var before Activity
 	a := Activity{Kind: "task"}
 	if id != "" {
 		var err error
-		if before, err = GetActivity(ctx, tx, id); err != nil {
+		if before, err = GetActivity(ctx, tx, spaceID, id); err != nil {
 			return before, err
 		}
 		a = before
@@ -801,15 +816,19 @@ func SaveActivity(ctx context.Context, tx DB, id string, in ActivityInput, actor
 	}
 	args := []any{}
 	for _, x := range []struct {
-		name string
-		r    *Ref
-	}{{"dealId", a.Deal}, {"contactId", a.Contact}, {"organizationId", a.Organization}} {
+		name, table, field string
+		r                  *Ref
+	}{{"dealId", "crm_deals", "deal", a.Deal}, {"contactId", "crm_contacts", "contact", a.Contact},
+		{"organizationId", "crm_organizations", "organization", a.Organization}} {
 		var p *string
 		if x.r != nil {
 			p = &x.r.ID
 		}
 		v, err := optID(x.name, p)
 		if err != nil {
+			return a, err
+		}
+		if err := inSpace(ctx, tx, x.table, x.field, spaceID, v); err != nil {
 			return a, err
 		}
 		args = append(args, v)
@@ -824,8 +843,8 @@ func SaveActivity(ctx context.Context, tx DB, id string, in ActivityInput, actor
 	}
 	if id == "" {
 		err = tx.QueryRow(ctx, `INSERT INTO crm_activities (kind, subject, notes, due_at, done, done_at, deal_id, contact_id,
-			organization_id, owner_id, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
-			a.Kind, a.Subject, a.Notes, a.DueAt, a.Done, a.DoneAt, args[0], args[1], args[2], ownerArg, actor).Scan(&id)
+			organization_id, owner_id, created_by, space_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
+			a.Kind, a.Subject, a.Notes, a.DueAt, a.Done, a.DoneAt, args[0], args[1], args[2], ownerArg, actor, spaceID).Scan(&id)
 	} else {
 		_, err = tx.Exec(ctx, `UPDATE crm_activities SET kind = $2, subject = $3, notes = $4, due_at = $5, done = $6, done_at = $7,
 			deal_id = $8, contact_id = $9, organization_id = $10, owner_id = $11, updated_at = now() WHERE id = $1`,
@@ -834,24 +853,24 @@ func SaveActivity(ctx context.Context, tx DB, id string, in ActivityInput, actor
 	if err != nil {
 		return a, mapErr(err)
 	}
-	after, err := GetActivity(ctx, tx, id)
+	after, err := GetActivity(ctx, tx, spaceID, id)
 	if err != nil {
 		return after, err
 	}
 	if before.ID == "" {
-		return after, record(ctx, tx, "crm.activity.create", "crm_activity", id, nil, after)
+		return after, record(ctx, tx, spaceID, "crm.activity.create", "crm_activity", id, nil, after)
 	}
-	return after, record(ctx, tx, "crm.activity.update", "crm_activity", id, before, after)
+	return after, record(ctx, tx, spaceID, "crm.activity.update", "crm_activity", id, before, after)
 }
 
 // DeleteActivity removes an activity.
-func DeleteActivity(ctx context.Context, tx DB, id string) error {
-	before, err := GetActivity(ctx, tx, id)
+func DeleteActivity(ctx context.Context, tx DB, spaceID, id string) error {
+	before, err := GetActivity(ctx, tx, spaceID, id)
 	if err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM crm_activities WHERE id = $1`, id); err != nil {
 		return mapErr(err)
 	}
-	return record(ctx, tx, "crm.activity.delete", "crm_activity", id, before, nil)
+	return record(ctx, tx, spaceID, "crm.activity.delete", "crm_activity", id, before, nil)
 }

@@ -147,7 +147,7 @@ func (a *api) handleAssistantChat(w http.ResponseWriter, r *http.Request) {
 		autoApply[n] = true
 	}
 	var loopTools []ai.Tool
-	crmRole, err := authz.CRMRole(ctx, a.pool, p)
+	crmRole, err := authz.BestCRMRole(ctx, a.pool, p)
 	if err != nil {
 		a.fail(w, r, err)
 		return

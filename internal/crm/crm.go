@@ -2,10 +2,10 @@
 // deals that move through a pipeline of stages, and activities such as
 // calls, meetings and notes.
 //
-// The CRM is separate from spaces and has its own access list. Nobody,
-// not even an admin, sees it until a superadmin grants them a CRM role.
-// The roles and what each may do live in package authz (authz.RequireCRM);
-// the functions here do no access checks of their own.
+// The CRM lives in CRM spaces: every record belongs to one space, and
+// records never link across spaces. Space roles decide who may do what
+// (authz.RequireCRM); the functions here do no access checks of their own,
+// but every one takes the space and only touches records in it.
 package crm
 
 import (
@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -24,6 +23,9 @@ import (
 	"github.com/clbi/prowiki/internal/identity"
 	"github.com/clbi/prowiki/internal/items"
 )
+
+// SpaceType is the space type that holds a CRM.
+const SpaceType = authz.CRMSpaceType
 
 // DB is satisfied by pgx.Tx, *pgxpool.Pool and *pgx.Conn.
 type DB = identity.DB
@@ -81,8 +83,8 @@ func mapErr(err error) error {
 	return err
 }
 
-func record(ctx context.Context, db DB, action, objectType, id string, before, after any) error {
-	return audit.Record(ctx, db, audit.Entry{Action: action, ObjectType: objectType, ObjectID: id, Before: before, After: after})
+func record(ctx context.Context, db DB, spaceID, action, objectType, id string, before, after any) error {
+	return audit.Record(ctx, db, audit.Entry{Action: action, ObjectType: objectType, ObjectID: id, SpaceID: &spaceID, Before: before, After: after})
 }
 
 func userRef(id, name, email *string) *UserRef {
@@ -133,75 +135,50 @@ func like(q string) string {
 	return "%" + r.Replace(strings.TrimSpace(q)) + "%"
 }
 
-// --- Access ---
+// --- People ---
 
-// Access is a user's CRM role.
-type Access struct {
-	User      UserRef   `json:"user"`
-	Role      string    `json:"role"`
-	GrantedAt time.Time `json:"grantedAt"`
-}
-
-// roleOf returns the user's CRM role, or "" when they have none. Access
-// checks use authz.CRMRole.
-func roleOf(ctx context.Context, db DB, userID string) (string, error) {
-	var role string
-	err := db.QueryRow(ctx, `SELECT a.role FROM crm_access a JOIN users u ON u.id = a.user_id
-		WHERE a.user_id = $1`, userID).Scan(&role)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
-	}
-	return role, err
-}
-
-// ListAccess lists the users with a CRM role.
-func ListAccess(ctx context.Context, db DB) ([]Access, error) {
-	rows, err := db.Query(ctx, `SELECT u.id, u.display_name, u.email, a.role, a.granted_at
-		FROM crm_access a JOIN users u ON u.id = a.user_id WHERE u.status = 'active' ORDER BY lower(u.display_name)`)
+// Users lists the active users who are members of the CRM space, directly
+// or through a group, for owner pickers. Global admins reach every space
+// but are listed only when they are members.
+func Users(ctx context.Context, db DB, spaceID string) ([]UserRef, error) {
+	rows, err := db.Query(ctx, `SELECT DISTINCT u.id, u.display_name, u.email, lower(u.display_name)
+		FROM space_members m
+		LEFT JOIN group_members g ON m.principal_type = 'group' AND g.group_id = m.principal_id
+		JOIN users u ON u.id = CASE WHEN m.principal_type = 'user' THEN m.principal_id ELSE g.user_id END
+		WHERE m.space_id = $1 AND u.status = 'active' ORDER BY lower(u.display_name)`, spaceID)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Access, error) {
-		var a Access
-		err := r.Scan(&a.User.ID, &a.User.DisplayName, &a.User.Email, &a.Role, &a.GrantedAt)
-		return a, err
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (UserRef, error) {
+		var u UserRef
+		var sortKey string
+		err := r.Scan(&u.ID, &u.DisplayName, &u.Email, &sortKey)
+		return u, err
 	})
 }
 
-// Grant gives a user a CRM role, or changes it. Only superadmins grant
-// CRM roles; callers check that.
-func Grant(ctx context.Context, tx DB, userID, role, by string) error {
-	if !authz.ValidCRMRole(role) {
-		return invalid("role must be viewer, editor or manager")
-	}
-	if !validID(userID) {
-		return ErrNotFound
-	}
-	before, err := roleOf(ctx, tx, userID)
-	if err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `INSERT INTO crm_access (user_id, role, granted_by) VALUES ($1, $2, $3)
-		ON CONFLICT (user_id) DO UPDATE SET role = EXCLUDED.role, granted_by = EXCLUDED.granted_by, granted_at = now()`,
-		userID, role, by); err != nil {
-		if e := mapErr(err); errors.Is(e, ErrInvalid) {
-			return ErrNotFound
-		}
-		return err
-	}
-	return record(ctx, tx, "crm.access.grant", "user", userID, map[string]string{"role": before}, map[string]string{"role": role})
+// SeedSpace gives a new CRM space the default pipeline.
+func SeedSpace(ctx context.Context, tx DB, spaceID string) error {
+	_, err := tx.Exec(ctx, `INSERT INTO crm_stages (space_id, name, position, probability) VALUES
+		($1, 'New lead', 0, 10), ($1, 'Contacted', 1, 25), ($1, 'Needs analysed', 2, 40),
+		($1, 'Proposal sent', 3, 60), ($1, 'Negotiation', 4, 80)`, spaceID)
+	return err
 }
 
-// Revoke takes a user's CRM role away.
-func Revoke(ctx context.Context, tx DB, userID string) error {
-	if !validID(userID) {
-		return ErrNotFound
+// inSpace checks that the record with id in table belongs to the space,
+// so records never link across CRM spaces.
+func inSpace(ctx context.Context, db DB, table, field, spaceID string, id any) error {
+	if id == nil {
+		return nil
 	}
-	var role string
-	if err := tx.QueryRow(ctx, `DELETE FROM crm_access WHERE user_id = $1 RETURNING role`, userID).Scan(&role); err != nil {
+	var ok bool
+	if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+table+` WHERE id = $1 AND space_id = $2)`, id, spaceID).Scan(&ok); err != nil {
 		return mapErr(err)
 	}
-	return record(ctx, tx, "crm.access.revoke", "user", userID, map[string]string{"role": role}, nil)
+	if !ok {
+		return invalid("%s is not in this CRM space", field)
+	}
+	return nil
 }
 
 // --- Stages ---
@@ -224,11 +201,11 @@ type StageInput struct {
 }
 
 // ListStages lists the pipeline in order with the open deals in each stage.
-func ListStages(ctx context.Context, db DB) ([]Stage, error) {
+func ListStages(ctx context.Context, db DB, spaceID string) ([]Stage, error) {
 	rows, err := db.Query(ctx, `SELECT s.id, s.name, s.position, s.probability,
 			count(d.id), coalesce(sum(d.value), 0)::float8
 		FROM crm_stages s LEFT JOIN crm_deals d ON d.stage_id = s.id AND d.status = 'open'
-		GROUP BY s.id ORDER BY s.position, s.created_at`)
+		WHERE s.space_id = $1 GROUP BY s.id ORDER BY s.position, s.created_at`, spaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -239,12 +216,12 @@ func ListStages(ctx context.Context, db DB) ([]Stage, error) {
 	})
 }
 
-func getStage(ctx context.Context, db DB, id string) (Stage, error) {
+func getStage(ctx context.Context, db DB, spaceID, id string) (Stage, error) {
 	if !validID(id) {
 		return Stage{}, ErrNotFound
 	}
 	var s Stage
-	err := db.QueryRow(ctx, `SELECT id, name, position, probability FROM crm_stages WHERE id = $1`, id).
+	err := db.QueryRow(ctx, `SELECT id, name, position, probability FROM crm_stages WHERE id = $1 AND space_id = $2`, id, spaceID).
 		Scan(&s.ID, &s.Name, &s.Position, &s.Probability)
 	return s, mapErr(err)
 }
@@ -260,7 +237,7 @@ func checkStage(s Stage) error {
 }
 
 // CreateStage adds a stage; without a position it goes last.
-func CreateStage(ctx context.Context, tx DB, in StageInput) (Stage, error) {
+func CreateStage(ctx context.Context, tx DB, spaceID string, in StageInput) (Stage, error) {
 	s := Stage{Name: trimmed(in.Name)}
 	if in.Probability != nil {
 		s.Probability = *in.Probability
@@ -270,19 +247,19 @@ func CreateStage(ctx context.Context, tx DB, in StageInput) (Stage, error) {
 	}
 	if in.Position != nil {
 		s.Position = *in.Position
-	} else if err := tx.QueryRow(ctx, `SELECT coalesce(max(position) + 1, 0) FROM crm_stages`).Scan(&s.Position); err != nil {
+	} else if err := tx.QueryRow(ctx, `SELECT coalesce(max(position) + 1, 0) FROM crm_stages WHERE space_id = $1`, spaceID).Scan(&s.Position); err != nil {
 		return s, err
 	}
-	if err := tx.QueryRow(ctx, `INSERT INTO crm_stages (name, position, probability) VALUES ($1, $2, $3) RETURNING id`,
-		s.Name, s.Position, s.Probability).Scan(&s.ID); err != nil {
+	if err := tx.QueryRow(ctx, `INSERT INTO crm_stages (space_id, name, position, probability) VALUES ($1, $2, $3, $4) RETURNING id`,
+		spaceID, s.Name, s.Position, s.Probability).Scan(&s.ID); err != nil {
 		return s, mapErr(err)
 	}
-	return s, record(ctx, tx, "crm.stage.create", "crm_stage", s.ID, nil, s)
+	return s, record(ctx, tx, spaceID, "crm.stage.create", "crm_stage", s.ID, nil, s)
 }
 
 // UpdateStage renames, moves or reweighs a stage.
-func UpdateStage(ctx context.Context, tx DB, id string, in StageInput) (Stage, error) {
-	before, err := getStage(ctx, tx, id)
+func UpdateStage(ctx context.Context, tx DB, spaceID, id string, in StageInput) (Stage, error) {
+	before, err := getStage(ctx, tx, spaceID, id)
 	if err != nil {
 		return before, err
 	}
@@ -303,18 +280,18 @@ func UpdateStage(ctx context.Context, tx DB, id string, in StageInput) (Stage, e
 		id, s.Name, s.Position, s.Probability); err != nil {
 		return s, mapErr(err)
 	}
-	return s, record(ctx, tx, "crm.stage.update", "crm_stage", id, before, s)
+	return s, record(ctx, tx, spaceID, "crm.stage.update", "crm_stage", id, before, s)
 }
 
 // DeleteStage removes a stage that holds no deals. The last stage stays,
 // because every deal needs one.
-func DeleteStage(ctx context.Context, tx DB, id string) error {
-	before, err := getStage(ctx, tx, id)
+func DeleteStage(ctx context.Context, tx DB, spaceID, id string) error {
+	before, err := getStage(ctx, tx, spaceID, id)
 	if err != nil {
 		return err
 	}
 	var deals, stages int
-	if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM crm_deals WHERE stage_id = $1), (SELECT count(*) FROM crm_stages)`, id).
+	if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM crm_deals WHERE stage_id = $1), (SELECT count(*) FROM crm_stages WHERE space_id = $2)`, id, spaceID).
 		Scan(&deals, &stages); err != nil {
 		return err
 	}
@@ -327,5 +304,5 @@ func DeleteStage(ctx context.Context, tx DB, id string) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM crm_stages WHERE id = $1`, id); err != nil {
 		return mapErr(err)
 	}
-	return record(ctx, tx, "crm.stage.delete", "crm_stage", id, before, nil)
+	return record(ctx, tx, spaceID, "crm.stage.delete", "crm_stage", id, before, nil)
 }

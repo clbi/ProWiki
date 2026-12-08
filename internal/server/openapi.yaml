@@ -47,7 +47,6 @@ paths:
                   groupIds: { type: array, items: { type: string, format: uuid } }
                   hasPassword: { type: boolean, description: The user can sign in with a local password }
                   localAccounts: { type: boolean, description: Local password accounts are enabled on this install }
-                  crmRole: { type: string, enum: ["", viewer, editor, manager], description: "The caller's CRM role; empty without CRM access" }
         "401": { $ref: "#/components/responses/Error" }
 
   /me/tokens:
@@ -3739,55 +3738,12 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
 
-  /crm/access:
-    get:
-      operationId: crmListAccess
-      summary: Users with a CRM role (superadmins only)
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [access]
-                properties:
-                  access: { type: array, items: { $ref: "#/components/schemas/CrmAccess" } }
-        "401": { $ref: "#/components/responses/Error" }
-        "403": { $ref: "#/components/responses/Error" }
-  /crm/access/{user}:
+  /spaces/{key}/crm/users:
     parameters:
-      - { name: user, in: path, required: true, schema: { type: string, format: uuid } }
-    put:
-      operationId: crmGrant
-      summary: Grant or change a user's CRM role (superadmins only)
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [role]
-              properties:
-                role: { $ref: "#/components/schemas/CrmRole" }
-      responses:
-        "204": { description: Granted }
-        "400": { $ref: "#/components/responses/Error" }
-        "401": { $ref: "#/components/responses/Error" }
-        "403": { $ref: "#/components/responses/Error" }
-        "404": { $ref: "#/components/responses/Error" }
-    delete:
-      operationId: crmRevoke
-      summary: Take a user's CRM role away (superadmins only)
-      responses:
-        "204": { description: Revoked }
-        "401": { $ref: "#/components/responses/Error" }
-        "403": { $ref: "#/components/responses/Error" }
-        "404": { $ref: "#/components/responses/Error" }
-  /crm/users:
+      - $ref: "#/components/parameters/SpaceKey"
     get:
       operationId: crmUsers
-      summary: Users with CRM access, for owner pickers
+      summary: Members of the CRM space, for owner pickers
       responses:
         "200":
           description: OK
@@ -3800,7 +3756,9 @@ paths:
                   users: { type: array, items: { $ref: "#/components/schemas/UserRef" } }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
-  /crm/stages:
+  /spaces/{key}/crm/stages:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
     get:
       operationId: crmListStages
       summary: Pipeline stages in order, with their open deals
@@ -3818,7 +3776,7 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
     post:
       operationId: crmCreateStage
-      summary: Add a stage (CRM managers)
+      summary: Add a stage (space admins)
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/CrmStageInput" } } }
@@ -3827,12 +3785,13 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
-  /crm/stages/{id}:
+  /spaces/{key}/crm/stages/{id}:
     parameters:
+      - $ref: "#/components/parameters/SpaceKey"
       - $ref: "#/components/parameters/CrmId"
     patch:
       operationId: crmUpdateStage
-      summary: Rename, move or reweigh a stage (CRM managers)
+      summary: Rename, move or reweigh a stage (space admins)
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/CrmStageInput" } } }
@@ -3844,14 +3803,16 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
     delete:
       operationId: crmDeleteStage
-      summary: Delete a stage without deals (CRM managers)
+      summary: Delete a stage without deals (space admins)
       responses:
         "204": { description: Deleted }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
-  /crm/organizations:
+  /spaces/{key}/crm/organizations:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
     get:
       operationId: crmListOrganizations
       summary: Organizations, filtered by name
@@ -3871,7 +3832,7 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
     post:
       operationId: crmCreateOrganization
-      summary: Add an organization (CRM editors)
+      summary: Add an organization (space editors)
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/CrmOrganizationInput" } } }
@@ -3880,8 +3841,9 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
-  /crm/organizations/{id}:
+  /spaces/{key}/crm/organizations/{id}:
     parameters:
+      - $ref: "#/components/parameters/SpaceKey"
       - $ref: "#/components/parameters/CrmId"
     get:
       operationId: crmGetOrganization
@@ -3893,7 +3855,7 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
     patch:
       operationId: crmUpdateOrganization
-      summary: Change an organization (CRM editors)
+      summary: Change an organization (space editors)
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/CrmOrganizationInput" } } }
@@ -3905,13 +3867,15 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
     delete:
       operationId: crmDeleteOrganization
-      summary: Delete an organization; its contacts and deals stay (CRM managers)
+      summary: Delete an organization; its contacts and deals stay (space admins)
       responses:
         "204": { description: Deleted }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
-  /crm/contacts:
+  /spaces/{key}/crm/contacts:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
     get:
       operationId: crmListContacts
       summary: Contacts, filtered by name, email or organization
@@ -3933,7 +3897,7 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
     post:
       operationId: crmCreateContact
-      summary: Add a contact (CRM editors)
+      summary: Add a contact (space editors)
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/CrmContactInput" } } }
@@ -3942,8 +3906,9 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
-  /crm/contacts/{id}:
+  /spaces/{key}/crm/contacts/{id}:
     parameters:
+      - $ref: "#/components/parameters/SpaceKey"
       - $ref: "#/components/parameters/CrmId"
     get:
       operationId: crmGetContact
@@ -3955,7 +3920,7 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
     patch:
       operationId: crmUpdateContact
-      summary: Change a contact (CRM editors)
+      summary: Change a contact (space editors)
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/CrmContactInput" } } }
@@ -3967,13 +3932,15 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
     delete:
       operationId: crmDeleteContact
-      summary: Delete a contact; their deals stay (CRM managers)
+      summary: Delete a contact; their deals stay (space admins)
       responses:
         "204": { description: Deleted }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
-  /crm/deals:
+  /spaces/{key}/crm/deals:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
     get:
       operationId: crmListDeals
       summary: Deals by stage and position
@@ -3999,7 +3966,7 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
     post:
       operationId: crmCreateDeal
-      summary: Add a deal (CRM editors); without a stage it starts in the first
+      summary: Add a deal (space editors); without a stage it starts in the first
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/CrmDealInput" } } }
@@ -4008,8 +3975,9 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
-  /crm/deals/{id}:
+  /spaces/{key}/crm/deals/{id}:
     parameters:
+      - $ref: "#/components/parameters/SpaceKey"
       - $ref: "#/components/parameters/CrmId"
     get:
       operationId: crmGetDeal
@@ -4021,7 +3989,7 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
     patch:
       operationId: crmUpdateDeal
-      summary: Change, move, win, lose or reopen a deal (CRM editors)
+      summary: Change, move, win, lose or reopen a deal (space editors)
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/CrmDealInput" } } }
@@ -4033,13 +4001,15 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
     delete:
       operationId: crmDeleteDeal
-      summary: Delete a deal and its activities (CRM managers)
+      summary: Delete a deal and its activities (space admins)
       responses:
         "204": { description: Deleted }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
-  /crm/activities:
+  /spaces/{key}/crm/activities:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
     get:
       operationId: crmListActivities
       summary: Activities, open ones by due date first
@@ -4065,7 +4035,7 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
     post:
       operationId: crmCreateActivity
-      summary: Add an activity on a deal, contact or organization (CRM editors)
+      summary: Add an activity on a deal, contact or organization (space editors)
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/CrmActivityInput" } } }
@@ -4074,12 +4044,13 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
-  /crm/activities/{id}:
+  /spaces/{key}/crm/activities/{id}:
     parameters:
+      - $ref: "#/components/parameters/SpaceKey"
       - $ref: "#/components/parameters/CrmId"
     patch:
       operationId: crmUpdateActivity
-      summary: Change or complete an activity (CRM editors)
+      summary: Change or complete an activity (space editors)
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/CrmActivityInput" } } }
@@ -4091,7 +4062,7 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
     delete:
       operationId: crmDeleteActivity
-      summary: Delete an activity (CRM editors)
+      summary: Delete an activity (space editors)
       responses:
         "204": { description: Deleted }
         "401": { $ref: "#/components/responses/Error" }
@@ -4911,7 +4882,7 @@ components:
 
     SpaceType:
       type: string
-      enum: [product, management-system, team, general, support, contracts, vendors]
+      enum: [product, management-system, team, general, support, contracts, vendors, crm]
 
     SpaceTypeInfo:
       type: object
@@ -4927,7 +4898,7 @@ components:
           description: Extra sections in the space's navigation
           items:
             type: string
-            enum: [controls, soa, faq, contracts, vendor-risks]
+            enum: [controls, soa, faq, contracts, vendor-risks, crm]
 
     SpaceRole:
       type: string
@@ -5658,19 +5629,6 @@ components:
         title: { type: string }
         state: { type: string }
         updatedAt: { type: string, format: date-time }
-
-    CrmRole:
-      type: string
-      enum: [viewer, editor, manager]
-      description: "viewer reads; editor also adds and changes records; manager also deletes and changes the pipeline"
-
-    CrmAccess:
-      type: object
-      required: [user, role, grantedAt]
-      properties:
-        user: { $ref: "#/components/schemas/UserRef" }
-        role: { $ref: "#/components/schemas/CrmRole" }
-        grantedAt: { type: string, format: date-time }
 
     CrmRef:
       type: object

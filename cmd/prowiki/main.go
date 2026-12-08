@@ -32,6 +32,7 @@ import (
 	"github.com/clbi/prowiki/internal/recurrences"
 	"github.com/clbi/prowiki/internal/secretbox"
 	"github.com/clbi/prowiki/internal/server"
+	"github.com/clbi/prowiki/internal/spacetypes"
 	"github.com/clbi/prowiki/internal/support"
 	"github.com/clbi/prowiki/internal/sysconfig"
 	"github.com/clbi/prowiki/internal/trackers"
@@ -100,6 +101,9 @@ func run() error {
 		if err := db.Migrate(ctx, pool, cfg.DatabaseSchema, log); err != nil {
 			return err
 		}
+	}
+	if err := spacetypes.SeedMissingKits(ctx, pool); err != nil {
+		log.Warn("could not seed workflows for CRM spaces", "error", err)
 	}
 	// System settings: environment values, overridden by what superadmins
 	// save in the app. The store also sends email with the SMTP settings in
