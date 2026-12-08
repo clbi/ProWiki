@@ -11,6 +11,8 @@ import (
 
 // Setting names, as used in Patch, the API and Locked.
 const (
+	AppName                = "appName"
+	Logo                   = "logo"
 	DefaultRole            = "defaultRole"
 	MembersCanCreateSpaces = "membersCanCreateSpaces"
 	SessionTTL             = "sessionTtlMinutes"
@@ -50,6 +52,8 @@ type setting struct {
 
 // settings are the system settings, in the order the API lists them.
 var settings = []setting{
+	value(AppName, "PROWIKI_APP_NAME", func(v *Values) *string { return &v.AppName }, validAppName),
+	logo(),
 	value(DefaultRole, "PROWIKI_DEFAULT_ROLE", func(v *Values) *string { return &v.DefaultRole }, func(r string) error {
 		if r != identity.RoleMember && r != identity.RoleGuest {
 			return invalid("the default role must be member or guest")

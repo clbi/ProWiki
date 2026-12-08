@@ -116,6 +116,13 @@ export type AutomationRule = {
   updatedAt: string
 }
 
+export type Branding = {
+  /** App name shown in the top left corner and the browser tab */
+  name: string
+  /** Custom logo path; empty shows the default logo */
+  logoUrl: string
+}
+
 export type Classification = '' | 'public' | 'internal' | 'confidential' | 'restricted'
 
 export type Comment = {
@@ -1319,6 +1326,10 @@ export type SupportSuggestions = {
 }
 
 export type SystemSettings = {
+  /** Name shown in the app; empty means the default */
+  appName: string
+  /** Where the custom logo is served; empty when the default logo shows */
+  logoUrl: string
   /** Global role of new users */
   defaultRole: 'member' | 'guest'
   membersCanCreateSpaces: boolean
@@ -1364,6 +1375,10 @@ export type SystemSettings = {
 
 /** Only the given settings change. */
 export type SystemSettingsPatch = {
+  /** Name shown in the app, at most 40 characters; reset returns to the default */
+  appName: string
+  /** Logo as a base64 data URL (PNG, JPEG, GIF, WebP or SVG, at most 512 KB); empty removes it */
+  logo: string
   defaultRole: 'member' | 'guest'
   membersCanCreateSpaces: boolean
   /** 5 minutes to 90 days */

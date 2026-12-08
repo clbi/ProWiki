@@ -19,6 +19,8 @@ import (
 // System settings that superadmins change in the app instead of with
 // environment variables.
 func (a *api) systemRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/branding", a.handleBranding)
+	mux.HandleFunc("GET /api/v1/branding/logo", a.handleBrandingLogo)
 	mux.HandleFunc("GET /api/v1/admin/system-settings", a.handleGetSystemSettings)
 	mux.HandleFunc("PUT /api/v1/admin/system-settings", a.handleSetSystemSettings)
 	mux.HandleFunc("POST /api/v1/admin/system-settings/test-email", a.handleTestEmail)
@@ -69,6 +71,10 @@ type systemS3View struct {
 }
 
 type systemSettingsView struct {
+	// AppName is the name shown in the app; empty means the default.
+	AppName string `json:"appName"`
+	// LogoURL is where the custom logo is served; empty when none is set.
+	LogoURL                string         `json:"logoUrl"`
 	DefaultRole            string         `json:"defaultRole"`
 	MembersCanCreateSpaces bool           `json:"membersCanCreateSpaces"`
 	SessionTTLMinutes      int            `json:"sessionTtlMinutes"`
@@ -92,6 +98,7 @@ type systemSettingsView struct {
 func (a *api) systemSettingsView(ctx context.Context) systemSettingsView {
 	v := a.sys.Current()
 	out := systemSettingsView{
+		AppName: v.AppName, LogoURL: logoURL(v),
 		DefaultRole: v.DefaultRole, MembersCanCreateSpaces: v.MembersCanCreateSpaces, SessionTTLMinutes: v.SessionTTLMinutes,
 		AttachmentMaxMB: v.AttachmentMaxMB, DigestHour: v.DigestHour,
 		SMTP: systemSMTPView{Host: v.SMTP.Host, Port: v.SMTP.Port, Username: v.SMTP.Username, From: v.SMTP.From, TLS: v.SMTP.TLS,
@@ -122,6 +129,50 @@ func (a *api) systemSettingsView(ctx context.Context) systemSettingsView {
 		}
 	}
 	return out
+}
+
+// logoURL is the path of the custom logo with a version that changes with
+// it, or empty when the default logo shows.
+func logoURL(v sysconfig.Values) string {
+	if ver := v.LogoVersion(); ver != "" {
+		return "/api/v1/branding/logo?v=" + ver
+	}
+	return ""
+}
+
+// handleBranding returns the app name and logo for every page, also before
+// sign-in.
+func (a *api) handleBranding(w http.ResponseWriter, r *http.Request) {
+	v := a.sys.Current()
+	httpx.WriteJSON(w, http.StatusOK, map[string]string{"name": v.Name(), "logoUrl": logoURL(v)})
+}
+
+// defaultLogo is the logo shown until a custom one is set, the same as
+// the web app's favicon.
+const defaultLogo = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="4" fill="#183e4f"/>` +
+	`<path d="M9 23V9h7a5 5 0 0 1 0 10h-3v4z" fill="#fff"/></svg>`
+
+// handleBrandingLogo serves the custom logo, or the default one.
+func (a *api) handleBrandingLogo(w http.ResponseWriter, r *http.Request) {
+	v := a.sys.Current()
+	ct, data, ok := v.LogoImage()
+	etag := `"` + v.LogoVersion() + `"`
+	if !ok {
+		ct, data, etag = "image/svg+xml", []byte(defaultLogo), `"default"`
+	}
+	h := w.Header()
+	h.Set("Content-Type", ct)
+	h.Set("ETag", etag)
+	// The URL carries the logo's version, so a changed logo has a new URL.
+	h.Set("Cache-Control", "public, max-age=86400")
+	// SVG may hold scripts: never run them, even when opened directly.
+	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+	h.Set("Cross-Origin-Resource-Policy", "same-origin")
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	_, _ = w.Write(data)
 }
 
 func (a *api) handleGetSystemSettings(w http.ResponseWriter, r *http.Request) {
