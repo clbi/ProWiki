@@ -219,7 +219,11 @@ func listSpaces(ctx context.Context, env Env, args json.RawMessage) (any, error)
 	}
 	list := make([]map[string]any, 0, len(all))
 	for _, s := range all {
-		list = append(list, pick(asMap(s), "key", "name", "description", "type"))
+		m, err := asMap(s)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, pick(m, "key", "name", "description", "type"))
 	}
 	return map[string]any{"spaces": list}, nil
 }
@@ -559,7 +563,10 @@ func listControls(ctx context.Context, env Env, args json.RawMessage) (any, erro
 	}
 	out := make([]map[string]any, 0, len(list))
 	for _, c := range list {
-		m := asMap(c)
+		m, err := asMap(c)
+		if err != nil {
+			return nil, err
+		}
 		delete(m, "spaceId")
 		out = append(out, m)
 	}

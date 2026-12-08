@@ -267,7 +267,7 @@ func getRiskMatrix(ctx context.Context, env Env, args json.RawMessage) (any, err
 	}); err != nil {
 		return nil, err
 	}
-	return asMap(m), nil
+	return asMap(m)
 }
 
 func assessRisk(ctx context.Context, env Env, args json.RawMessage) (any, error) {
@@ -384,7 +384,11 @@ func listFrameworks(ctx context.Context, env Env, args json.RawMessage) (any, er
 	}
 	list := make([]map[string]any, 0, len(fws))
 	for _, f := range fws {
-		list = append(list, pick(asMap(f), "key", "name", "version", "description", "requirementCount"))
+		m, err := asMap(f)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, pick(m, "key", "name", "version", "description", "requirementCount"))
 	}
 	return map[string]any{"frameworks": prune(list)}, nil
 }
@@ -803,7 +807,11 @@ func complianceOverview(ctx context.Context, env Env, args json.RawMessage) (any
 	}); err != nil {
 		return nil, err
 	}
-	return prune(asMap(map[string]any{"postures": list})), nil
+	out, err := asMap(map[string]any{"postures": list})
+	if err != nil {
+		return nil, err
+	}
+	return prune(out), nil
 }
 
 func listPendingApprovals(ctx context.Context, env Env, args json.RawMessage) (any, error) {
@@ -917,7 +925,10 @@ func listRecurrences(ctx context.Context, env Env, args json.RawMessage) (any, e
 	}); err != nil {
 		return nil, err
 	}
-	out := asMap(map[string]any{"recurrences": list})
+	out, err := asMap(map[string]any{"recurrences": list})
+	if err != nil {
+		return nil, err
+	}
 	if out["recurrences"] == nil {
 		out["recurrences"] = []any{}
 	}
