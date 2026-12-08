@@ -3442,6 +3442,67 @@ paths:
                   ok: { type: boolean }
                   error: { type: string, x-optional: true }
 
+  /admin/system-settings/local-storage/check:
+    post:
+      operationId: checkLocalStorage
+      summary: Write, read and delete a test file in a folder on the server (superadmins)
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LocalStorageSettings" }
+      responses:
+        "200":
+          description: Result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  error: { type: string, x-optional: true }
+
+  /admin/system-settings/sharepoint/check:
+    post:
+      operationId: checkSharePointStorage
+      summary: Sign in to Microsoft Graph and write, read and delete a test file in a SharePoint or OneDrive library (superadmins)
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SharePointSettings" }
+      responses:
+        "200":
+          description: Result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  error: { type: string, x-optional: true }
+
+  /admin/system-settings/storage/migrate:
+    post:
+      operationId: startStorageMigration
+      summary: Move every attachment in one storage backend to another, in the background (superadmins)
+      description: Only one migration runs at a time. Files that fail are skipped and counted; start it again to retry them.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [from, to]
+              properties:
+                from: { $ref: "#/components/schemas/StorageBackend" }
+                to: { $ref: "#/components/schemas/StorageBackend" }
+      responses:
+        "202":
+          description: Started
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StorageMigration" }
+        "409":
+          description: Another migration is running
+
   /admin/users:
     get:
       operationId: adminListUsers
@@ -4573,9 +4634,41 @@ components:
         attachmentMaxMb: { type: integer }
         digestHour: { type: integer, description: Hour of day (server time zone) for daily digests }
         localAccounts: { type: boolean, description: Email and password sign-in }
+        storage:
+          type: object
+          description: Where new attachments go and how many files each backend holds
+          properties:
+            target: { $ref: "#/components/schemas/StorageBackend" }
+            files:
+              type: object
+              description: Attachments per backend
+              properties:
+                db: { type: integer }
+                local: { type: integer }
+                s3: { type: integer }
+                sharepoint: { type: integer }
+            migration:
+              allOf: [{ $ref: "#/components/schemas/StorageMigration" }]
+              nullable: true
+              description: The latest move of files between backends
+        localStorage:
+          type: object
+          properties:
+            dir: { type: string, description: Folder on the server; empty when not set up }
+        sharepoint:
+          type: object
+          properties:
+            siteUrl: { type: string }
+            library: { type: string }
+            driveId: { type: string }
+            folder: { type: string }
+            providerId: { type: string, description: Entra identity provider whose app credentials are used }
+            tenantId: { type: string }
+            clientId: { type: string }
+            secretSet: { type: boolean }
         s3:
           type: object
-          description: Where new attachments are stored; an empty bucket means Postgres
+          description: S3-compatible bucket; an empty bucket means not set up
           properties:
             bucket: { type: string }
             endpoint: { type: string }
@@ -4607,9 +4700,44 @@ components:
           additionalProperties: { type: string }
           description: Settings fixed by an environment variable, mapped to the variable's name
         secretsEnabled: { type: boolean, description: False when PROWIKI_SECRET_KEY is not set, so passwords and keys cannot be saved }
+    StorageBackend:
+      type: string
+      enum: [db, local, s3, sharepoint]
+      description: "Where attachment content lives: Postgres, a folder on the server, an S3-compatible bucket or a SharePoint/OneDrive library"
+    StorageMigration:
+      type: object
+      properties:
+        id: { type: string }
+        from: { $ref: "#/components/schemas/StorageBackend" }
+        to: { $ref: "#/components/schemas/StorageBackend" }
+        state: { type: string, enum: [running, done, failed] }
+        moved: { type: integer }
+        failed: { type: integer }
+        lastError: { type: string, x-optional: true }
+        startedBy: { type: string, x-optional: true }
+        startedAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time, x-optional: true }
+    LocalStorageSettings:
+      type: object
+      description: An empty folder removes the backend
+      properties:
+        dir: { type: string, description: "Absolute path, such as /data/prowiki" }
+    SharePointSettings:
+      type: object
+      description: "A SharePoint or OneDrive library reached with an Entra app registration (Sites.Selected or Sites.ReadWrite.All). Empty siteUrl and driveId remove the backend"
+      properties:
+        siteUrl: { type: string, description: "Such as https://contoso.sharepoint.com/sites/ProWiki" }
+        library: { type: string, description: Document library name; empty is the default library }
+        driveId: { type: string, description: Drive id instead of site and library, such as a user's OneDrive }
+        folder: { type: string, description: Folder in the library for ProWiki's files }
+        providerId: { type: string, description: Use the app credentials of this Entra identity provider }
+        tenantId: { type: string }
+        clientId: { type: string }
+        clientSecret: { type: string, nullable: true, description: Leave out to keep the saved secret }
     S3Settings:
       type: object
-      description: An empty bucket stores new attachments in Postgres
+      description: An empty bucket removes the backend
       properties:
         bucket: { type: string }
         endpoint: { type: string, description: "Defaults to https://s3.<region>.amazonaws.com" }
@@ -4659,7 +4787,10 @@ components:
         attachmentMaxMb: { type: integer, description: 1 to 5120 }
         digestHour: { type: integer, description: 0 to 23 }
         localAccounts: { type: boolean, description: Turning it off needs an identity provider }
+        attachmentStorage: { $ref: "#/components/schemas/StorageBackend" }
         s3: { $ref: "#/components/schemas/S3Settings" }
+        localStorage: { $ref: "#/components/schemas/LocalStorageSettings" }
+        sharepoint: { $ref: "#/components/schemas/SharePointSettings" }
         smtp:
           type: object
           description: An empty host turns email off

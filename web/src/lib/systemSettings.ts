@@ -6,7 +6,12 @@ export type SystemSettingsPatchInput = Partial<SystemSettingsPatch>
 
 /** System settings, for superadmins. */
 export function useSystemSettings() {
-  return useQuery({ queryKey: ['system-settings'], queryFn: () => api<SystemSettings>('/admin/system-settings') })
+  return useQuery({
+    queryKey: ['system-settings'],
+    queryFn: () => api<SystemSettings>('/admin/system-settings'),
+    // Follow a move of files between storage backends while it runs.
+    refetchInterval: (q) => (q.state.data?.storage?.migration?.state === 'running' ? 3000 : false),
+  })
 }
 
 /** Saves some system settings; the others stay as they are. */

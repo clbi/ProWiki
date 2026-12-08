@@ -76,6 +76,21 @@ type Config struct {
 	S3SecretAccessKey string
 	S3PathStyle       bool
 	S3Prefix          string
+	// AttachmentStorage picks the backend for new files: db, local, s3 or
+	// sharepoint. Empty means s3 when a bucket is set, otherwise db.
+	AttachmentStorage string
+	// StorageDir is the folder for the local backend.
+	StorageDir string
+	// SharePoint* configure a SharePoint or OneDrive document library.
+	// SharePointProvider takes the app credentials from an Entra provider.
+	SharePointSiteURL      string
+	SharePointLibrary      string
+	SharePointDriveID      string
+	SharePointFolder       string
+	SharePointTenantID     string
+	SharePointClientID     string
+	SharePointClientSecret string
+	SharePointProvider     string
 
 	// API keys for the assistant's model providers. Bedrock uses the AWS
 	// credential chain instead.
@@ -376,6 +391,21 @@ func loadAttachments(c *Config, getenv func(string) string) error {
 		return fmt.Errorf("PROWIKI_ATTACHMENT_MAX_MB must be 1 to 5120")
 	}
 	c.AttachmentMaxBytes = int64(mb) << 20
+	c.AttachmentStorage = strings.ToLower(strings.TrimSpace(getenv("PROWIKI_ATTACHMENT_STORAGE")))
+	switch c.AttachmentStorage {
+	case "", "db", "local", "s3", "sharepoint":
+	default:
+		return fmt.Errorf("PROWIKI_ATTACHMENT_STORAGE must be db, local, s3 or sharepoint")
+	}
+	c.StorageDir = strings.TrimSpace(getenv("PROWIKI_STORAGE_DIR"))
+	c.SharePointSiteURL = strings.TrimSpace(getenv("PROWIKI_SHAREPOINT_SITE_URL"))
+	c.SharePointLibrary = strings.TrimSpace(getenv("PROWIKI_SHAREPOINT_LIBRARY"))
+	c.SharePointDriveID = strings.TrimSpace(getenv("PROWIKI_SHAREPOINT_DRIVE_ID"))
+	c.SharePointFolder = strings.TrimSpace(valueOr(getenv("PROWIKI_SHAREPOINT_FOLDER"), "ProWiki"))
+	c.SharePointTenantID = strings.TrimSpace(getenv("PROWIKI_SHAREPOINT_TENANT_ID"))
+	c.SharePointClientID = strings.TrimSpace(getenv("PROWIKI_SHAREPOINT_CLIENT_ID"))
+	c.SharePointClientSecret = getenv("PROWIKI_SHAREPOINT_CLIENT_SECRET")
+	c.SharePointProvider = strings.TrimSpace(getenv("PROWIKI_SHAREPOINT_PROVIDER"))
 	c.S3Bucket = strings.TrimSpace(getenv("PROWIKI_S3_BUCKET"))
 	c.S3Endpoint = strings.TrimSpace(getenv("PROWIKI_S3_ENDPOINT"))
 	c.S3Region = valueOr(strings.TrimSpace(getenv("PROWIKI_S3_REGION")), "us-east-1")

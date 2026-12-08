@@ -21,7 +21,8 @@ servers) makes small installs harder.
   queue avoids a second schema and a large dependency for a few job kinds.)
 - Full-text search with `tsvector` columns and GIN indexes.
 - Attachments in Postgres (`bytea`) by default; S3-compatible storage as an
-  option.
+  option. (Amended 2026-12-08: also a server folder or SharePoint, see
+  ADR 0009.)
 - Custom fields stored as JSONB with GIN indexes.
 
 ## Consequences

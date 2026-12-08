@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/clbi/prowiki/internal/attachments"
 	"github.com/clbi/prowiki/internal/audit"
 	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/identity"
@@ -355,9 +356,9 @@ var ErrConfirm = fmt.Errorf("%w: type the space key to confirm", identity.ErrInv
 // database removes through ON DELETE CASCADE. The audit log keeps its
 // entries and records the deletion. confirm must equal the space key.
 //
-// It returns the ids of attachments kept in object storage; the caller
-// deletes those objects after the transaction commits.
-func Delete(ctx context.Context, db identity.DB, s Space, confirm string) ([]string, error) {
+// It returns the attachments kept outside Postgres; the caller deletes
+// those objects after the transaction commits.
+func Delete(ctx context.Context, db identity.DB, s Space, confirm string) ([]attachments.Object, error) {
 	if strings.TrimSpace(confirm) != s.Key {
 		return nil, ErrConfirm
 	}
@@ -369,11 +370,11 @@ func Delete(ctx context.Context, db identity.DB, s Space, confirm string) ([]str
 	if err != nil {
 		return nil, err
 	}
-	rows, err := db.Query(ctx, `SELECT id::text FROM attachments WHERE space_id = $1 AND storage = 's3'`, s.ID)
+	rows, err := db.Query(ctx, `SELECT id::text, storage FROM attachments WHERE space_id = $1 AND storage <> 'db'`, s.ID)
 	if err != nil {
 		return nil, err
 	}
-	stored, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	stored, err := pgx.CollectRows(rows, pgx.RowToStructByPos[attachments.Object])
 	if err != nil {
 		return nil, err
 	}

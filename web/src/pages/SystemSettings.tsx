@@ -4,7 +4,15 @@ import { type FormEvent, type ReactNode, useState } from 'react'
 import { Button, ErrorText, Input, Select } from '../components/ui'
 import { api } from '../lib/api'
 import { defaultAppName, defaultLogo, logoTypes, maxLogoBytes, readAsDataURL } from '../lib/branding'
-import type { IdentityProvider, IdentityProviderInput, S3Settings, SystemSettings as Settings } from '../lib/api.gen'
+import type {
+  IdentityProvider,
+  IdentityProviderInput,
+  S3Settings,
+  SharePointSettings,
+  StorageBackend,
+  StorageMigration,
+  SystemSettings as Settings,
+} from '../lib/api.gen'
 import { type SystemSettingsPatchInput as Patch, useSaveSystemSettings, useSystemSettings } from '../lib/systemSettings'
 
 /** Superadmin page for settings that otherwise need environment variables and a restart. */
@@ -586,7 +594,215 @@ function ProviderForm({
   )
 }
 
+const backendLabels: Record<StorageBackend, string> = {
+  db: 'Database (Postgres)',
+  local: 'Folder on the server',
+  s3: 'S3-compatible bucket',
+  sharepoint: 'SharePoint or OneDrive',
+}
+
+/** Backend names inside a sentence. */
+const backendShort: Record<StorageBackend, string> = {
+  db: 'the database',
+  local: 'the server folder',
+  s3: 'S3',
+  sharepoint: 'SharePoint',
+}
+
+const backendHelp: Record<StorageBackend, string> = {
+  db: 'Kept with everything else, in the same backup. Fine for small and medium installs.',
+  local: 'A disk, volume or network share mounted on the server. Every server replica must see the same folder.',
+  s3: 'AWS S3, MinIO, Cloudflare R2 and other S3-compatible stores.',
+  sharepoint: 'A document library in Microsoft 365, reached with an Entra app registration.',
+}
+
+const backends: StorageBackend[] = ['db', 'local', 's3', 'sharepoint']
+
+/** Whether a backend has the settings it needs to hold files. */
+function configured(s: Settings, b: StorageBackend) {
+  switch (b) {
+    case 'db':
+      return true
+    case 'local':
+      return s.localStorage.dir !== ''
+    case 's3':
+      return s.s3.bucket !== ''
+    case 'sharepoint':
+      return s.sharepoint.siteUrl !== '' || s.sharepoint.driveId !== ''
+  }
+}
+
+function plural(n: number, word: string) {
+  return `${n} ${word}${n === 1 ? '' : 's'}`
+}
+
 function Storage({ s }: { s: Settings }) {
+  const save = useSaveSystemSettings()
+  const qc = useQueryClient()
+  const locked = Boolean(s.locked.attachmentStorage)
+  const target = s.storage.target
+  const migration = s.storage.migration
+  const running = migration?.state === 'running'
+  const move = useMutation({
+    mutationFn: (from: StorageBackend) =>
+      api<StorageMigration>('/admin/system-settings/storage/migrate', { method: 'POST', body: JSON.stringify({ from, to: target }) }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['system-settings'] }),
+  })
+  const elsewhere = backends.filter((b) => b !== target && s.storage.files[b] > 0)
+
+  return (
+    <section className="mt-6 rounded-lg border border-slate-200 bg-white p-5" aria-label="Attachment storage">
+      <h2 className="text-lg font-semibold">
+        Attachment storage
+        <Locked s={s} name="attachmentStorage" />
+      </h2>
+      <p className="mt-1 text-sm text-slate-600">
+        Choose where files attached to pages, items and support emails are kept. A change applies to new files; existing files stay where they are and keep
+        working until you move them. Set up a storage below before you choose it.
+      </p>
+      <fieldset disabled={locked || save.isPending} className="mt-4 space-y-2" aria-label="Where new files go">
+        {backends.map((b) => (
+          <label key={b} className="flex items-start gap-3 rounded-md border border-slate-200 px-3 py-2 has-[:checked]:border-brand-600 has-[:checked]:bg-brand-50">
+            <input
+              type="radio"
+              name="attachment-storage"
+              className="mt-1"
+              checked={target === b}
+              disabled={!configured(s, b)}
+              onChange={() => save.mutate({ attachmentStorage: b })}
+            />
+            <span className="flex-1">
+              <span className="text-sm font-medium">{backendLabels[b]}</span>
+              <span className="ml-2 text-xs text-slate-500">{plural(s.storage.files[b], 'file')}</span>
+              {!configured(s, b) && <span className="ml-2 text-xs text-amber-700">Set up below first</span>}
+              <span className="block text-xs text-slate-500">{backendHelp[b]}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      <ErrorText error={save.error} />
+
+      {(elsewhere.length > 0 || migration) && (
+        <div className="mt-4 rounded-md bg-slate-50 p-3 text-sm">
+          <h3 className="font-medium">Move existing files</h3>
+          {elsewhere.map((b) => (
+            <div key={b} className="mt-2 flex flex-wrap items-center gap-3">
+              <span>
+                {plural(s.storage.files[b], 'file')} in {backendShort[b]}
+              </span>
+              <Button type="button" variant="secondary" disabled={running || move.isPending} onClick={() => move.mutate(b)}>
+                Move to {backendShort[target]}
+              </Button>
+            </div>
+          ))}
+          {migration && (
+            <p className={`mt-2 ${migration.state === 'failed' ? 'text-red-600' : 'text-slate-600'}`} role="status">
+              {migration.state === 'running' && `Moving files from ${backendShort[migration.from]} to ${backendShort[migration.to]}: `}
+              {migration.state === 'done' && `Last move, from ${backendShort[migration.from]} to ${backendShort[migration.to]}, finished: `}
+              {migration.state === 'failed' && `The move from ${backendShort[migration.from]} stopped: `}
+              {plural(migration.moved, 'file')} moved
+              {migration.failed > 0 && `, ${migration.failed} failed (start the move again to retry them)`}.
+              {migration.lastError && <span className="block text-xs text-slate-500">Last error: {migration.lastError}</span>}
+            </p>
+          )}
+          <ErrorText error={move.error} />
+          <p className="mt-2 text-xs text-slate-500">
+            Each file is copied, checked against its checksum and then removed from the old storage. Files open as usual while they move. You can also run{' '}
+            <code>prowiki storage migrate --from s3 --to sharepoint</code> on the server.
+          </p>
+        </div>
+      )}
+
+      <LocalStorageForm s={s} />
+      <S3Form s={s} />
+      <SharePointForm s={s} />
+    </section>
+  )
+}
+
+type CheckResult = { ok: boolean; error?: string }
+
+/** Test and save buttons with their results, shared by the storage forms. */
+function StorageActions({
+  locked,
+  saving,
+  saved,
+  canCheck,
+  check,
+  error,
+}: {
+  locked: boolean
+  saving: boolean
+  saved: boolean
+  canCheck: boolean
+  check: { mutate: () => void; isPending: boolean; data?: CheckResult; error: Error | null }
+  error: Error | null
+}) {
+  return (
+    <div className="mt-4 flex flex-wrap items-center gap-3">
+      {!locked && (
+        <Button type="submit" disabled={saving}>
+          Save
+        </Button>
+      )}
+      <Button type="button" variant="secondary" disabled={!canCheck || check.isPending} onClick={() => check.mutate()}>
+        Test connection
+      </Button>
+      {saved && <span className="text-sm text-green-700">Saved.</span>}
+      {check.data?.ok && <span className="text-sm text-green-700">A test file was written, read and deleted.</span>}
+      {check.data && !check.data.ok && <span className="text-sm text-red-600">{check.data.error}</span>}
+      <ErrorText error={error ?? check.error} />
+    </div>
+  )
+}
+
+function StorageDetails({ s, b, name, children }: { s: Settings; b: StorageBackend; name: string; children: ReactNode }) {
+  const n = s.storage.files[b]
+  return (
+    <details className="mt-4 rounded-md border border-slate-200 p-4" open={configured(s, b) && s.storage.target === b}>
+      <summary className="cursor-pointer text-sm font-semibold">
+        {backendLabels[b]}
+        {configured(s, b) ? <span className="ml-2 text-xs font-normal text-green-700">Set up</span> : <span className="ml-2 text-xs font-normal text-slate-500">Not set up</span>}
+        <Locked s={s} name={name} />
+      </summary>
+      {n > 0 && (
+        <p className="mt-2 text-xs text-slate-500">
+          {plural(n, 'file')} are kept here, so these settings cannot be removed until the files are moved. A changed location must hold a copy of them.
+        </p>
+      )}
+      {children}
+    </details>
+  )
+}
+
+function LocalStorageForm({ s }: { s: Settings }) {
+  const save = useSaveSystemSettings()
+  const locked = Boolean(s.locked.localStorage)
+  const [dir, setDir] = useState(s.localStorage.dir)
+  const [saved, setSaved] = useState(false)
+  const check = useMutation({
+    mutationFn: () => api<CheckResult>('/admin/system-settings/local-storage/check', { method: 'POST', body: JSON.stringify({ dir }) }),
+  })
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    setSaved(false)
+    save.mutate({ localStorage: { dir } }, { onSuccess: () => setSaved(true) })
+  }
+  return (
+    <StorageDetails s={s} b="local" name="localStorage">
+      <form onSubmit={submit} aria-label="Folder on the server">
+        <fieldset disabled={locked} className="mt-3">
+          <Field label="Folder" help="An absolute path on the server, such as /data/prowiki. ProWiki creates it if it is missing. Leave empty to remove.">
+            <Input value={dir} onChange={(e) => setDir(e.target.value)} placeholder="/data/prowiki" className="w-full" />
+          </Field>
+        </fieldset>
+        <StorageActions locked={locked} saving={save.isPending} saved={saved} canCheck={dir !== ''} check={check} error={save.error} />
+      </form>
+    </StorageDetails>
+  )
+}
+
+function S3Form({ s }: { s: Settings }) {
   const save = useSaveSystemSettings()
   const locked = Boolean(s.locked.s3)
   const [m, setM] = useState({
@@ -601,7 +817,7 @@ function Storage({ s }: { s: Settings }) {
   const [saved, setSaved] = useState(false)
   const body = (): S3Settings => ({ ...m, secretAccessKey: secret || null })
   const check = useMutation({
-    mutationFn: () => api<{ ok: boolean; error?: string }>('/admin/system-settings/s3/check', { method: 'POST', body: JSON.stringify(body()) }),
+    mutationFn: () => api<CheckResult>('/admin/system-settings/s3/check', { method: 'POST', body: JSON.stringify(body()) }),
   })
 
   function submit(e: FormEvent) {
@@ -619,62 +835,147 @@ function Storage({ s }: { s: Settings }) {
   }
 
   return (
-    <form onSubmit={submit} className="mt-6 rounded-lg border border-slate-200 bg-white p-5" aria-label="Attachment storage">
-      <h2 className="text-lg font-semibold">
-        Attachment storage
-        <Locked s={s} name="s3" />
-      </h2>
-      <p className="mt-1 text-sm text-slate-600">
-        Files attached to pages and items are stored in Postgres unless you set an S3-compatible bucket (AWS S3, MinIO, Cloudflare R2). The change applies to
-        new files; existing files stay where they are.
-        {s.s3.storedFiles > 0 && ` ${s.s3.storedFiles} files are in the bucket, so S3 cannot be turned off, and a new bucket must hold a copy of them.`}
-      </p>
-      <fieldset disabled={locked} className="mt-4 grid gap-4 sm:grid-cols-2">
-        <Field label="Bucket" help="Leave empty to store files in Postgres.">
-          <Input value={m.bucket} onChange={(e) => setM({ ...m, bucket: e.target.value })} className="w-full" />
-        </Field>
-        <Field label="Region">
-          <Input value={m.region} onChange={(e) => setM({ ...m, region: e.target.value })} placeholder="eu-north-1" className="w-full" />
-        </Field>
-        <Field label="Endpoint" help="Leave empty for AWS. Set it for MinIO, R2 and other stores.">
-          <Input value={m.endpoint} onChange={(e) => setM({ ...m, endpoint: e.target.value })} placeholder="https://s3.eu-north-1.amazonaws.com" className="w-full" />
-        </Field>
-        <Field label="Key prefix" help="Put in front of every object key, such as prowiki/.">
-          <Input value={m.prefix} onChange={(e) => setM({ ...m, prefix: e.target.value })} className="w-full" />
-        </Field>
-        <Field label="Access key id">
-          <Input value={m.accessKeyId} onChange={(e) => setM({ ...m, accessKeyId: e.target.value })} autoComplete="off" className="w-full" />
-        </Field>
-        <Field label="Secret access key" help={s.s3.secretSet ? 'A key is saved. Type a new one to replace it.' : undefined}>
-          <Input
-            type="password"
-            value={secret}
-            onChange={(e) => setSecret(e.target.value)}
-            autoComplete="new-password"
-            placeholder={s.s3.secretSet ? '••••••••' : ''}
-            disabled={!s.secretsEnabled}
-            className="w-full"
-          />
-        </Field>
-      </fieldset>
-      <label className="mt-3 flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={m.pathStyle} disabled={locked} onChange={(e) => setM({ ...m, pathStyle: e.target.checked })} />
-        Path-style addresses (endpoint/bucket/key), needed by MinIO and most self-hosted stores
-      </label>
-      <div className="mt-4 flex flex-wrap items-center gap-3">
-        {!locked && (
-          <Button type="submit" disabled={save.isPending}>
-            Save
-          </Button>
-        )}
-        <Button type="button" variant="secondary" disabled={!m.bucket || check.isPending} onClick={() => check.mutate()}>
-          Test connection
-        </Button>
-        {saved && <span className="text-sm text-green-700">Saved.</span>}
-        {check.data?.ok && <span className="text-sm text-green-700">A test file was written, read and deleted.</span>}
-        {check.data && !check.data.ok && <span className="text-sm text-red-600">{check.data.error}</span>}
-        <ErrorText error={save.error ?? check.error} />
-      </div>
-    </form>
+    <StorageDetails s={s} b="s3" name="s3">
+      <form onSubmit={submit} aria-label="S3-compatible bucket">
+        <fieldset disabled={locked} className="mt-3 grid gap-4 sm:grid-cols-2">
+          <Field label="Bucket" help="Leave empty to remove.">
+            <Input value={m.bucket} onChange={(e) => setM({ ...m, bucket: e.target.value })} className="w-full" />
+          </Field>
+          <Field label="Region">
+            <Input value={m.region} onChange={(e) => setM({ ...m, region: e.target.value })} placeholder="eu-north-1" className="w-full" />
+          </Field>
+          <Field label="Endpoint" help="Leave empty for AWS. Set it for MinIO, R2 and other stores.">
+            <Input value={m.endpoint} onChange={(e) => setM({ ...m, endpoint: e.target.value })} placeholder="https://s3.eu-north-1.amazonaws.com" className="w-full" />
+          </Field>
+          <Field label="Key prefix" help="Put in front of every object key, such as prowiki/.">
+            <Input value={m.prefix} onChange={(e) => setM({ ...m, prefix: e.target.value })} className="w-full" />
+          </Field>
+          <Field label="Access key id">
+            <Input value={m.accessKeyId} onChange={(e) => setM({ ...m, accessKeyId: e.target.value })} autoComplete="off" className="w-full" />
+          </Field>
+          <Field label="Secret access key" help={s.s3.secretSet ? 'A key is saved. Type a new one to replace it.' : undefined}>
+            <Input
+              type="password"
+              value={secret}
+              onChange={(e) => setSecret(e.target.value)}
+              autoComplete="new-password"
+              placeholder={s.s3.secretSet ? '••••••••' : ''}
+              disabled={!s.secretsEnabled}
+              className="w-full"
+            />
+          </Field>
+        </fieldset>
+        <label className="mt-3 flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={m.pathStyle} disabled={locked} onChange={(e) => setM({ ...m, pathStyle: e.target.checked })} />
+          Path-style addresses (endpoint/bucket/key), needed by MinIO and most self-hosted stores
+        </label>
+        <StorageActions locked={locked} saving={save.isPending} saved={saved} canCheck={m.bucket !== ''} check={check} error={save.error} />
+      </form>
+    </StorageDetails>
+  )
+}
+
+function SharePointForm({ s }: { s: Settings }) {
+  const save = useSaveSystemSettings()
+  const locked = Boolean(s.locked.sharepoint)
+  const entra = s.providers.filter((p) => p.type === 'entra')
+  const [m, setM] = useState({
+    siteUrl: s.sharepoint.siteUrl,
+    library: s.sharepoint.library,
+    driveId: s.sharepoint.driveId,
+    folder: s.sharepoint.folder || 'ProWiki',
+    providerId: s.sharepoint.providerId,
+    tenantId: s.sharepoint.tenantId,
+    clientId: s.sharepoint.clientId,
+  })
+  const [secret, setSecret] = useState('')
+  const [saved, setSaved] = useState(false)
+  const body = (): SharePointSettings => ({ ...m, clientSecret: m.providerId ? null : secret || null })
+  const check = useMutation({
+    mutationFn: () => api<CheckResult>('/admin/system-settings/sharepoint/check', { method: 'POST', body: JSON.stringify(body()) }),
+  })
+
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    setSaved(false)
+    save.mutate(
+      { sharepoint: body() },
+      {
+        onSuccess: () => {
+          setSaved(true)
+          setSecret('')
+        },
+      },
+    )
+  }
+
+  return (
+    <StorageDetails s={s} b="sharepoint" name="sharepoint">
+      <form onSubmit={submit} aria-label="SharePoint or OneDrive">
+        <p className="mt-2 text-xs text-slate-500">
+          ProWiki signs in to Microsoft Graph as an app. In Entra ID, give the app registration the application permission <code>Sites.Selected</code> and grant
+          it write access to this site (or use <code>Sites.ReadWrite.All</code>), with admin consent. Files are stored by id in the folder; people open them
+          through ProWiki, which checks their access.
+        </p>
+        <fieldset disabled={locked} className="mt-3 grid gap-4 sm:grid-cols-2">
+          <Field label="Site URL" help="Leave empty (with the drive id) to remove.">
+            <Input
+              value={m.siteUrl}
+              onChange={(e) => setM({ ...m, siteUrl: e.target.value })}
+              placeholder="https://contoso.sharepoint.com/sites/ProWiki"
+              className="w-full"
+            />
+          </Field>
+          <Field label="Document library" help="Leave empty for the site's default library (Documents).">
+            <Input value={m.library} onChange={(e) => setM({ ...m, library: e.target.value })} placeholder="Documents" className="w-full" />
+          </Field>
+          <Field label="Folder" help="The folder in the library that holds ProWiki's files.">
+            <Input value={m.folder} onChange={(e) => setM({ ...m, folder: e.target.value })} className="w-full" />
+          </Field>
+          <Field label="Drive id (optional)" help="Use a drive directly, such as a user's OneDrive, instead of the site and library.">
+            <Input value={m.driveId} onChange={(e) => setM({ ...m, driveId: e.target.value })} className="w-full" />
+          </Field>
+          <Field label="App credentials">
+            <Select value={m.providerId} onChange={(e) => setM({ ...m, providerId: e.target.value })} className="w-full">
+              <option value="">Enter them here</option>
+              {entra.map((p) => (
+                <option key={p.id} value={p.id}>
+                  Same as sign-in provider {p.name || p.id}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          {!m.providerId && (
+            <>
+              <Field label="Tenant id">
+                <Input value={m.tenantId} onChange={(e) => setM({ ...m, tenantId: e.target.value })} autoComplete="off" className="w-full" />
+              </Field>
+              <Field label="Client id">
+                <Input value={m.clientId} onChange={(e) => setM({ ...m, clientId: e.target.value })} autoComplete="off" className="w-full" />
+              </Field>
+              <Field label="Client secret" help={s.sharepoint.secretSet ? 'A secret is saved. Type a new one to replace it.' : undefined}>
+                <Input
+                  type="password"
+                  value={secret}
+                  onChange={(e) => setSecret(e.target.value)}
+                  autoComplete="new-password"
+                  placeholder={s.sharepoint.secretSet ? '••••••••' : ''}
+                  disabled={!s.secretsEnabled}
+                  className="w-full"
+                />
+              </Field>
+            </>
+          )}
+        </fieldset>
+        <StorageActions
+          locked={locked}
+          saving={save.isPending}
+          saved={saved}
+          canCheck={m.siteUrl !== '' || m.driveId !== ''}
+          check={check}
+          error={save.error}
+        />
+      </form>
+    </StorageDetails>
   )
 }

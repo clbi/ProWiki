@@ -55,6 +55,29 @@ type S3 struct {
 	Prefix          string `json:"prefix"`
 }
 
+// LocalStorage keeps attachment content in a folder on the server.
+type LocalStorage struct {
+	// Dir is an absolute path; empty means the backend is not configured.
+	Dir string `json:"dir"`
+}
+
+// SharePoint keeps attachment content in a SharePoint or OneDrive document
+// library through Microsoft Graph. The app credentials are its own or, with
+// ProviderID, those of an Entra identity provider.
+type SharePoint struct {
+	SiteURL      string `json:"siteUrl"`
+	Library      string `json:"library"`
+	DriveID      string `json:"driveId"`
+	Folder       string `json:"folder"`
+	ProviderID   string `json:"providerId"`
+	TenantID     string `json:"tenantId"`
+	ClientID     string `json:"clientId"`
+	ClientSecret string `json:"-"`
+}
+
+// Configured reports whether a library is set.
+func (sp SharePoint) Configured() bool { return sp.SiteURL != "" || sp.DriveID != "" }
+
 // Values are the system settings in effect.
 type Values struct {
 	// AppName replaces ProWiki as the name shown in the app; see Name.
@@ -74,8 +97,14 @@ type Values struct {
 	// DigestHour is the hour of day (server time zone) for daily digests.
 	DigestHour int  `json:"digestHour"`
 	SMTP       SMTP `json:"smtp"`
-	// S3 is where new attachments are stored.
-	S3 S3 `json:"s3"`
+	// AttachmentStorage is the backend new attachments go to; see Storage.
+	AttachmentStorage string `json:"attachmentStorage"`
+	// S3, LocalStorage and SharePoint configure the backends. A backend
+	// keeps its settings while it holds files, even when new files go
+	// elsewhere.
+	S3           S3           `json:"s3"`
+	LocalStorage LocalStorage `json:"localStorage"`
+	SharePoint   SharePoint   `json:"sharepoint"`
 
 	// LocalAccounts allows email and password sign-in.
 	LocalAccounts bool `json:"localAccounts"`
@@ -104,6 +133,64 @@ func (v Values) Provider(id string) (Provider, bool) {
 		}
 	}
 	return Provider{}, false
+}
+
+// Storage is the backend new attachments go to: the saved choice, or S3
+// when only a bucket is set (as before the choice existed), or Postgres.
+func (v Values) Storage() string {
+	switch {
+	case v.AttachmentStorage != "":
+		return v.AttachmentStorage
+	case v.S3.Bucket != "":
+		return "s3"
+	}
+	return "db"
+}
+
+// SharePointCredentials returns the app credentials for the SharePoint
+// backend: those of the Entra provider it names, or its own.
+func (v Values) SharePointCredentials() (tenantID, clientID, secret string, err error) {
+	sp := v.SharePoint
+	if sp.ProviderID != "" {
+		p, ok := v.Provider(sp.ProviderID)
+		if !ok {
+			return "", "", "", invalid("the identity provider %s does not exist", sp.ProviderID)
+		}
+		if p.TenantID == "" || p.ClientSecret == "" {
+			return "", "", "", invalid("the identity provider %s needs a tenant id and client secret to reach SharePoint", sp.ProviderID)
+		}
+		return p.TenantID, p.ClientID, p.ClientSecret, nil
+	}
+	if sp.TenantID == "" || sp.ClientID == "" || sp.ClientSecret == "" {
+		return "", "", "", invalid("enter the tenant id, client id and client secret for SharePoint, or pick an Entra identity provider")
+	}
+	return sp.TenantID, sp.ClientID, sp.ClientSecret, nil
+}
+
+// StorageProblem explains why new attachments cannot go to the chosen
+// backend, or returns nil.
+func (v Values) StorageProblem() error {
+	switch v.Storage() {
+	case "db":
+	case "s3":
+		if v.S3.Bucket == "" {
+			return invalid("set up the S3 bucket before storing files in it")
+		}
+	case "local":
+		if v.LocalStorage.Dir == "" {
+			return invalid("set the folder before storing files on the server's disk")
+		}
+	case "sharepoint":
+		if !v.SharePoint.Configured() {
+			return invalid("set up the SharePoint library before storing files in it")
+		}
+		if _, _, _, err := v.SharePointCredentials(); err != nil {
+			return err
+		}
+	default:
+		return invalid("attachment storage must be db, local, s3 or sharepoint")
+	}
+	return nil
 }
 
 // EmailEnabled reports whether notification email can be sent.
@@ -198,6 +285,11 @@ func FromConfig(cfg config.Config) Values {
 			From: cfg.SMTPFrom, TLS: cfg.SMTPTLS},
 		S3: S3{Bucket: cfg.S3Bucket, Endpoint: cfg.S3Endpoint, Region: cfg.S3Region, AccessKeyID: cfg.S3AccessKeyID,
 			SecretAccessKey: cfg.S3SecretAccessKey, PathStyle: cfg.S3PathStyle, Prefix: cfg.S3Prefix},
+		AttachmentStorage: cfg.AttachmentStorage,
+		LocalStorage:      LocalStorage{Dir: cfg.StorageDir},
+		SharePoint: SharePoint{SiteURL: cfg.SharePointSiteURL, Library: cfg.SharePointLibrary, DriveID: cfg.SharePointDriveID,
+			Folder: cfg.SharePointFolder, ProviderID: cfg.SharePointProvider, TenantID: cfg.SharePointTenantID,
+			ClientID: cfg.SharePointClientID, ClientSecret: cfg.SharePointClientSecret},
 		AnthropicAPIKey:   cfg.AnthropicAPIKey,
 		OpenAIAPIKey:      cfg.OpenAIAPIKey,
 		AzureOpenAIAPIKey: cfg.AzureOpenAIAPIKey,
@@ -466,6 +558,9 @@ func (s *Store) mutate(ctx context.Context, db identity.DB, userID string, fn fu
 		st.Providers = nil
 	}
 	prev := s.stored
+	// A change may not break attachment storage; settings that were broken
+	// before (such as by environment variables) do not block other changes.
+	brokenBefore := s.Current().StorageProblem() != nil
 	if err := s.apply(st); err != nil && s.log != nil {
 		// A secret saved under another PROWIKI_SECRET_KEY cannot be read;
 		// that must not block fixing the settings.
@@ -474,6 +569,10 @@ func (s *Store) mutate(ctx context.Context, db identity.DB, userID string, fn fu
 	if v := s.Current(); !v.LocalAccounts && len(v.Providers) == 0 {
 		_ = s.apply(prev)
 		return Values{}, invalid("add an identity provider before turning password sign-in off, so people can still sign in")
+	}
+	if err := s.Current().StorageProblem(); err != nil && !brokenBefore {
+		_ = s.apply(prev)
+		return Values{}, err
 	}
 	raw, err := json.Marshal(st)
 	if err == nil {
@@ -563,6 +662,57 @@ func (s *Store) setSecret(st *stored, name string, v *string) error {
 	}
 	st.Secrets[name] = sealed
 	return nil
+}
+
+// LocalStoragePatch changes the local folder; an empty Dir removes it.
+type LocalStoragePatch struct {
+	Dir string `json:"dir"`
+}
+
+func validLocal(p LocalStoragePatch) (LocalStorage, error) {
+	m := LocalStorage{Dir: strings.TrimSpace(p.Dir)}
+	if m.Dir != "" && !strings.HasPrefix(m.Dir, "/") && !(len(m.Dir) > 2 && m.Dir[1] == ':') {
+		return m, invalid("the folder must be an absolute path, such as /data/prowiki")
+	}
+	return m, nil
+}
+
+// SharePointPatch changes the SharePoint library. An empty SiteURL and
+// DriveID remove it. A nil ClientSecret keeps the saved one.
+type SharePointPatch struct {
+	SiteURL      string  `json:"siteUrl"`
+	Library      string  `json:"library"`
+	DriveID      string  `json:"driveId"`
+	Folder       string  `json:"folder"`
+	ProviderID   string  `json:"providerId"`
+	TenantID     string  `json:"tenantId"`
+	ClientID     string  `json:"clientId"`
+	ClientSecret *string `json:"clientSecret"`
+}
+
+// ValidSharePoint checks and tidies a SharePoint patch.
+func ValidSharePoint(p SharePointPatch) (SharePoint, error) {
+	m := SharePoint{SiteURL: strings.TrimRight(strings.TrimSpace(p.SiteURL), "/"), Library: strings.TrimSpace(p.Library),
+		DriveID: strings.TrimSpace(p.DriveID), Folder: strings.Trim(strings.TrimSpace(p.Folder), "/"),
+		ProviderID: strings.TrimSpace(p.ProviderID), TenantID: strings.TrimSpace(p.TenantID), ClientID: strings.TrimSpace(p.ClientID)}
+	if !m.Configured() {
+		return SharePoint{}, nil
+	}
+	if m.DriveID == "" {
+		u, err := url.Parse(m.SiteURL)
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" {
+			return m, invalid("the site URL must be an https URL, such as https://contoso.sharepoint.com/sites/ProWiki")
+		}
+	}
+	if strings.Contains(m.Folder, "..") || strings.ContainsAny(m.Folder, `\:*?"<>|#%`) {
+		return m, invalid("the folder name contains characters SharePoint does not allow")
+	}
+	if m.ProviderID != "" {
+		m.TenantID, m.ClientID = "", ""
+	} else if m.TenantID == "" || m.ClientID == "" {
+		return m, invalid("enter the tenant id and client id, or pick an Entra identity provider")
+	}
+	return m, nil
 }
 
 func validS3(p S3Patch) (S3, error) {

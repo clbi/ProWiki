@@ -33,6 +33,7 @@ import (
 	"github.com/clbi/prowiki/internal/secretbox"
 	"github.com/clbi/prowiki/internal/security"
 	"github.com/clbi/prowiki/internal/server"
+	"github.com/clbi/prowiki/internal/storage"
 	"github.com/clbi/prowiki/internal/support"
 	"github.com/clbi/prowiki/internal/sysconfig"
 	"github.com/clbi/prowiki/internal/trackers"
@@ -72,6 +73,13 @@ func buildInfo() (string, string) {
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "version" {
 		fmt.Println(version)
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "storage" {
+		if err := storageCommand(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "prowiki storage:", err)
+			os.Exit(1)
+		}
 		return
 	}
 	if err := run(); err != nil {
@@ -171,14 +179,18 @@ func run() error {
 	worker.Handle(webhooks.JobDelivery, webhooks.HandleDelivery(pool))
 	sender := &outbound.Sender{Pool: pool, AllowPrivate: cfg.WebhookAllowPrivate, UserAgent: "ProWiki-Webhooks/" + version}
 	worker.Handle(outbound.JobSend, sender.Handle())
+	// Attachments go to the backend chosen in the system settings; files
+	// are moved between backends in the background.
+	files := &storage.Files{Sys: system, Log: log}
+	if err := system.Current().StorageProblem(); err != nil {
+		log.Warn("new attachments cannot be stored", "storage", system.Current().Storage(), "error", err)
+	}
+	worker.Handle(storage.JobMigrate, files.HandleMigrate(pool))
 	workerDone := make(chan struct{})
 	go func() {
 		worker.Run(ctx, 2)
 		close(workerDone)
 	}()
-	// The S3 bucket for attachments comes from the system settings, which
-	// the server reads on each request.
-	files := attachments.Service{MaxSize: cfg.AttachmentMaxBytes}
 	authSvc := auth.NewService(cfg, pool, log)
 	authSvc.SetMailer(mailer, true)
 	authSvc.SetSystem(system)
@@ -212,7 +224,8 @@ func run() error {
 			Build:    server.Build{Commit: rev, BuiltAt: built, StartedAt: startedAt},
 
 			BaseURL:             cfg.BaseURL,
-			Attachments:         files,
+			Attachments:         attachments.Service{MaxSize: cfg.AttachmentMaxBytes},
+			Storage:             files,
 			LocalAccounts:       cfg.LocalAccounts,
 			Mailer:              mailer,
 			WebhookAllowPrivate: cfg.WebhookAllowPrivate,

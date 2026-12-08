@@ -71,10 +71,11 @@ Feature: Rich text editor
     And items the reader may not see are left out
 
   @PAGE-016
-  Scenario: Attachments in S3
-    Given S3 storage is configured
+  Scenario: Attachments in another storage
+    Given a superadmin chose S3, a server folder or SharePoint for attachments
     When I upload a file
-    Then it is stored in the bucket instead of Postgres, with the same permissions
+    Then it is stored there instead of Postgres, with the same permissions
+    And it opens through ProWiki like any other attachment
 ```
 
 ## Charts
