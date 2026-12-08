@@ -198,6 +198,14 @@ func TestSecurityAlertsAndBlocks(t *testing.T) {
 	if code := anon.from("2001:db8::7", "GET", "/api/v1/meta", ""); code != http.StatusForbidden {
 		t.Fatalf("manually blocked: %d", code)
 	}
+	// A made-up session cookie gets past the early check, which lets
+	// signed-in superadmins through, but not past the block itself.
+	forged := &apiClient{t: t, h: h, cookie: &http.Cookie{Name: auth.SessionCookie, Value: "forged"}}
+	for _, target := range []string{"/api/v1/meta", "/api/v1/me", "/api/v1/spaces"} {
+		if code := forged.from("2001:db8::7", "GET", target, ""); code != http.StatusForbidden {
+			t.Fatalf("blocked with a forged session cookie, %s: %d", target, code)
+		}
+	}
 	if code := root.do("DELETE", "/api/v1/security/blocks/"+attacker, "", nil); code != http.StatusNoContent {
 		t.Fatalf("unblock: %d", code)
 	}
@@ -208,10 +216,15 @@ func TestSecurityAlertsAndBlocks(t *testing.T) {
 		t.Fatalf("after unblock: %d", code)
 	}
 
-	// Manual blocks are in the audit log too.
-	var audited int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action IN ('ip.block', 'ip.unblock')`).Scan(&audited); err != nil || audited != 2 {
-		t.Fatalf("audited blocks: %d %v", audited, err)
+	// Automatic and manual blocks are in the audit log, and an unblock
+	// records the block it lifted.
+	var auto, manual, unblocks int
+	if err := pool.QueryRow(ctx, `SELECT
+		count(*) FILTER (WHERE action = 'ip.block' AND actor_type = 'system' AND object_id = $1),
+		count(*) FILTER (WHERE action = 'ip.block' AND actor_type = 'user'),
+		count(*) FILTER (WHERE action = 'ip.unblock' AND object_id = $1 AND before->>'ip' = $1 AND (before->>'automatic')::bool)
+		FROM audit_log`, attacker).Scan(&auto, &manual, &unblocks); err != nil || auto != 1 || manual != 1 || unblocks != 1 {
+		t.Fatalf("audited blocks: automatic %d, manual %d, unblocks %d, %v", auto, manual, unblocks, err)
 	}
 
 	// Blocks and alerts are in the security log.

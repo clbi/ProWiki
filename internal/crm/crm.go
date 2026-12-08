@@ -134,16 +134,21 @@ func like(q string) string {
 
 // --- People ---
 
+// ownerCandidates is the FROM and WHERE of the people who may own records
+// in the CRM space $1, as u: active users who are members, directly or
+// through a group, and not in a group denied the space. Users lists them
+// and ownerInSpace checks against them, so the picker and the check agree.
+var ownerCandidates = `FROM space_members m
+	LEFT JOIN group_members g ON m.principal_type = 'group' AND g.group_id = m.principal_id
+	JOIN users u ON u.id = CASE WHEN m.principal_type = 'user' THEN m.principal_id ELSE g.user_id END
+	WHERE m.space_id = $1 AND u.status = 'active' AND NOT ` + authz.UserDeniedSQL("$1", "u.id")
+
 // Users lists the active users who are members of the CRM space, directly
 // or through a group, and not in a group denied the space, for owner
 // pickers. Global admins reach every space but are listed only when they
 // are members.
 func Users(ctx context.Context, db DB, spaceID string) ([]UserRef, error) {
-	rows, err := db.Query(ctx, `SELECT DISTINCT u.id, u.display_name, u.email, lower(u.display_name)
-		FROM space_members m
-		LEFT JOIN group_members g ON m.principal_type = 'group' AND g.group_id = m.principal_id
-		JOIN users u ON u.id = CASE WHEN m.principal_type = 'user' THEN m.principal_id ELSE g.user_id END
-		WHERE m.space_id = $1 AND u.status = 'active' AND NOT `+authz.UserDeniedSQL("$1", "u.id")+`
+	rows, err := db.Query(ctx, `SELECT DISTINCT u.id, u.display_name, u.email, lower(u.display_name) `+ownerCandidates+`
 		ORDER BY lower(u.display_name)`, spaceID)
 	if err != nil {
 		return nil, err
@@ -188,11 +193,7 @@ func ownerInSpace(ctx context.Context, db DB, spaceID string, owner *string) err
 		return nil
 	}
 	var ok bool
-	if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM space_members m
-		LEFT JOIN group_members g ON m.principal_type = 'group' AND g.group_id = m.principal_id
-		JOIN users u ON u.id = CASE WHEN m.principal_type = 'user' THEN m.principal_id ELSE g.user_id END
-		WHERE m.space_id = $1 AND u.id::text = $2 AND u.status = 'active' AND NOT `+authz.UserDeniedSQL("$1", "u.id")+`)`,
-		spaceID, *owner).Scan(&ok); err != nil {
+	if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 `+ownerCandidates+` AND u.id::text = $2)`, spaceID, *owner).Scan(&ok); err != nil {
 		return mapErr(err)
 	}
 	if !ok {

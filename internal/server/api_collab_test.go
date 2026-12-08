@@ -57,3 +57,41 @@ func TestPageCollab(t *testing.T) {
 		t.Fatalf("init: %v %q", err, msg)
 	}
 }
+
+// TestPageCollabEndsOnSignOut: an open co-editing connection closes once
+// its session ends, as it does when the user signs out or is disabled.
+func TestPageCollabEndsOnSignOut(t *testing.T) {
+	defer func(d time.Duration) { collabRecheck = d }(collabRecheck)
+	collabRecheck = 50 * time.Millisecond
+	h := newAPI(t)
+	owner := devLogin(t, h, "owner@example.com")
+	owner.do("POST", "/api/v1/spaces", `{"key":"RT","name":"Realtime"}`, nil)
+	var page struct{ ID string }
+	if code := owner.do("POST", "/api/v1/spaces/RT/pages", `{"title":"Live"}`, &page); code != http.StatusCreated {
+		t.Fatalf("create: %d", code)
+	}
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/api/v1/pages/"+page.ID+"/collab",
+		&websocket.DialOptions{HTTPHeader: http.Header{"Cookie": {owner.cookie.String()}, "Origin": {"http://prowiki.test"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	if _, _, err := ws.Read(ctx); err != nil {
+		t.Fatalf("init: %v", err)
+	}
+	if code := owner.do("POST", "/auth/logout", "", nil); code >= 400 {
+		t.Fatalf("logout: %d", code)
+	}
+	for {
+		if _, _, err := ws.Read(ctx); err != nil {
+			if ctx.Err() != nil {
+				t.Fatal("the connection outlived the session")
+			}
+			return
+		}
+	}
+}

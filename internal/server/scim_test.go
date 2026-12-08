@@ -156,3 +156,74 @@ func TestSCIMProvisioning(t *testing.T) {
 		t.Fatalf("deleted user still signed in: %d", code)
 	}
 }
+
+// TestSCIMSuperadminGuard: provisioning cannot take a superadmin's account
+// away (a new email would receive the password reset), and a new email
+// ends the user's sessions and pending password links.
+func TestSCIMSuperadminGuard(t *testing.T) {
+	h, pool := newAPIWithPool(t)
+	ctx := t.Context()
+	boss := devLogin(t, h, "boss@example.com")
+	alice := devLogin(t, h, "alice@example.com")
+	if _, err := pool.Exec(ctx, `UPDATE users SET global_role = 'superadmin' WHERE email = 'boss@example.com'`); err != nil {
+		t.Fatal(err)
+	}
+	var created struct{ Secret string }
+	if code := boss.do("POST", "/api/v1/admin/scim/tokens", `{"name":"Entra"}`, &created); code != http.StatusCreated {
+		t.Fatalf("create token: %d", code)
+	}
+	c := scimClient{t: t, h: h, token: created.Secret}
+	id := func(email string) string {
+		var list scimList
+		c.do("GET", `/Users?filter=userName+eq+%22`+strings.ReplaceAll(email, "@", "%40")+`%22`, "", &list)
+		if list.TotalResults != 1 {
+			t.Fatalf("find %s: %+v", email, list)
+		}
+		return list.Resources[0]["id"].(string)
+	}
+	bossID, aliceID := id("boss@example.com"), id("alice@example.com")
+	patch := func(user, ops string) int {
+		return c.do("PATCH", "/Users/"+user, `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[`+ops+`]}`, nil)
+	}
+
+	for name, ops := range map[string]string{
+		"new email":  `{"op":"Replace","path":"emails[type eq \"work\"].value","value":"evil@attacker.example"}`,
+		"userName":   `{"op":"Replace","path":"userName","value":"evil@attacker.example"}`,
+		"deactivate": `{"op":"Replace","path":"active","value":false}`,
+	} {
+		if code := patch(bossID, ops); code != http.StatusForbidden {
+			t.Fatalf("%s of a superadmin: %d", name, code)
+		}
+	}
+	if code := c.do("DELETE", "/Users/"+bossID, "", nil); code != http.StatusForbidden {
+		t.Fatalf("delete a superadmin: %d", code)
+	}
+	if code := patch(bossID, `{"op":"Replace","path":"displayName","value":"The Boss"}`); code != http.StatusOK {
+		t.Fatalf("rename a superadmin: %d", code)
+	}
+	var email, status string
+	pool.QueryRow(ctx, `SELECT email, status FROM users WHERE id = $1`, bossID).Scan(&email, &status)
+	if email != "boss@example.com" || status != "active" {
+		t.Fatalf("superadmin changed: %s %s", email, status)
+	}
+	if code := boss.do("GET", "/api/v1/me", "", nil); code != http.StatusOK {
+		t.Fatalf("superadmin signed out: %d", code)
+	}
+
+	// Anyone else's new address signs them out and expires their links.
+	if _, err := pool.Exec(ctx, `INSERT INTO password_tokens (token_hash, user_id, purpose, expires_at)
+		VALUES ('\x01', $1, 'reset', now() + interval '1 hour')`, aliceID); err != nil {
+		t.Fatal(err)
+	}
+	if code := patch(aliceID, `{"op":"Replace","path":"userName","value":"alice.a@example.com"}`); code != http.StatusOK {
+		t.Fatalf("new email for alice: %d", code)
+	}
+	if code := alice.do("GET", "/api/v1/me", "", nil); code != http.StatusUnauthorized {
+		t.Fatalf("alice still signed in: %d", code)
+	}
+	var live int
+	pool.QueryRow(ctx, `SELECT count(*) FROM password_tokens WHERE user_id = $1 AND expires_at > now()`, aliceID).Scan(&live)
+	if live != 0 {
+		t.Fatalf("reset link still valid")
+	}
+}
