@@ -15,7 +15,6 @@ import (
 	"github.com/clbi/prowiki/internal/config"
 	"github.com/clbi/prowiki/internal/security"
 	"github.com/clbi/prowiki/internal/securityalert"
-	"github.com/clbi/prowiki/internal/sysconfig"
 	"github.com/clbi/prowiki/internal/testdb"
 )
 
@@ -39,8 +38,8 @@ func TestSecurityAlertsAndBlocks(t *testing.T) {
 	pool := testdb.New(t)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	cfg := config.Config{BaseURL: "http://prowiki.test", SessionTTL: time.Hour, DevMode: true, DefaultRole: "member",
-		BootstrapAdminEmail: "root@example.com", SecurityAlertThreshold: 20, SecurityAlertWindowMinutes: 10, SecurityBlockMinutes: 60}
-	sys := sysconfig.New(cfg, func(string) string { return "" }, pool, log)
+		BootstrapAdminEmail: "root@example.com"}
+	sys := newSystem(t, cfg, func(string) string { return "" }, pool, log)
 	if err := sys.Load(ctx); err != nil {
 		t.Fatal(err)
 	}

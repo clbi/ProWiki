@@ -46,7 +46,10 @@ func storageCommand(args []string) error {
 		return err
 	}
 	defer pool.Close()
-	system := sysconfig.New(cfg, os.Getenv, pool, log)
+	system, err := sysconfig.New(cfg, os.Getenv, pool, log)
+	if err != nil {
+		return err
+	}
 	if err := system.Load(ctx); err != nil {
 		return fmt.Errorf("load system settings: %w", err)
 	}

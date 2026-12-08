@@ -78,10 +78,13 @@ func TestEverySettingHasAnEnvVar(t *testing.T) {
 // resetting and reading settings saved by earlier versions.
 func TestStore(t *testing.T) {
 	pool := testdb.New(t)
-	cfg := config.Config{DefaultRole: "member", SessionTTL: 8 * time.Hour, AttachmentMaxBytes: 25 << 20, DigestHour: 7, SecretKey: "k"}
+	cfg := config.Config{DefaultRole: "member", SessionTTL: 8 * time.Hour, SecretKey: "k"}
 	env := map[string]string{"PROWIKI_DIGEST_HOUR": "7", "OPENAI_API_KEY": "sk-env"}
 	cfg.OpenAIAPIKey = "sk-env"
-	s := sysconfig.New(cfg, func(k string) string { return env[k] }, pool, nil)
+	s, err := sysconfig.New(cfg, func(k string) string { return env[k] }, pool, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	// A row saved before settings were described as a table still loads.
 	if _, err := pool.Exec(ctx, `INSERT INTO app_settings (key, value) VALUES ('system', '{"defaultRole":"guest","sessionTtlMinutes":30,"digestHour":3,"localAccounts":false}')`); err != nil {
@@ -111,7 +114,7 @@ func TestStore(t *testing.T) {
 		}
 	}
 
-	v, err := s.Update(ctx, pool, patch(t, `{"localAccounts": true, "attachmentMaxMb": 50, "anthropicApiKey": " sk-a ",
+	v, err = s.Update(ctx, pool, patch(t, `{"localAccounts": true, "attachmentMaxMb": 50, "anthropicApiKey": " sk-a ",
 		"smtp": {"host": "mail.example.com", "from": "wiki@example.com", "password": "pw"}}`), "")
 	if err != nil {
 		t.Fatal(err)
@@ -127,7 +130,10 @@ func TestStore(t *testing.T) {
 	if strings.Contains(raw, "sk-a") || strings.Contains(raw, `"pw"`) || !strings.Contains(raw, `"secrets"`) {
 		t.Fatalf("stored row leaks or misses secrets: %s", raw)
 	}
-	other := sysconfig.New(cfg, func(k string) string { return env[k] }, pool, nil)
+	other, err := sysconfig.New(cfg, func(k string) string { return env[k] }, pool, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := other.Load(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -169,5 +175,44 @@ func TestStorageChoice(t *testing.T) {
 	v.SharePoint.ProviderID = ""
 	if err := v.StorageProblem(); err == nil {
 		t.Fatal("no credentials accepted")
+	}
+}
+
+// Plain settings read their own environment variable, with a default and
+// the same checks as a value saved in the app.
+func TestEnvironmentValues(t *testing.T) {
+	cfg := config.Config{DefaultRole: "member", SessionTTL: 8 * time.Hour}
+	newStore := func(env map[string]string) (*sysconfig.Store, error) {
+		return sysconfig.New(cfg, func(k string) string { return env[k] }, nil, nil)
+	}
+	s, err := newStore(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := s.Current()
+	if v.AttachmentMaxMB != 25 || v.DigestHour != 7 || !v.MembersCanCreateSpaces || v.SecurityAlertThreshold != 20 ||
+		v.SecurityAlertWindowMinutes != 10 || v.SecurityBlockMinutes != 60 || v.SecurityAutoBlock || v.AppName != "" {
+		t.Fatalf("defaults: %+v", v)
+	}
+	s, err = newStore(map[string]string{"PROWIKI_APP_NAME": " Ops Wiki ", "PROWIKI_ACCENT_COLOR": " #2E7D32 ", "PROWIKI_ATTACHMENT_MAX_MB": "100",
+		"PROWIKI_DISABLED_SPACE_TYPES": "crm, support", "PROWIKI_ATTACHMENT_STORAGE": "S3", "PROWIKI_MEMBERS_CAN_CREATE_SPACES": "false"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v = s.Current()
+	if v.AppName != "Ops Wiki" || v.Accent() != "#2e7d32" || v.AttachmentMaxMB != 100 || strings.Join(v.DisabledSpaceTypes, ",") != "crm,support" ||
+		v.AttachmentStorage != "s3" || v.MembersCanCreateSpaces || !s.Locked(sysconfig.AttachmentMax) {
+		t.Fatalf("from environment: %+v", v)
+	}
+	for env, want := range map[string]string{
+		"PROWIKI_ATTACHMENT_MAX_MB":         "PROWIKI_ATTACHMENT_MAX_MB: the attachment limit must be 1 to 5120 MB",
+		"PROWIKI_DIGEST_HOUR":               "PROWIKI_DIGEST_HOUR: must be a whole number",
+		"PROWIKI_MEMBERS_CAN_CREATE_SPACES": "PROWIKI_MEMBERS_CAN_CREATE_SPACES: must be true or false",
+		"PROWIKI_ACCENT_COLOR":              "PROWIKI_ACCENT_COLOR: the accent colour must look like #1f6f8b",
+	} {
+		val := map[string]string{"PROWIKI_ATTACHMENT_MAX_MB": "0", "PROWIKI_DIGEST_HOUR": "seven", "PROWIKI_MEMBERS_CAN_CREATE_SPACES": "maybe", "PROWIKI_ACCENT_COLOR": "green"}[env]
+		if _, err := newStore(map[string]string{env: val}); err == nil || err.Error() != want {
+			t.Errorf("%s=%s: got %v, want %s", env, val, err, want)
+		}
 	}
 }

@@ -10,6 +10,7 @@ package spacetypes
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -29,6 +30,7 @@ import (
 	"github.com/clbi/prowiki/internal/mstemplates"
 	"github.com/clbi/prowiki/internal/spaces"
 	"github.com/clbi/prowiki/internal/support"
+	"github.com/clbi/prowiki/internal/sysconfig"
 	"github.com/clbi/prowiki/internal/vendors"
 )
 
@@ -238,4 +240,18 @@ func SeedMigratedCRMKits(ctx context.Context, pool *pgxpool.Pool) error {
 		}
 	}
 	return nil
+}
+
+// CheckPatch refuses a system settings change that disables space types
+// that do not exist. Register it with sysconfig.Store.Check.
+func CheckPatch(_ context.Context, _ identity.DB, p sysconfig.Patch) error {
+	raw, ok := p.Values[sysconfig.DisabledSpaceTypes]
+	if !ok || string(raw) == "null" {
+		return nil
+	}
+	var keys []string
+	if err := json.Unmarshal(raw, &keys); err != nil {
+		return fmt.Errorf("%w: disabledSpaceTypes must be a list of space types", identity.ErrInvalid)
+	}
+	return CheckKeys(keys)
 }

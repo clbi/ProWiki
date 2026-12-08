@@ -258,15 +258,21 @@ type Store struct {
 	env    Values
 	locked map[string]bool
 
+	checks []func(context.Context, identity.DB, Patch) error
+
 	mu     sync.Mutex // serializes Update and Load
 	cur    atomic.Pointer[Values]
 	stored stored
 }
 
 // New returns a store with the environment's values; call Load to apply
-// what is saved in the database.
-func New(cfg config.Config, getenv func(string) string, db identity.DB, log *slog.Logger) *Store {
+// what is saved in the database. It fails when an environment variable of
+// a setting has an invalid value.
+func New(cfg config.Config, getenv func(string) string, db identity.DB, log *slog.Logger) (*Store, error) {
 	s := &Store{db: db, box: secretbox.New(cfg.SecretKey), log: log, locked: map[string]bool{}, env: FromConfig(cfg)}
+	if err := envValues(getenv, &s.env); err != nil {
+		return nil, err
+	}
 	for _, d := range settings {
 		for _, v := range d.env {
 			if strings.TrimSpace(getenv(v)) != "" {
@@ -276,7 +282,7 @@ func New(cfg config.Config, getenv func(string) string, db identity.DB, log *slo
 	}
 	v := s.env
 	s.cur.Store(&v)
-	return s
+	return s, nil
 }
 
 // Static returns a store that always has v, for tests and tools.
@@ -286,27 +292,21 @@ func Static(v Values) *Store {
 	return s
 }
 
-// FromConfig takes the values from the environment configuration.
+// FromConfig takes the values that package config reads from the
+// environment: structured settings and those other packages also use at
+// start. Plain settings read their own variable (see fromEnv in
+// settings.go).
 func FromConfig(cfg config.Config) Values {
 	v := Values{
-		AppName:                cfg.AppName,
-		AccentColor:            cfg.AccentColor,
-		DefaultRole:            cfg.DefaultRole,
-		MembersCanCreateSpaces: cfg.MembersCanCreateSpaces,
-		DisabledSpaceTypes:     cfg.DisabledSpaceTypes,
-		SessionTTLMinutes:      int(cfg.SessionTTL / time.Minute),
-		AttachmentMaxMB:        int(cfg.AttachmentMaxBytes >> 20),
-		DigestHour:             cfg.DigestHour,
-		LocalAccounts:          cfg.LocalAccounts,
-		SecurityAlertThreshold: cfg.SecurityAlertThreshold, SecurityAlertWindowMinutes: cfg.SecurityAlertWindowMinutes,
-		SecurityAutoBlock: cfg.SecurityAutoBlock, SecurityBlockMinutes: cfg.SecurityBlockMinutes,
-		Providers: envProviders(cfg.OIDCProviders),
+		DefaultRole:       cfg.DefaultRole,
+		SessionTTLMinutes: int(cfg.SessionTTL / time.Minute),
+		LocalAccounts:     cfg.LocalAccounts,
+		Providers:         envProviders(cfg.OIDCProviders),
 		SMTP: SMTP{Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword,
 			From: cfg.SMTPFrom, TLS: cfg.SMTPTLS},
 		S3: S3{Bucket: cfg.S3Bucket, Endpoint: cfg.S3Endpoint, Region: cfg.S3Region, AccessKeyID: cfg.S3AccessKeyID,
 			SecretAccessKey: cfg.S3SecretAccessKey, PathStyle: cfg.S3PathStyle, Prefix: cfg.S3Prefix},
-		AttachmentStorage: cfg.AttachmentStorage,
-		LocalStorage:      LocalStorage{Dir: cfg.StorageDir},
+		LocalStorage: LocalStorage{Dir: cfg.StorageDir},
 		SharePoint: SharePoint{SiteURL: cfg.SharePointSiteURL, Library: cfg.SharePointLibrary, DriveID: cfg.SharePointDriveID,
 			Folder: cfg.SharePointFolder, ProviderID: cfg.SharePointProvider, TenantID: cfg.SharePointTenantID,
 			ClientID: cfg.SharePointClientID, ClientSecret: cfg.SharePointClientSecret},
@@ -443,8 +443,25 @@ func invalid(format string, a ...any) error {
 
 // Update validates and saves p, records it in the audit log and puts it in
 // effect. ctx must carry the audit actor.
+//
+// Checks added with Check run first, so rules that belong to other
+// packages hold for every caller.
 func (s *Store) Update(ctx context.Context, db identity.DB, p Patch, userID string) (Values, error) {
+	for _, check := range s.checks {
+		if err := check(ctx, db, p); err != nil {
+			return Values{}, err
+		}
+	}
 	return s.mutate(ctx, db, userID, func(st *stored) error { return s.patch(st, p) })
+}
+
+// Check adds a rule that every Update must pass, for settings whose valid
+// values another package knows, such as the space types or whether a
+// storage backend still holds files. Call it before serving requests.
+func (s *Store) Check(check func(ctx context.Context, db identity.DB, p Patch) error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.checks = append(s.checks, check)
 }
 
 // ProviderInput adds or changes an identity provider in the app. A nil

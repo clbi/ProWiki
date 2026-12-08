@@ -13,6 +13,7 @@ import (
 
 	"github.com/clbi/prowiki/internal/auth"
 	"github.com/clbi/prowiki/internal/config"
+	"github.com/clbi/prowiki/internal/identity"
 	"github.com/clbi/prowiki/internal/sysconfig"
 	"github.com/clbi/prowiki/internal/testdb"
 )
@@ -22,10 +23,10 @@ func TestSystemSettingsAPI(t *testing.T) {
 	ctx := context.Background()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	cfg := config.Config{BaseURL: "http://prowiki.test", SessionTTL: 8 * time.Hour, DevMode: true, DefaultRole: "member",
-		BootstrapAdminEmail: "root@example.com", MembersCanCreateSpaces: true, AttachmentMaxBytes: 25 << 20, DigestHour: 7,
-		SMTPPort: 587, SMTPTLS: "starttls", SecretKey: "test secret key"}
+		BootstrapAdminEmail: "root@example.com",
+		SMTPPort:            587, SMTPTLS: "starttls", SecretKey: "test secret key"}
 	env := map[string]string{"PROWIKI_DIGEST_HOUR": "7"}
-	sys := sysconfig.New(cfg, func(k string) string { return env[k] }, pool, log)
+	sys := newSystem(t, cfg, func(k string) string { return env[k] }, pool, log)
 	if err := sys.Load(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +147,7 @@ func TestSystemSettingsAPI(t *testing.T) {
 	}
 
 	// Another replica loads and decrypts the same settings.
-	other := sysconfig.New(cfg, func(k string) string { return env[k] }, pool, log)
+	other := newSystem(t, cfg, func(k string) string { return env[k] }, pool, log)
 	if err := other.Load(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +173,7 @@ func TestSystemSettingsWithoutSecretKey(t *testing.T) {
 	pool := testdb.New(t)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	cfg := config.Config{BaseURL: "http://prowiki.test", SessionTTL: time.Hour, DevMode: true, DefaultRole: "member", BootstrapAdminEmail: "root@example.com"}
-	sys := sysconfig.New(cfg, func(k string) string {
+	sys := newSystem(t, cfg, func(k string) string {
 		if k == "OPENAI_API_KEY" {
 			return "sk-env"
 		}
@@ -219,7 +220,7 @@ func TestSystemSettingsSignIn(t *testing.T) {
 	cfg := config.Config{BaseURL: "http://prowiki.test", SessionTTL: time.Hour, DevMode: true, DefaultRole: "member", BootstrapAdminEmail: "root@example.com",
 		SecretKey: "k", OIDCProviders: []config.OIDCProvider{envProv}, LocalAccounts: true}
 	env := map[string]string{"PROWIKI_OIDC_PROVIDERS": "entra"}
-	sys := sysconfig.New(cfg, func(k string) string { return env[k] }, pool, log)
+	sys := newSystem(t, cfg, func(k string) string { return env[k] }, pool, log)
 	svc := auth.NewService(cfg, pool, log)
 	svc.SetSystem(sys)
 	h := New(Deps{Log: log, DB: pool, Pool: pool, Auth: svc, Frontend: http.NotFoundHandler(), Version: "test", BaseURL: cfg.BaseURL, System: sys})
@@ -279,7 +280,7 @@ func TestSystemSettingsSignIn(t *testing.T) {
 	if code := root.do("PUT", "/api/v1/admin/system-settings/providers/kc", `{"type":"keycloak","name":"SSO","issuer":"`+issuer+`","clientId":"prowiki"}`, nil); code != 200 {
 		t.Fatalf("rename: %d", code)
 	}
-	other := sysconfig.New(cfg, func(k string) string { return env[k] }, pool, log)
+	other := newSystem(t, cfg, func(k string) string { return env[k] }, pool, log)
 	if err := other.Load(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -330,7 +331,7 @@ func TestSystemSettingsLockout(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	cfg := config.Config{BaseURL: "http://prowiki.test", SessionTTL: time.Hour, DevMode: true, DefaultRole: "member", BootstrapAdminEmail: "root@example.com",
 		SecretKey: "k", LocalAccounts: true}
-	sys := sysconfig.New(cfg, func(string) string { return "" }, pool, log)
+	sys := newSystem(t, cfg, func(string) string { return "" }, pool, log)
 	svc := auth.NewService(cfg, pool, log)
 	svc.SetSystem(sys)
 	h := New(Deps{Log: log, DB: pool, Pool: pool, Auth: svc, Frontend: http.NotFoundHandler(), Version: "test", BaseURL: cfg.BaseURL, System: sys})
@@ -382,8 +383,8 @@ func TestSystemSettingsS3(t *testing.T) {
 	defer s3.Close()
 
 	cfg := config.Config{BaseURL: "http://prowiki.test", SessionTTL: time.Hour, DevMode: true, DefaultRole: "member", BootstrapAdminEmail: "root@example.com",
-		SecretKey: "k", MembersCanCreateSpaces: true, AttachmentMaxBytes: 25 << 20}
-	sys := sysconfig.New(cfg, func(string) string { return "" }, pool, log)
+		SecretKey: "k"}
+	sys := newSystem(t, cfg, func(string) string { return "" }, pool, log)
 	svc := auth.NewService(cfg, pool, log)
 	svc.SetSystem(sys)
 	h := New(Deps{Log: log, DB: pool, Pool: pool, Auth: svc, Frontend: http.NotFoundHandler(), Version: "test", BaseURL: cfg.BaseURL, System: sys})
@@ -441,4 +442,14 @@ func TestSystemSettingsS3(t *testing.T) {
 	if code := root.do("POST", "/api/v1/admin/system-settings/s3/check", `{"bucket":"files","endpoint":"`+s3.URL+`","accessKeyId":"WRONG","pathStyle":true}`, &check); code != 200 || check.OK {
 		t.Fatalf("bad check: %+v", check)
 	}
+}
+
+// newSystem is sysconfig.New for tests.
+func newSystem(t testing.TB, cfg config.Config, getenv func(string) string, db identity.DB, log *slog.Logger) *sysconfig.Store {
+	t.Helper()
+	s, err := sysconfig.New(cfg, getenv, db, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
 }

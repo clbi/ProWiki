@@ -22,8 +22,8 @@ func TestBranding(t *testing.T) {
 	ctx := context.Background()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	cfg := config.Config{BaseURL: "http://prowiki.test", SessionTTL: 8 * time.Hour, DevMode: true, DefaultRole: "member",
-		BootstrapAdminEmail: "root@example.com", AttachmentMaxBytes: 25 << 20, DigestHour: 7, SMTPPort: 587, SMTPTLS: "starttls"}
-	sys := sysconfig.New(cfg, func(string) string { return "" }, pool, log)
+		BootstrapAdminEmail: "root@example.com", SMTPPort: 587, SMTPTLS: "starttls"}
+	sys := newSystem(t, cfg, func(string) string { return "" }, pool, log)
 	if err := sys.Load(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -101,9 +101,9 @@ func TestBranding(t *testing.T) {
 
 // PROWIKI_APP_NAME and PROWIKI_LOGO_FILE lock the settings.
 func TestBrandingFromEnvironment(t *testing.T) {
-	cfg := config.Config{AppName: "Ops Wiki", AccentColor: "#2e7d32", Logo: []byte("\x89PNG"), LogoType: "image/png"}
+	cfg := config.Config{Logo: []byte("\x89PNG"), LogoType: "image/png"}
 	env := map[string]string{"PROWIKI_APP_NAME": "Ops Wiki", "PROWIKI_ACCENT_COLOR": "#2e7d32", "PROWIKI_LOGO_FILE": "/etc/logo.png"}
-	sys := sysconfig.New(cfg, func(k string) string { return env[k] }, nil, nil)
+	sys := newSystem(t, cfg, func(k string) string { return env[k] }, nil, nil)
 	v := sys.Current()
 	if ct, data, ok := v.LogoImage(); v.Name() != "Ops Wiki" || !ok || ct != "image/png" || string(data) != "\x89PNG" {
 		t.Fatalf("values: %q %q %q %v", v.Name(), ct, data, ok)
