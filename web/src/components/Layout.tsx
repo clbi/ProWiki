@@ -37,7 +37,7 @@ const adminNav: NavItem[] = [
   { label: 'Users', icon: Users, to: '/settings/users' },
   { label: 'System settings', icon: Settings2, to: '/settings/system', superadmin: true },
   { label: 'AI settings', icon: Sparkles, to: '/settings/ai', superadmin: true },
-  { label: 'Security log', icon: ShieldAlert, to: '/settings/security', superadmin: true },
+  { label: 'Security', icon: ShieldAlert, to: '/settings/security', superadmin: true },
   { label: 'Import', icon: Import, to: '/settings/import' },
 ]
 

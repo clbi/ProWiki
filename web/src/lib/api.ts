@@ -194,7 +194,7 @@ export type SearchResult = {
   author?: string
 }
 
-export type NotificationKind = 'assigned' | 'comment' | 'status' | 'mention' | 'created' | 'updated' | 'reminder'
+export type NotificationKind = 'assigned' | 'comment' | 'status' | 'mention' | 'created' | 'updated' | 'reminder' | 'security'
 
 export type AppNotification = {
   id: string

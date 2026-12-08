@@ -32,6 +32,7 @@ import (
 	"github.com/clbi/prowiki/internal/recurrences"
 	"github.com/clbi/prowiki/internal/secretbox"
 	"github.com/clbi/prowiki/internal/security"
+	"github.com/clbi/prowiki/internal/securityalert"
 	"github.com/clbi/prowiki/internal/server"
 	"github.com/clbi/prowiki/internal/spacetypes"
 	"github.com/clbi/prowiki/internal/support"
@@ -204,6 +205,7 @@ func run() error {
 	}
 
 	rev, built := buildInfo()
+	blocks := &security.Blocklist{DB: pool}
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
 		Handler: server.New(server.Deps{
@@ -224,6 +226,7 @@ func run() error {
 			Trackers:            issueSync,
 			Support:             supportMail,
 			System:              system,
+			Blocklist:           blocks,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
@@ -237,6 +240,25 @@ func run() error {
 				return
 			case <-t.C:
 				supportMail.Poll(ctx)
+			}
+		}
+	}()
+	// Security alerts look at the security log every 30 seconds.
+	go func() {
+		t := time.NewTicker(30 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				alerts, err := securityalert.Check(ctx, pool, system.Current(), blocks)
+				if err != nil && ctx.Err() == nil {
+					log.Warn("could not check security alerts", "error", err)
+				}
+				for _, a := range alerts {
+					log.Warn("security alert", "ip", a.IP, "events", a.Count, "blocked", a.Blocked)
+				}
 			}
 		}
 	}()
@@ -292,6 +314,9 @@ func maintain(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger, hourly 
 		}
 		if err := security.Prune(ctx, pool, 365*24*time.Hour); err != nil && ctx.Err() == nil {
 			log.Warn("could not prune the security log", "error", err)
+		}
+		if err := security.PruneBlocks(ctx, pool); err != nil && ctx.Err() == nil {
+			log.Warn("could not prune expired address blocks", "error", err)
 		}
 		hourly(ctx)
 		select {

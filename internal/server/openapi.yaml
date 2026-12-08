@@ -1771,7 +1771,7 @@ paths:
                       type: object
                       properties:
                         id: { type: string, format: uuid }
-                        kind: { type: string, enum: [assigned, comment, status, mention, created, updated, reminder] }
+                        kind: { type: string, enum: [assigned, comment, status, mention, created, updated, reminder, security] }
                         title: { type: string, example: SHOP-12 Pay with Swish }
                         body: { type: string, example: Anna moved it from Backlog to In progress }
                         link: { type: string, example: /spaces/SHOP/items/SHOP-12 }
@@ -3800,6 +3800,58 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
 
+  /security/overview:
+    get:
+      operationId: securityOverview
+      summary: Security view (superadmins only)
+      description: Events over time by category, addresses with most suspicious events, active blocks and alert settings.
+      parameters:
+        - { name: range, in: query, schema: { type: string, enum: [24h, 7d, 30d], default: 24h } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SecurityOverview" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /security/blocks:
+    post:
+      operationId: blockAddress
+      summary: Block requests from a client address (superadmins only)
+      description: Signed-in superadmins are never blocked. Private and loopback addresses and your own cannot be blocked.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ip, minutes]
+              properties:
+                ip: { type: string }
+                minutes: { type: integer, minimum: 1, maximum: 525600 }
+                reason: { type: string }
+      responses:
+        "201":
+          description: Blocked
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IpBlock" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /security/blocks/{ip}:
+    parameters:
+      - { name: ip, in: path, required: true, schema: { type: string } }
+    delete:
+      operationId: unblockAddress
+      summary: Lift the block of a client address (superadmins only)
+      responses:
+        "204": { description: Unblocked }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /security/events:
     get:
       operationId: listSecurityEvents
@@ -4670,6 +4722,10 @@ components:
         attachmentMaxMb: { type: integer, description: 1 to 5120 }
         digestHour: { type: integer, description: 0 to 23 }
         localAccounts: { type: boolean, description: Turning it off needs an identity provider }
+        securityAlertThreshold: { type: integer, description: "Suspicious events from one address that alert superadmins, 0 (off) to 10000" }
+        securityAlertWindowMinutes: { type: integer, description: 1 to 1440 }
+        securityAutoBlock: { type: boolean, description: Block an address automatically when it raises an alert }
+        securityBlockMinutes: { type: integer, description: How long automatic blocks last, 1 to 43200 }
         s3: { $ref: "#/components/schemas/S3Settings" }
         smtp:
           type: object
@@ -5746,6 +5802,54 @@ components:
         title: { type: string }
         state: { type: string }
         updatedAt: { type: string, format: date-time }
+
+    IpBlock:
+      type: object
+      required: [ip, reason, automatic, createdAt, blockedUntil]
+      properties:
+        ip: { type: string }
+        reason: { type: string }
+        automatic: { type: boolean, description: Set by a security alert }
+        createdAt: { type: string, format: date-time }
+        blockedUntil: { type: string, format: date-time }
+
+    SecurityOverview:
+      type: object
+      required: [range, bucketMinutes, buckets, topAddresses, blocks, alerts]
+      properties:
+        range: { type: string, enum: [24h, 7d, 30d] }
+        bucketMinutes: { type: integer }
+        buckets:
+          type: array
+          items:
+            type: object
+            required: [start, counts]
+            properties:
+              start: { type: string, format: date-time }
+              counts: { type: object, description: Events by category, additionalProperties: { type: integer } }
+        topAddresses:
+          type: array
+          description: Addresses with most suspicious events in the range
+          items:
+            type: object
+            required: [ip, count, lastSeen, events, blocked]
+            properties:
+              ip: { type: string }
+              count: { type: integer }
+              lastSeen: { type: string, format: date-time }
+              events: { type: array, items: { type: string } }
+              blocked: { type: boolean }
+        blocks: { type: array, items: { $ref: "#/components/schemas/IpBlock" } }
+        alerts:
+          type: object
+          description: Alert settings; change them with PUT /admin/system-settings
+          required: [threshold, windowMinutes, autoBlock, blockMinutes, locked]
+          properties:
+            threshold: { type: integer, description: Suspicious events from one address that raise an alert; 0 is off }
+            windowMinutes: { type: integer }
+            autoBlock: { type: boolean }
+            blockMinutes: { type: integer }
+            locked: { type: object, additionalProperties: { type: string }, description: Settings fixed by an environment variable, to its name }
 
     SecurityCategory:
       type: string

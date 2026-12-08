@@ -68,6 +68,15 @@ type Config struct {
 
 	// AttachmentMaxBytes is the largest accepted attachment.
 	AttachmentMaxBytes int64
+
+	// Security alerts: superadmins are alerted when one address causes
+	// SecurityAlertThreshold suspicious events (0 turns alerts off) within
+	// SecurityAlertWindowMinutes; SecurityAutoBlock also blocks the address
+	// for SecurityBlockMinutes.
+	SecurityAlertThreshold     int
+	SecurityAlertWindowMinutes int
+	SecurityAutoBlock          bool
+	SecurityBlockMinutes       int
 	// S3 stores attachment content in a bucket; an empty bucket keeps it in Postgres.
 	S3Endpoint        string
 	S3Region          string
@@ -176,6 +185,9 @@ func load(getenv func(string) string) (Config, error) {
 	}
 	if c.LocalAccounts, err = parseBool(getenv("PROWIKI_LOCAL_ACCOUNTS"), len(c.OIDCProviders) == 0); err != nil {
 		return c, fmt.Errorf("PROWIKI_LOCAL_ACCOUNTS: %w", err)
+	}
+	if err := loadSecurity(&c, getenv); err != nil {
+		return c, err
 	}
 	if err := loadAttachments(&c, getenv); err != nil {
 		return c, err
@@ -367,6 +379,31 @@ func loadSMTP(c *Config, getenv func(string) string) error {
 		return fmt.Errorf("PROWIKI_DIGEST_HOUR must be 0 to 23")
 	}
 	c.DigestHour = hour
+	return nil
+}
+
+func loadSecurity(c *Config, getenv func(string) string) error {
+	for _, v := range []struct {
+		name     string
+		def      string
+		lo, hi   int
+		dst      *int
+		errorMsg string
+	}{
+		{"PROWIKI_SECURITY_ALERT_THRESHOLD", "20", 0, 10000, &c.SecurityAlertThreshold, "0 (off) to 10000"},
+		{"PROWIKI_SECURITY_ALERT_WINDOW_MINUTES", "10", 1, 1440, &c.SecurityAlertWindowMinutes, "1 to 1440"},
+		{"PROWIKI_SECURITY_BLOCK_MINUTES", "60", 1, 43200, &c.SecurityBlockMinutes, "1 to 43200"},
+	} {
+		n, err := strconv.Atoi(valueOr(getenv(v.name), v.def))
+		if err != nil || n < v.lo || n > v.hi {
+			return fmt.Errorf("%s must be %s", v.name, v.errorMsg)
+		}
+		*v.dst = n
+	}
+	var err error
+	if c.SecurityAutoBlock, err = parseBool(getenv("PROWIKI_SECURITY_AUTO_BLOCK"), false); err != nil {
+		return fmt.Errorf("PROWIKI_SECURITY_AUTO_BLOCK: %w", err)
+	}
 	return nil
 }
 

@@ -21,6 +21,10 @@ const (
 	LocalAccounts          = "localAccounts"
 	Email                  = "smtp"
 	Storage                = "s3"
+	SecurityAlertThreshold = "securityAlertThreshold"
+	SecurityAlertWindow    = "securityAlertWindowMinutes"
+	SecurityAutoBlock      = "securityAutoBlock"
+	SecurityBlockMinutes   = "securityBlockMinutes"
 	AnthropicAPIKey        = "anthropicApiKey"
 	OpenAIAPIKey           = "openaiApiKey"
 	AzureOpenAIAPIKey      = "azureOpenaiApiKey"
@@ -65,6 +69,13 @@ var settings = []setting{
 	value(AttachmentMax, "PROWIKI_ATTACHMENT_MAX_MB", func(v *Values) *int { return &v.AttachmentMaxMB }, between(1, 5120, "the attachment limit must be 1 to 5120 MB")),
 	value(DigestHour, "PROWIKI_DIGEST_HOUR", func(v *Values) *int { return &v.DigestHour }, between(0, 23, "the digest hour must be 0 to 23")),
 	localAccounts(),
+	value(SecurityAlertThreshold, "PROWIKI_SECURITY_ALERT_THRESHOLD", func(v *Values) *int { return &v.SecurityAlertThreshold },
+		between(0, 10000, "the alert threshold must be 0 (off) to 10000 events")),
+	value(SecurityAlertWindow, "PROWIKI_SECURITY_ALERT_WINDOW_MINUTES", func(v *Values) *int { return &v.SecurityAlertWindowMinutes },
+		between(1, 1440, "the alert window must be 1 to 1440 minutes")),
+	value(SecurityAutoBlock, "PROWIKI_SECURITY_AUTO_BLOCK", func(v *Values) *bool { return &v.SecurityAutoBlock }, nil),
+	value(SecurityBlockMinutes, "PROWIKI_SECURITY_BLOCK_MINUTES", func(v *Values) *int { return &v.SecurityBlockMinutes },
+		between(1, 43200, "blocks must last 1 minute to 30 days")),
 	{
 		name: Email, env: []string{"PROWIKI_SMTP_HOST"}, secrets: []string{smtpPassword},
 		apply: func(v *Values, raw json.RawMessage, secret func(string) (string, bool)) error {
