@@ -12,6 +12,7 @@ import (
 	"github.com/clbi/prowiki/internal/attachments"
 	"github.com/clbi/prowiki/internal/audit"
 	"github.com/clbi/prowiki/internal/identity"
+	"github.com/clbi/prowiki/internal/recurrences"
 )
 
 // Statuses and effectiveness values of a control.
@@ -145,7 +146,7 @@ func (in *Input) validate() error {
 	return nil
 }
 
-const controlColumns = `c.id, c.space_id, s.key, c.ref, c.title, c.description, c.status, c.effectiveness,
+var controlColumns = `c.id, c.space_id, s.key, c.ref, c.title, c.description, c.status, c.effectiveness,
 	c.test_frequency_months, to_char(c.last_tested_at, 'YYYY-MM-DD'),
 	to_char(c.last_tested_at + make_interval(months => c.test_frequency_months), 'YYYY-MM-DD'),
 	coalesce(c.last_tested_at + make_interval(months => c.test_frequency_months) < current_date, false)
@@ -156,13 +157,14 @@ const controlColumns = `c.id, c.space_id, s.key, c.ref, c.title, c.description, 
 	c.updated_at, o.id, o.display_name, o.email`
 
 // EvidenceDueSQL is the date the next evidence of control c is due, or
-// NULL when there is no interval or no evidence yet.
-const EvidenceDueSQL = `(c.last_evidence_at + make_interval(months => c.evidence_frequency_months))::date`
+// NULL when there is no interval or no evidence yet. The rule lives in
+// recurrences, which the annual wheel also uses for later due dates.
+var EvidenceDueSQL = recurrences.EvidenceDueSQL("1")
 
 // EvidenceOverdueSQL is true when control c's evidence is overdue: the due
 // date has passed, or the control is implemented and has none yet.
 // Controls that do not apply are never overdue.
-const EvidenceOverdueSQL = `(c.status <> 'not_applicable' AND (coalesce(` + EvidenceDueSQL + ` < current_date, false)
+var EvidenceOverdueSQL = `(c.status <> 'not_applicable' AND (coalesce(` + EvidenceDueSQL + ` < current_date, false)
 	OR (c.evidence_frequency_months IS NOT NULL AND c.last_evidence_at IS NULL AND c.status = 'implemented')))`
 
 const controlFrom = ` FROM controls c JOIN spaces s ON s.id = c.space_id LEFT JOIN users o ON o.id = c.owner_id`

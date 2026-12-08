@@ -435,7 +435,10 @@ func crmGetOrganization(ctx context.Context, env Env, args json.RawMessage) (any
 	if err != nil {
 		return nil, err
 	}
-	org := asMap(rec)
+	org, err := asMap(rec)
+	if err != nil {
+		return nil, err
+	}
 	by := url.Values{"organization": {id}}
 	if org["contacts"], err = crmList(ctx, env, "contacts", by); err != nil {
 		return nil, err
@@ -542,7 +545,10 @@ func crmGetDeal(ctx context.Context, env Env, args json.RawMessage) (any, error)
 	if err != nil {
 		return nil, err
 	}
-	deal := asMap(rec)
+	deal, err := asMap(rec)
+	if err != nil {
+		return nil, err
+	}
 	acts, err := crmList(ctx, env, "activities", url.Values{"deal": {a.ID}})
 	if err != nil {
 		return nil, err
@@ -612,7 +618,11 @@ func crmSave(ctx context.Context, env Env, collection, id string, body map[strin
 	if err != nil {
 		return nil, err
 	}
-	return prune(asMap(out)), nil
+	m, err := asMap(out)
+	if err != nil {
+		return nil, err
+	}
+	return prune(m), nil
 }
 
 func crmSaveAs[In, Out any](ctx context.Context, tx crm.DB, spaceID, id string, raw []byte, actor string,
