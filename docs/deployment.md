@@ -337,10 +337,12 @@ keys under **AI settings**), without a restart:
 | Logo (PNG, JPEG, GIF, WebP or SVG, at most 512 KB) | `PROWIKI_LOGO_FILE` (path to the image file) |
 | Role of new users | `PROWIKI_DEFAULT_ROLE` |
 | Members can create spaces | `PROWIKI_MEMBERS_CAN_CREATE_SPACES` |
+| Space types users can create | `PROWIKI_DISABLED_SPACE_TYPES` |
 | Session length | `PROWIKI_SESSION_TTL` |
 | Largest attachment | `PROWIKI_ATTACHMENT_MAX_MB` |
 | Daily digest hour | `PROWIKI_DIGEST_HOUR` |
 | Email and password sign-in | `PROWIKI_LOCAL_ACCOUNTS` |
+| Security alerts and automatic blocking (shown in the security view) | `PROWIKI_SECURITY_ALERT_THRESHOLD`, `PROWIKI_SECURITY_ALERT_WINDOW_MINUTES`, `PROWIKI_SECURITY_AUTO_BLOCK`, `PROWIKI_SECURITY_BLOCK_MINUTES` |
 | Identity providers (Entra ID, Keycloak, other OIDC), including Graph group sync | `PROWIKI_OIDC_*`; providers set there are read-only in the app, others can be added beside them |
 | Email (SMTP) | `PROWIKI_SMTP_*` (locked when `PROWIKI_SMTP_HOST` is set) |
 | Attachment storage (S3) | `PROWIKI_S3_*` (locked when `PROWIKI_S3_BUCKET` is set) |

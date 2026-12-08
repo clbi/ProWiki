@@ -101,6 +101,7 @@ setup, follow the [deployment guide](docs/deployment.md).
 | `PROWIKI_DEFAULT_ROLE` | `member` | Global role for users created at first sign-in (`member` or `guest`). |
 | `PROWIKI_SESSION_TTL` | `8h` | Session lifetime since last activity. |
 | `PROWIKI_MEMBERS_CAN_CREATE_SPACES` | `true` | Let users with the member role create spaces (admins always can). |
+| `PROWIKI_DISABLED_SPACE_TYPES` | | Comma-separated space types (for example `support,crm`) that only superadmins may create. Existing spaces keep working. |
 | `PROWIKI_SMTP_HOST` | (empty) | SMTP server for notification email. Empty turns email off; the in-app inbox still works. |
 | `PROWIKI_SMTP_PORT` | `587` (`465` with `tls`) | SMTP port. |
 | `PROWIKI_SMTP_TLS` | `starttls` | `starttls`, `tls` (implicit TLS) or `none`. |
@@ -109,6 +110,10 @@ setup, follow the [deployment guide](docs/deployment.md).
 | `PROWIKI_APP_NAME` | `ProWiki` | Name shown in the top left corner, on the sign-in page and in the browser tab. Also settable under System settings. |
 | `PROWIKI_LOGO_FILE` | (default logo) | Path to a PNG, JPEG, GIF, WebP or SVG logo of at most 512 KB. Also settable under System settings. |
 | `PROWIKI_DIGEST_HOUR` | `7` | Hour of day (server time zone) when daily digests are sent. |
+| `PROWIKI_SECURITY_ALERT_THRESHOLD` | `20` | Suspicious events (attacks, odd uploads, failed sign-ins) from one address that alert superadmins; `0` turns alerts off. Also settable in the security view. |
+| `PROWIKI_SECURITY_ALERT_WINDOW_MINUTES` | `10` | The time window for the alert threshold. |
+| `PROWIKI_SECURITY_AUTO_BLOCK` | `false` | Block an address automatically when it raises an alert. Signed-in superadmins are never blocked. |
+| `PROWIKI_SECURITY_BLOCK_MINUTES` | `60` | How long automatic blocks last. |
 | `PROWIKI_SECRET_KEY` | | Passphrase that encrypts stored access tokens, such as for issue sync, and passwords and API keys saved under System settings. Required to connect GitLab, GitHub or Azure DevOps projects. Keep it stable: changing it makes stored tokens unreadable. |
 | `PROWIKI_WEBHOOK_ALLOW_PRIVATE` | `false` | Let outbound webhooks call private and loopback addresses. Off so space admins cannot reach internal services. |
 | `PROWIKI_ATTACHMENT_MAX_MB` | `25` | Largest file users can attach to pages and items. |

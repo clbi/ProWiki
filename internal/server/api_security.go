@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -13,12 +14,17 @@ import (
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/items"
 	"github.com/clbi/prowiki/internal/security"
+	"github.com/clbi/prowiki/internal/securityalert"
+	"github.com/clbi/prowiki/internal/sysconfig"
 )
 
 // The security log (superadmins only): suspicious requests and uploads,
 // sign-in failures, denied access and security-relevant admin changes.
 func (a *api) securityRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/security/events", a.handleSecurityEvents)
+	mux.HandleFunc("GET /api/v1/security/overview", a.handleSecurityOverview)
+	mux.HandleFunc("POST /api/v1/security/blocks", a.handleBlockAddress)
+	mux.HandleFunc("DELETE /api/v1/security/blocks/{ip}", a.handleUnblockAddress)
 }
 
 type securityEvent struct {
@@ -198,4 +204,175 @@ func validUUID(s string) bool {
 		}
 	}
 	return true
+}
+
+// Timeline ranges: how far back and the width of each bar.
+var securityRanges = map[string]struct{ span, bucket time.Duration }{
+	"24h": {24 * time.Hour, time.Hour},
+	"7d":  {7 * 24 * time.Hour, 6 * time.Hour},
+	"30d": {30 * 24 * time.Hour, 24 * time.Hour},
+}
+
+type securityBucket struct {
+	Start  time.Time      `json:"start"`
+	Counts map[string]int `json:"counts"`
+}
+
+type securityAddress struct {
+	IP       string    `json:"ip"`
+	Count    int       `json:"count"`
+	LastSeen time.Time `json:"lastSeen"`
+	Events   []string  `json:"events"`
+	Blocked  bool      `json:"blocked"`
+}
+
+type securityAlertSettings struct {
+	Threshold     int               `json:"threshold"`
+	WindowMinutes int               `json:"windowMinutes"`
+	AutoBlock     bool              `json:"autoBlock"`
+	BlockMinutes  int               `json:"blockMinutes"`
+	Locked        map[string]string `json:"locked"`
+}
+
+// handleSecurityOverview serves the security view: events over time by
+// category, the addresses with most suspicious events, active blocks and
+// the alert settings.
+func (a *api) handleSecurityOverview(w http.ResponseWriter, r *http.Request) {
+	if _, ok := requireSuperadmin(w, r); !ok {
+		return
+	}
+	name := r.URL.Query().Get("range")
+	if name == "" {
+		name = "24h"
+	}
+	rg, ok := securityRanges[name]
+	if !ok {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid", "range must be 24h, 7d or 30d")
+		return
+	}
+	ctx := r.Context()
+	// Bars are aligned to the bucket width; the last one is the current one.
+	end := time.Now().UTC().Truncate(rg.bucket).Add(rg.bucket)
+	start := end.Add(-rg.span)
+	n := int(rg.span / rg.bucket)
+	buckets := make([]securityBucket, n)
+	for i := range buckets {
+		buckets[i] = securityBucket{Start: start.Add(time.Duration(i) * rg.bucket), Counts: map[string]int{}}
+	}
+	rows, err := a.pool.Query(ctx, `
+		SELECT floor(extract(epoch FROM occurred_at - $1) / $2)::int, category, count(*)
+		FROM security_events WHERE occurred_at >= $1 AND occurred_at < $3
+		GROUP BY 1, 2`, start, rg.bucket.Seconds(), end)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	for rows.Next() {
+		var i, c int
+		var cat string
+		if err := rows.Scan(&i, &cat, &c); err != nil {
+			rows.Close()
+			a.fail(w, r, err)
+			return
+		}
+		if i >= 0 && i < n {
+			buckets[i].Counts[cat] = c
+		}
+	}
+	if err := rows.Err(); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+
+	blocks, err := security.ActiveBlocks(ctx, a.pool)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	blocked := map[string]bool{}
+	for _, b := range blocks {
+		blocked[b.IP] = true
+	}
+	arows, err := a.pool.Query(ctx, `
+		SELECT ip, count(*), max(occurred_at), array_agg(DISTINCT event ORDER BY event)
+		FROM security_events WHERE occurred_at >= $1 AND ip <> '' AND `+securityalert.Suspicious+`
+		GROUP BY ip ORDER BY count(*) DESC, max(occurred_at) DESC LIMIT 10`, start)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	addresses, err := pgx.CollectRows(arows, func(row pgx.CollectableRow) (securityAddress, error) {
+		var s securityAddress
+		err := row.Scan(&s.IP, &s.Count, &s.LastSeen, &s.Events)
+		s.Blocked = blocked[s.IP]
+		return s, err
+	})
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+
+	v := a.sys.Current()
+	settings := securityAlertSettings{Threshold: v.SecurityAlertThreshold, WindowMinutes: v.SecurityAlertWindowMinutes,
+		AutoBlock: v.SecurityAutoBlock, BlockMinutes: v.SecurityBlockMinutes, Locked: map[string]string{}}
+	for _, name := range []string{sysconfig.SecurityAlertThreshold, sysconfig.SecurityAlertWindow, sysconfig.SecurityAutoBlock, sysconfig.SecurityBlockMinutes} {
+		if a.sys.Locked(name) {
+			settings.Locked[name] = sysconfig.EnvVar(name)
+		}
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"range": name, "bucketMinutes": int(rg.bucket.Minutes()), "buckets": buckets,
+		"topAddresses": nonNil(addresses), "blocks": nonNil(blocks), "alerts": settings})
+}
+
+func (a *api) handleBlockAddress(w http.ResponseWriter, r *http.Request) {
+	p, ok := requireSystemWrite(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		IP      string `json:"ip"`
+		Minutes int    `json:"minutes"`
+		Reason  string `json:"reason"`
+	}
+	if !httpx.DecodeJSON(w, r, &body) {
+		return
+	}
+	if body.Minutes < 1 || body.Minutes > 60*24*365 {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid", "minutes must be 1 to 525600")
+		return
+	}
+	ip := strings.TrimSpace(body.IP)
+	if ip == security.ClientIP(r) {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid", "you cannot block your own address")
+		return
+	}
+	b, err := security.SetBlock(r.Context(), a.pool, ip, body.Reason, time.Now().Add(time.Duration(body.Minutes)*time.Minute), false, &p.User.ID)
+	if errors.Is(err, security.ErrInvalidIP) {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid", "enter a public IPv4 or IPv6 address; private and loopback addresses cannot be blocked")
+		return
+	}
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.blocks.Invalidate()
+	httpx.WriteJSON(w, http.StatusCreated, b)
+}
+
+func (a *api) handleUnblockAddress(w http.ResponseWriter, r *http.Request) {
+	p, ok := requireSystemWrite(w, r)
+	if !ok {
+		return
+	}
+	found, err := security.RemoveBlock(r.Context(), a.pool, r.PathValue("ip"), &p.User.ID)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	if !found {
+		httpx.WriteError(w, http.StatusNotFound, "not_found", "this address is not blocked")
+		return
+	}
+	a.blocks.Invalidate()
+	w.WriteHeader(http.StatusNoContent)
 }

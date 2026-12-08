@@ -31,6 +31,9 @@ const (
 	CRMDelete
 	// CRMPipeline creates, changes and deletes pipeline stages.
 	CRMPipeline
+	// CRMErase erases a contact's personal data (GDPR right to erasure)
+	// and reads the space's erasure log.
+	CRMErase
 )
 
 // crmMinRole is the CRM permission matrix: the lowest space role for each
@@ -40,6 +43,7 @@ var crmMinRole = map[CRMAction]Role{
 	CRMEdit:     RoleEditor,
 	CRMDelete:   RoleAdmin,
 	CRMPipeline: RoleAdmin,
+	CRMErase:    RoleAdmin,
 }
 
 // CRMAllows reports whether a person with the space role may do the action

@@ -67,6 +67,9 @@ type Values struct {
 	DefaultRole string `json:"defaultRole"`
 	// MembersCanCreateSpaces lets users with the member role create spaces.
 	MembersCanCreateSpaces bool `json:"membersCanCreateSpaces"`
+	// DisabledSpaceTypes are space type keys that only superadmins may
+	// create. Existing spaces of these types keep working.
+	DisabledSpaceTypes []string `json:"disabledSpaceTypes"`
 	// SessionTTLMinutes is how long a browser session lasts without activity.
 	SessionTTLMinutes int `json:"sessionTtlMinutes"`
 	// AttachmentMaxMB is the largest accepted attachment.
@@ -79,6 +82,15 @@ type Values struct {
 
 	// LocalAccounts allows email and password sign-in.
 	LocalAccounts bool `json:"localAccounts"`
+
+	// Security alerts: superadmins are alerted when one address causes
+	// SecurityAlertThreshold suspicious events (0 = off) within
+	// SecurityAlertWindowMinutes; with SecurityAutoBlock the address is
+	// also blocked for SecurityBlockMinutes.
+	SecurityAlertThreshold     int  `json:"securityAlertThreshold"`
+	SecurityAlertWindowMinutes int  `json:"securityAlertWindowMinutes"`
+	SecurityAutoBlock          bool `json:"securityAutoBlock"`
+	SecurityBlockMinutes       int  `json:"securityBlockMinutes"`
 	// Providers are the OIDC identity providers, from the environment first.
 	Providers []Provider `json:"-"`
 
@@ -189,11 +201,14 @@ func FromConfig(cfg config.Config) Values {
 		AppName:                cfg.AppName,
 		DefaultRole:            cfg.DefaultRole,
 		MembersCanCreateSpaces: cfg.MembersCanCreateSpaces,
+		DisabledSpaceTypes:     cfg.DisabledSpaceTypes,
 		SessionTTLMinutes:      int(cfg.SessionTTL / time.Minute),
 		AttachmentMaxMB:        int(cfg.AttachmentMaxBytes >> 20),
 		DigestHour:             cfg.DigestHour,
 		LocalAccounts:          cfg.LocalAccounts,
-		Providers:              envProviders(cfg.OIDCProviders),
+		SecurityAlertThreshold: cfg.SecurityAlertThreshold, SecurityAlertWindowMinutes: cfg.SecurityAlertWindowMinutes,
+		SecurityAutoBlock: cfg.SecurityAutoBlock, SecurityBlockMinutes: cfg.SecurityBlockMinutes,
+		Providers: envProviders(cfg.OIDCProviders),
 		SMTP: SMTP{Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword,
 			From: cfg.SMTPFrom, TLS: cfg.SMTPTLS},
 		S3: S3{Bucket: cfg.S3Bucket, Endpoint: cfg.S3Endpoint, Region: cfg.S3Region, AccessKeyID: cfg.S3AccessKeyID,

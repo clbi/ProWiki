@@ -357,6 +357,39 @@ export type CrmDealInput = {
 
 export type CrmDealStatus = 'open' | 'won' | 'lost'
 
+export type CrmErasure = {
+  id: string
+  caseReference: string
+  requestItem: {
+    id: string
+    key: string
+  } | null
+  erasedBy: UserRef | null
+  erasedAt: string
+  activitiesDeleted: number
+  linksRemoved: number
+  textsScrubbed: number
+  auditEntriesRedacted: number
+}
+
+export type CrmErasureCounts = {
+  /** Activities only about the contact, deleted with them */
+  activitiesDeleted: number
+  /** Deals and shared activities unlinked from the contact */
+  linksRemoved: number
+  /** Records whose text had the name, email or phone replaced */
+  textsScrubbed: number
+  /** Audit entries redacted */
+  auditEntriesRedacted: number
+}
+
+export type CrmErasureInput = {
+  /** Identifies the data subject request, such as a ticket number. Do not name the person. */
+  caseReference: string
+  /** Key of the item that tracks the request, such as PIMS-12 */
+  requestItem?: string
+}
+
 export type CrmOrganization = {
   id: string
   name: string
@@ -592,6 +625,15 @@ export type InboundWebhookInput = {
   name: string
   enabled?: boolean
   mapping: WebhookMapping
+}
+
+export type IpBlock = {
+  ip: string
+  reason: string
+  /** Set by a security alert */
+  automatic: boolean
+  createdAt: string
+  blockedUntil: string
 }
 
 export type Item = {
@@ -1259,6 +1301,35 @@ export type SecurityEvent = {
   details: Record<string, unknown>
 }
 
+export type SecurityOverview = {
+  range: '24h' | '7d' | '30d'
+  bucketMinutes: number
+  buckets: {
+    start: string
+    /** Events by category */
+    counts: Record<string, number>
+  }[]
+  /** Addresses with most suspicious events in the range */
+  topAddresses: {
+    ip: string
+    count: number
+    lastSeen: string
+    events: string[]
+    blocked: boolean
+  }[]
+  blocks: IpBlock[]
+  /** Alert settings; change them with PUT /admin/system-settings */
+  alerts: {
+    /** Suspicious events from one address that raise an alert; 0 is off */
+    threshold: number
+    windowMinutes: number
+    autoBlock: boolean
+    blockMinutes: number
+    /** Settings fixed by an environment variable */
+    locked: Record<string, string>
+  }
+}
+
 export type SecuritySeverity = 'info' | 'low' | 'medium' | 'high'
 
 export type Space = {
@@ -1300,6 +1371,10 @@ export type SpaceTypeInfo = {
   templates: boolean
   /** Extra sections in the space's navigation */
   sections: ('controls' | 'soa' | 'faq' | 'contracts' | 'vendor-risks' | 'crm')[]
+  /** A superadmin turned off new spaces of this type (system setting disabledSpaceTypes); existing spaces keep working */
+  disabled: boolean
+  /** The current user may create a space of this type (superadmins may create disabled types) */
+  creatable: boolean
 }
 
 export type Status = {
@@ -1362,6 +1437,8 @@ export type SystemSettings = {
   /** Global role of new users */
   defaultRole: 'member' | 'guest'
   membersCanCreateSpaces: boolean
+  /** Space types only superadmins may create */
+  disabledSpaceTypes: SpaceType[]
   sessionTtlMinutes: number
   attachmentMaxMb: number
   /** Hour of day (server time zone) for daily digests */
@@ -1410,6 +1487,8 @@ export type SystemSettingsPatch = {
   logo: string
   defaultRole: 'member' | 'guest'
   membersCanCreateSpaces: boolean
+  /** Space types only superadmins may create; empty allows all */
+  disabledSpaceTypes: SpaceType[]
   /** 5 minutes to 90 days */
   sessionTtlMinutes: number
   /** 1 to 5120 */
@@ -1418,6 +1497,14 @@ export type SystemSettingsPatch = {
   digestHour: number
   /** Turning it off needs an identity provider */
   localAccounts: boolean
+  /** Suspicious events from one address that alert superadmins, 0 (off) to 10000 */
+  securityAlertThreshold: number
+  /** 1 to 1440 */
+  securityAlertWindowMinutes: number
+  /** Block an address automatically when it raises an alert */
+  securityAutoBlock: boolean
+  /** How long automatic blocks last */
+  securityBlockMinutes: number
   s3: S3Settings
   /** An empty host turns email off */
   smtp: {
