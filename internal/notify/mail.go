@@ -137,7 +137,7 @@ func HandleEmail(pool *pgxpool.Pool, m Mailer, baseURL string) jobs.Handler {
 		}
 		why := "You get this email because you watch this item in ProWiki."
 		switch n.Kind {
-		case KindSecurity:
+		case KindSecurity, KindBackup:
 			why = "You get this email because you are a superadmin in ProWiki."
 		case KindReminder:
 			why = "You get this email because ProWiki reminds you about something you are responsible for."

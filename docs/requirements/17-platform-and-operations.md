@@ -253,3 +253,32 @@ Feature: Continuous integration
     Then CI runs the web lint, typecheck, tests and build,
       gofmt, go vet, Go tests with the race detector, builds the image, checks its size and smoke tests it
 ```
+
+## Restore from a backup
+
+```gherkin
+Feature: Restore a backup
+  As an operator
+  I want to restore ProWiki from an encrypted backup
+  So that I can recover after losing the database
+
+  @OPS-011
+  Scenario: Restore into an empty database
+    Given an empty Postgres database
+    And the backup's files downloaded to a folder
+    When I run "prowiki backup restore --from <folder>" with the passphrase and the old PROWIKI_SECRET_KEY
+    Then the database is migrated to the backup's version, every table is loaded in one transaction
+    And attachments go back to their storage, or into the database when that storage cannot be reached
+    And newer migrations are applied and the restore is recorded in the security log
+
+  @OPS-012
+  Scenario: Restore refuses to overwrite by accident
+    Given the database already has users
+    When I run "prowiki backup restore" without --replace
+    Then nothing is changed and I am told to use an empty database or --replace
+
+  @OPS-013
+  Scenario: Damaged or incomplete backups are detected
+    When a part is missing, cut short or changed, or the passphrase is wrong
+    Then the restore stops before committing anything and names the problem
+```

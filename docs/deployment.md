@@ -369,6 +369,7 @@ keys under **AI settings**), without a restart:
 | Attachment storage (S3) | `PROWIKI_S3_*` (locked when `PROWIKI_S3_BUCKET` is set) |
 | Attachment storage (server folder) | `PROWIKI_STORAGE_DIR` |
 | Attachment storage (SharePoint/OneDrive) | `PROWIKI_SHAREPOINT_*` (locked when `PROWIKI_SHAREPOINT_SITE_URL` or `PROWIKI_SHAREPOINT_DRIVE_ID` is set) |
+| Encrypted backups | `PROWIKI_BACKUP_*` (locked when `PROWIKI_BACKUP_TARGET` or `PROWIKI_BACKUP_PASSPHRASE` is set); see [Backups](backup.md) |
 | Claude API, OpenAI and Azure OpenAI keys | `PROWIKI_ANTHROPIC_API_KEY`, `PROWIKI_OPENAI_API_KEY`, `PROWIKI_AZURE_OPENAI_API_KEY` |
 
 The environment variable always wins: when it is set, the setting is shown as
@@ -531,7 +532,10 @@ personal API token under **API tokens** and connect their client to
 - **Logs:** JSON to stdout (`PROWIKI_LOG_FORMAT=text` for people). Each
   request has an id in the `X-Request-Id` header and the logs.
 - **Backups:** everything is in Postgres (plus the S3 bucket, server folder or SharePoint library if you use one).
-  Use your provider's point-in-time recovery, or `pg_dump --schema=prowiki`.
+  Turn on ProWiki's encrypted backups under System settings > Backups; they
+  cover the database and every attachment, and `prowiki backup restore`
+  restores them. See [Backups and restore](backup.md). Your provider's
+  point-in-time recovery or `pg_dump --schema=prowiki` work too.
 - **Upgrades:** pull the new image and restart. Migrations run at startup
   and only move forward; take a backup before upgrading. To run migrations
   as a separate step, set `PROWIKI_MIGRATE_ON_START=false` on the app and run

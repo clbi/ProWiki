@@ -27,6 +27,7 @@ const settings = {
   secretsEnabled: true,
   storage: { target: 'sharepoint', files: { db: 3, local: 0, s3: 2, sharepoint: 1 }, migration: null },
   localStorage: { dir: '' },
+  backup: { target: '', schedule: 'daily', hour: 2, keep: 14, passphraseSet: false, problem: '' },
   s3: { bucket: 'files', endpoint: '', region: 'eu-north-1', accessKeyId: 'AKIA', pathStyle: false, prefix: '', secretSet: true, storedFiles: 2 },
   sharepoint: { siteUrl: 'https://contoso.sharepoint.com/sites/ProWiki', library: '', driveId: '', folder: 'ProWiki', providerId: 'entra', tenantId: '', clientId: '', secretSet: false },
 }

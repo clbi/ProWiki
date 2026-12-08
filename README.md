@@ -47,7 +47,7 @@ your data stays yours, and sign-in works with Entra ID, Keycloak or built-in acc
 | Management systems | ISMS and PIMS templates, annual wheel, recurring work with lead time, control tests scheduled automatically |
 | Integrations | Issue sync to GitLab, GitHub and Azure DevOps, import from Jira and Confluence (Cloud and Data Center), GitLab webhooks, generic inbound and outbound webhooks, automation rules, Excel and CSV exports, full space export |
 | AI | In-app assistant on AWS Bedrock, the Claude API, Azure OpenAI, OpenAI or an OpenAI-compatible server, with proposals you confirm, MCP server with OAuth sign-in for Copilot, Claude and other clients, per-space opt-out, run log |
-| Platform | Single binary with the frontend embedded, Postgres (Supabase works), OIDC with Entra ID and Keycloak, SCIM provisioning, local accounts, API tokens, OpenAPI spec, audit log |
+| Platform | Single binary with the frontend embedded, Postgres (Supabase works), OIDC with Entra ID and Keycloak, SCIM provisioning, local accounts, API tokens, OpenAPI spec, audit log, scheduled encrypted backups with a restore command |
 
 ## User guide
 
@@ -57,6 +57,7 @@ Step-by-step guides with screenshots are in [docs/guide](docs/guide/README.md).
 
 - [User guide](docs/guide/README.md)
 - [Deployment guide](docs/deployment.md)
+- [Backups and restore](docs/backup.md)
 - [Connecting AI assistants (MCP)](docs/mcp.md)
 - [Specification](docs/spec.md)
 - [Architecture decisions](docs/adr/README.md)
@@ -123,6 +124,7 @@ setup, follow the [deployment guide](docs/deployment.md).
 | `PROWIKI_SHAREPOINT_LIBRARY`, `PROWIKI_SHAREPOINT_FOLDER` | default library, `ProWiki` | Document library and folder for the files. |
 | `PROWIKI_SHAREPOINT_DRIVE_ID` | | A drive id instead of site and library, such as a user's OneDrive. |
 | `PROWIKI_SHAREPOINT_TENANT_ID`, `PROWIKI_SHAREPOINT_CLIENT_ID`, `PROWIKI_SHAREPOINT_CLIENT_SECRET` | | Entra app registration with `Sites.Selected` or `Sites.ReadWrite.All`. Or set `PROWIKI_SHAREPOINT_PROVIDER` to an Entra identity provider's id to use its credentials. |
+| `PROWIKI_BACKUP_TARGET` | | Turns on encrypted backups to `local`, `s3` or `sharepoint` (that storage's settings). With `PROWIKI_BACKUP_PASSPHRASE` (16+ characters), `PROWIKI_BACKUP_SCHEDULE` (`daily` or a weekday), `PROWIKI_BACKUP_HOUR` (UTC, `2`) and `PROWIKI_BACKUP_KEEP` (`14`). Usually set in the app instead; see [Backups](docs/backup.md). |
 | `PROWIKI_S3_BUCKET` | | S3-compatible bucket for the `s3` storage. Files uploaded before stay where they are. |
 | `PROWIKI_S3_ENDPOINT` | `https://s3.<region>.amazonaws.com` | Endpoint of the S3-compatible store, e.g. MinIO or Cloudflare R2. |
 | `PROWIKI_S3_REGION` | `us-east-1` | Region used for request signing. |

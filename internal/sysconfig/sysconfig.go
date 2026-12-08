@@ -108,6 +108,8 @@ type Values struct {
 	S3           S3           `json:"s3"`
 	LocalStorage LocalStorage `json:"localStorage"`
 	SharePoint   SharePoint   `json:"sharepoint"`
+	// Backup configures encrypted backups to one of the storage backends.
+	Backup Backup `json:"backup"`
 
 	// LocalAccounts allows email and password sign-in.
 	LocalAccounts bool `json:"localAccounts"`
@@ -305,6 +307,8 @@ func FromConfig(cfg config.Config) Values {
 		SharePoint: SharePoint{SiteURL: cfg.SharePointSiteURL, Library: cfg.SharePointLibrary, DriveID: cfg.SharePointDriveID,
 			Folder: cfg.SharePointFolder, ProviderID: cfg.SharePointProvider, TenantID: cfg.SharePointTenantID,
 			ClientID: cfg.SharePointClientID, ClientSecret: cfg.SharePointClientSecret},
+		Backup: Backup{Target: cfg.BackupTarget, Schedule: cfg.BackupSchedule, Hour: cfg.BackupHour, Keep: cfg.BackupKeep,
+			Passphrase: cfg.BackupPassphrase},
 		AnthropicAPIKey:   cfg.AnthropicAPIKey,
 		OpenAIAPIKey:      cfg.OpenAIAPIKey,
 		AzureOpenAIAPIKey: cfg.AzureOpenAIAPIKey,
@@ -576,6 +580,7 @@ func (s *Store) mutate(ctx context.Context, db identity.DB, userID string, fn fu
 	// A change may not break attachment storage; settings that were broken
 	// before (such as by environment variables) do not block other changes.
 	brokenBefore := s.Current().StorageProblem() != nil
+	backupBrokenBefore := s.Current().BackupProblem() != nil
 	if err := s.apply(st); err != nil && s.log != nil {
 		// A secret saved under another PROWIKI_SECRET_KEY cannot be read;
 		// that must not block fixing the settings.
@@ -586,6 +591,11 @@ func (s *Store) mutate(ctx context.Context, db identity.DB, userID string, fn fu
 		return Values{}, invalid("add an identity provider before turning password sign-in off, so people can still sign in")
 	}
 	if err := s.Current().StorageProblem(); err != nil && !brokenBefore {
+		_ = s.apply(prev)
+		return Values{}, err
+	}
+	// Nor may it break backups, such as by removing the storage they go to.
+	if err := s.Current().BackupProblem(); err != nil && !backupBrokenBefore {
 		_ = s.apply(prev)
 		return Values{}, err
 	}

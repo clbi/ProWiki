@@ -19,6 +19,7 @@ import (
 	"github.com/clbi/prowiki/internal/audit"
 	"github.com/clbi/prowiki/internal/auth"
 	"github.com/clbi/prowiki/internal/automation"
+	"github.com/clbi/prowiki/internal/backup"
 	"github.com/clbi/prowiki/internal/config"
 	"github.com/clbi/prowiki/internal/contracts"
 	"github.com/clbi/prowiki/internal/controls"
@@ -81,6 +82,13 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "storage" {
 		if err := storageCommand(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, "prowiki storage:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "backup" {
+		if err := backupCommand(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "prowiki backup:", err)
 			os.Exit(1)
 		}
 		return
@@ -197,6 +205,13 @@ func run() error {
 		log.Warn("new attachments cannot be stored", "storage", system.Current().Storage(), "error", err)
 	}
 	worker.Handle(storage.JobMigrate, files.HandleMigrate(pool))
+	// Encrypted backups to the storage chosen in the system settings, on
+	// their schedule or when a superadmin asks.
+	backups := &backup.Service{Pool: pool, Files: files, Sys: system, Log: log, Version: version, Background: ctx}
+	if err := system.Current().BackupProblem(); err != nil {
+		log.Warn("backups cannot run", "target", system.Current().Backup.Target, "error", err)
+	}
+	go backups.Loop(ctx)
 	workerDone := make(chan struct{})
 	go func() {
 		worker.Run(ctx, 2)
@@ -238,6 +253,7 @@ func run() error {
 			BaseURL:             cfg.BaseURL,
 			Attachments:         attachments.Service{MaxSize: cfg.AttachmentMaxBytes},
 			Storage:             files,
+			Backups:             backups,
 			LocalAccounts:       cfg.LocalAccounts,
 			Mailer:              mailer,
 			WebhookAllowPrivate: cfg.WebhookAllowPrivate,

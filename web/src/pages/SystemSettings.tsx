@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { type FormEvent, type ReactNode, useState } from 'react'
 import { Button, ErrorText, Input, Select } from '../components/ui'
+import { BackupSettings } from './BackupSettings'
 import { api } from '../lib/api'
 import { defaultAppName, defaultLogo, logoTypes, maxLogoBytes, readAsDataURL } from '../lib/branding'
 import { spaceTypesQuery } from '../lib/spaces'
@@ -39,6 +40,7 @@ export function SystemSettings() {
       <SignIn s={s} />
       <Email s={s} />
       <Storage s={s} />
+      <BackupSettings s={s} />
       <section className="mt-8 rounded-lg border border-slate-200 bg-white p-5">
         <h2 className="text-lg font-semibold">AI</h2>
         <p className="mt-1 text-sm text-slate-600">

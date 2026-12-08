@@ -134,6 +134,56 @@ Feature: Choose where attachments are stored
     Then I am told to move the files first
 ```
 
+## Backups
+
+```gherkin
+Feature: Encrypted backups
+  As a superadmin
+  I want ProWiki to back itself up, encrypted, to storage we control
+  So that we can recover everything after a mistake or an outage
+
+  @SYS-036
+  Scenario: Turn on scheduled backups
+    Given the S3 bucket is set up under Attachment storage
+    When I choose to save backups in the S3 bucket every day at 02:00 UTC, keeping the latest 14
+    And I generate a passphrase and confirm that I have saved it somewhere safe
+    Then every day at 02:00 UTC the whole database and every attachment are backed up
+    And each backup is encrypted with the passphrase before it leaves the server
+    And it is saved in a backups folder in the bucket
+
+  @SYS-037
+  Scenario: The passphrase is never shown again
+    Given a backup passphrase is saved
+    When I open the system settings
+    Then I only see that a passphrase is saved
+    And I am warned that backups cannot be restored without it and that a lost passphrase makes them useless
+
+  @SYS-038
+  Scenario: Back up now and see the history
+    When I press "Back up now"
+    Then a backup runs in the background
+    And the history shows when each backup ran, who started it, its size and whether it succeeded
+
+  @SYS-039
+  Scenario: Old backups are deleted
+    Given 14 backups are kept
+    When the 15th backup succeeds
+    Then the oldest backup's files are deleted and the history marks it as deleted
+    And failed backups never cause a good backup to be deleted
+
+  @SYS-040
+  Scenario: A failed backup is reported
+    When a backup fails, such as because the storage cannot be reached
+    Then every superadmin gets a notification, and an email if they want instant email
+    And the failure is in the backup history and the security log
+
+  @SYS-041
+  Scenario: The backup storage keeps its settings
+    Given backups go to the server folder
+    When I try to remove the server folder's settings
+    Then I am told that backups need it
+```
+
 ## Branding
 
 ```gherkin

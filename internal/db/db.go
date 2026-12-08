@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -44,6 +46,39 @@ func Open(ctx context.Context, url, schema string) (*pgxpool.Pool, error) {
 
 // Migrate creates the schema if needed and applies all pending migrations.
 func Migrate(ctx context.Context, pool *pgxpool.Pool, schema string, log *slog.Logger) error {
+	return MigrateTo(ctx, pool, schema, 0, log)
+}
+
+// Latest is the newest migration this build has.
+func Latest() int64 {
+	entries, _ := migrations.ReadDir("migrations")
+	var max int64
+	for _, e := range entries {
+		num, _, _ := strings.Cut(e.Name(), "_")
+		if n, err := strconv.ParseInt(num, 10, 64); err == nil && n > max {
+			max = n
+		}
+	}
+	return max
+}
+
+// Version is the migration the database is at, 0 for an empty one.
+func Version(ctx context.Context, pool *pgxpool.Pool, schema string) (int64, error) {
+	var exists bool
+	if err := pool.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL`, pgx.Identifier{schema, "goose_db_version"}.Sanitize()).Scan(&exists); err != nil {
+		return 0, err
+	}
+	if !exists {
+		return 0, nil
+	}
+	var v int64
+	err := pool.QueryRow(ctx, `SELECT coalesce(max(version_id), 0) FROM `+pgx.Identifier{schema, "goose_db_version"}.Sanitize()+` WHERE is_applied`).Scan(&v)
+	return v, err
+}
+
+// MigrateTo creates the schema if needed and applies pending migrations up
+// to version, or all of them when version is 0.
+func MigrateTo(ctx context.Context, pool *pgxpool.Pool, schema string, version int64, log *slog.Logger) error {
 	if _, err := pool.Exec(ctx, "CREATE SCHEMA IF NOT EXISTS "+pgx.Identifier{schema}.Sanitize()); err != nil {
 		return fmt.Errorf("create schema: %w", err)
 	}
@@ -69,6 +104,12 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, schema string, log *slog.L
 	goose.SetTableName(schema + ".goose_db_version")
 	if err := goose.SetDialect("postgres"); err != nil {
 		return err
+	}
+	if version > 0 {
+		if err := goose.UpToContext(ctx, sqlDB, "migrations", version); err != nil {
+			return fmt.Errorf("apply migrations: %w", err)
+		}
+		return nil
 	}
 	if err := goose.UpContext(ctx, sqlDB, "migrations"); err != nil {
 		return fmt.Errorf("apply migrations: %w", err)

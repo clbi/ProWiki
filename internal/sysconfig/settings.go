@@ -213,6 +213,7 @@ var settings = []setting{
 			return nil
 		},
 	},
+	backupSetting(),
 	apiKey(AnthropicAPIKey, "ANTHROPIC_API_KEY", func(v *Values) *string { return &v.AnthropicAPIKey }),
 	apiKey(OpenAIAPIKey, "OPENAI_API_KEY", func(v *Values) *string { return &v.OpenAIAPIKey }),
 	apiKey(AzureOpenAIAPIKey, "AZURE_OPENAI_API_KEY", func(v *Values) *string { return &v.AzureOpenAIAPIKey }),

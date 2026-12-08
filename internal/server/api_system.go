@@ -30,6 +30,7 @@ func (a *api) systemRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/v1/admin/system-settings/providers/{id}", a.handleDeleteProvider)
 	mux.HandleFunc("POST /api/v1/admin/system-settings/providers/check", a.handleCheckIssuer)
 	a.storageRoutes(mux)
+	a.backupRoutes(mux)
 }
 
 type providerView struct {
@@ -114,6 +115,8 @@ type systemSettingsView struct {
 	Storage      storageView      `json:"storage"`
 	LocalStorage localStorageView `json:"localStorage"`
 	SharePoint   sharePointView   `json:"sharepoint"`
+	// Backup is where and when encrypted backups are made.
+	Backup backupSettingsView `json:"backup"`
 	// LocalAccounts allows email and password sign-in.
 	LocalAccounts bool `json:"localAccounts"`
 	// Providers are the OIDC identity providers; client secrets are never returned.
@@ -148,6 +151,7 @@ func (a *api) systemSettingsView(ctx context.Context) systemSettingsView {
 		SharePoint: sharePointView{SiteURL: v.SharePoint.SiteURL, Library: v.SharePoint.Library, DriveID: v.SharePoint.DriveID,
 			Folder: v.SharePoint.Folder, ProviderID: v.SharePoint.ProviderID, TenantID: v.SharePoint.TenantID, ClientID: v.SharePoint.ClientID,
 			SecretSet: v.SharePoint.ClientSecret != ""},
+		Backup:         backupView(v),
 		LocalAccounts:  v.LocalAccounts,
 		Providers:      []providerView{},
 		Locked:         map[string]string{},
