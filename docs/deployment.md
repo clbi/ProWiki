@@ -333,6 +333,8 @@ keys under **AI settings**), without a restart:
 
 | Setting | Environment variable |
 | --- | --- |
+| App name in the top left corner, on the sign-in page and in the browser tab | `PROWIKI_APP_NAME` |
+| Logo (PNG, JPEG, GIF, WebP or SVG, at most 512 KB) | `PROWIKI_LOGO_FILE` (path to the image file) |
 | Role of new users | `PROWIKI_DEFAULT_ROLE` |
 | Members can create spaces | `PROWIKI_MEMBERS_CAN_CREATE_SPACES` |
 | Session length | `PROWIKI_SESSION_TTL` |

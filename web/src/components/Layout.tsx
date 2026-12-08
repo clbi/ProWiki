@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, Outlet, useRouterState } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
+import { AppLogo } from './AppLogo'
 import {
   BookOpen,
   CalendarSync,
@@ -85,8 +86,7 @@ export function Layout() {
         )}
       >
         <div className="flex h-14 shrink-0 items-center gap-2 px-4 font-semibold">
-          <img src="/favicon.svg" alt="" className="size-7" />
-          ProWiki
+          <AppLogo />
           <button
             onClick={() => setNavOpen(false)}
             className="ml-auto rounded-md p-2 text-slate-500 hover:bg-slate-100 lg:hidden"

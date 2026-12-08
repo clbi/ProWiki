@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { type FormEvent, useState } from 'react'
 import { ApiRequestError, type Providers, request } from '../lib/api'
 import { safeRedirect } from '../lib/passwords'
+import { AppLogo } from '../components/AppLogo'
 
 const errorText: Record<string, string> = {
   expired: 'The sign-in took too long. Please try again.',
@@ -31,10 +32,7 @@ export function Login({ error, redirect }: { error?: string; redirect?: string }
   return (
     <div className="flex min-h-full items-center justify-center p-6">
       <div className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-8 shadow-sm">
-        <div className="flex items-center gap-2 text-lg font-semibold">
-          <img src="/favicon.svg" alt="" className="size-8" />
-          ProWiki
-        </div>
+        <AppLogo size="lg" />
         <h1 className="mt-6 text-xl font-semibold tracking-tight">Sign in</h1>
         {error && (
           <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
