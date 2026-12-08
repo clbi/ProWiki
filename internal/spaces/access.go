@@ -148,7 +148,9 @@ func (o Opened) setArchived(ctx context.Context, db identity.DB, change func(con
 	return o, nil
 }
 
-func (o Opened) requireDelete() error {
+// RequireDelete returns authz.ErrDenied unless the principal may delete
+// the space.
+func (o Opened) RequireDelete() error {
 	if !o.CanDelete {
 		return fmt.Errorf("%w: only superadmins can delete spaces, and not with a read-only token", authz.ErrDenied)
 	}
@@ -158,7 +160,7 @@ func (o Opened) requireDelete() error {
 // Contents counts what the space holds, for the delete dialog. Only those
 // who may delete the space see it.
 func (o Opened) Contents(ctx context.Context, db identity.DB) (Contents, error) {
-	if err := o.requireDelete(); err != nil {
+	if err := o.RequireDelete(); err != nil {
 		return Contents{}, err
 	}
 	return Count(ctx, db, o.ID)
@@ -168,7 +170,7 @@ func (o Opened) Contents(ctx context.Context, db identity.DB) (Contents, error) 
 // repeat the key. It returns the stored files to purge once the
 // transaction commits.
 func (o Opened) Delete(ctx context.Context, db identity.DB, confirm string) ([]attachments.Object, error) {
-	if err := o.requireDelete(); err != nil {
+	if err := o.RequireDelete(); err != nil {
 		return nil, err
 	}
 	return Delete(ctx, db, o.Space, confirm)

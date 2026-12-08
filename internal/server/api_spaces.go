@@ -353,6 +353,10 @@ func (a *api) handleDeleteSpace(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if err := o.RequireDelete(); err != nil {
+		a.fail(w, r, err)
+		return
+	}
 	var body struct {
 		Confirm string `json:"confirm"`
 	}
