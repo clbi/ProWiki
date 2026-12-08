@@ -11,6 +11,8 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/clbi/prowiki/internal/security"
 )
 
 // ActorType says what kind of principal made a change.
@@ -114,6 +116,12 @@ func Record(ctx context.Context, db Execer, e Entry) error {
 		actor.ID, string(actor.Type), string(actor.Source), e.Action, e.ObjectType, e.ObjectID, e.SpaceID, before, after, metaJSON)
 	if err != nil {
 		return fmt.Errorf("audit: insert: %w", err)
+	}
+	// Changes to users, roles, permissions, tokens and settings also go to
+	// the security log.
+	if security.IsAdminAction(e.Action) {
+		return security.LogAdmin(ctx, db, security.AdminChange{Action: e.Action, ObjectType: e.ObjectType, ObjectID: e.ObjectID,
+			SpaceID: e.SpaceID, ActorID: actor.ID, ActorType: string(actor.Type), Source: string(actor.Source), Before: before, After: after})
 	}
 	return nil
 }

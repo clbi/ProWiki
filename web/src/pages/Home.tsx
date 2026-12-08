@@ -8,6 +8,7 @@ import { api, type Item, type Meta, type PendingApproval, type WheelEvent } from
 import { meQuery } from '../lib/session'
 import { spacesQuery } from '../lib/spaces'
 import { SpaceTypeName } from '../components/SpaceTypeName'
+import { useBranding } from '../lib/branding'
 
 const myWorkQuery = 'assignee = me() AND category != done ORDER BY due ASC, priority DESC'
 
@@ -38,10 +39,11 @@ export function Home() {
   const from = isoDate(now)
   const upcoming = (wheel.data ?? []).filter((e) => !e.done && e.date >= from).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 6)
   const name = me.data?.user.displayName
+  const { name: appName } = useBranding()
 
   return (
     <div className="mx-auto max-w-5xl">
-      <h1 className="text-2xl font-semibold tracking-tight">{name ? `Welcome back, ${name}` : 'Welcome to ProWiki'}</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">{name ? `Welcome back, ${name}` : `Welcome to ${appName}`}</h1>
       <p className="mt-1 text-slate-600">Your work, upcoming compliance activities, recent changes and spaces in one place.</p>
 
       {pending.length > 0 && (

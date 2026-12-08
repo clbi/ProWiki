@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, type ReactNode, useState } from 'react'
+import { AppLogo } from '../components/AppLogo'
 import { Button, ErrorText, Input } from '../components/ui'
+import { useBranding } from '../lib/branding'
 import { request } from '../lib/api'
 import { minPasswordLength, passwordProblem } from '../lib/passwords'
 import { useMe } from '../lib/session'
@@ -10,10 +12,7 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="flex min-h-full items-center justify-center p-6">
       <div className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-8 shadow-sm">
-        <div className="flex items-center gap-2 text-lg font-semibold">
-          <img src="/favicon.svg" alt="" className="size-8" />
-          ProWiki
-        </div>
+        <AppLogo size="lg" />
         <h1 className="mt-6 text-xl font-semibold tracking-tight">{title}</h1>
         {children}
       </div>
@@ -55,6 +54,7 @@ type TokenInfo = { email: string; displayName: string; purpose: 'invite' | 'rese
 
 /** Opened from an invite or reset link: choose a password and sign in. */
 export function SetPassword({ token }: { token: string }) {
+  const { name: appName } = useBranding()
   const info = useQuery({
     queryKey: ['password-token', token],
     queryFn: () => request<TokenInfo>(`/auth/password/token?token=${encodeURIComponent(token)}`),
@@ -90,7 +90,7 @@ export function SetPassword({ token }: { token: string }) {
   }
 
   return (
-    <Card title={info.data.purpose === 'invite' ? 'Welcome to ProWiki' : 'Choose a new password'}>
+    <Card title={info.data.purpose === 'invite' ? `Welcome to ${appName}` : 'Choose a new password'}>
       <p className="mt-2 text-sm text-slate-600">
         {info.data.purpose === 'invite' ? 'Choose a password for ' : 'Set a new password for '}
         <span className="font-medium text-slate-800">{info.data.email}</span>.

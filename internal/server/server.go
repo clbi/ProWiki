@@ -198,6 +198,7 @@ func New(d Deps) http.Handler {
 		a.viewRoutes(mux)
 		a.itemRestrictionRoutes(mux)
 		a.userRoutes(mux)
+		a.securityRoutes(mux)
 		a.spaceRoutes(mux)
 		a.pageRoutes(mux)
 		a.collab = &collab.Hub{Log: d.Log}
@@ -236,12 +237,18 @@ func New(d Deps) http.Handler {
 
 	mux.Handle("/", d.Frontend)
 
-	var root http.Handler = mux
+	var root, inner http.Handler = mux, mux
+	if d.Pool != nil {
+		// Inside authentication, so suspicious requests are logged with who sent them.
+		inner = inspectRequests(d.Pool, d.Log)(mux)
+		root = inner
+	}
 	if d.Auth != nil {
 		d.Auth.Routes(mux)
-		root = d.Auth.Middleware(mux)
+		root = d.Auth.Middleware(inner)
 	}
 	if oauth != nil {
+		oauth, scimHandler = inspectRequests(d.Pool, d.Log)(oauth), inspectRequests(d.Pool, d.Log)(scimHandler)
 		// OAuth endpoints for MCP clients take no session or bearer token.
 		authed := root
 		root = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -260,6 +267,7 @@ func New(d Deps) http.Handler {
 
 	return chain(root,
 		requestID,
+		securityRequest,
 		logRequests(d.Log),
 		recoverPanics(d.Log),
 		securityHeaders,

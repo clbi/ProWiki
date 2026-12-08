@@ -415,6 +415,8 @@ scoring. Controls are their own table because they are a catalog, not work.
 | M3 GRC and AI | Risk register, control catalog, frameworks, annual wheel, timelines, management system templates, MCP server, Bedrock assistant |
 
 The detailed backlog is in [docs/backlog.md](backlog.md).
+The behaviour of the application as Given/When/Then scenarios is in
+[docs/requirements](requirements/README.md).
 
 ## 14. Open questions
 

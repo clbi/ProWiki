@@ -29,6 +29,28 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Meta" }
+  /branding:
+    get:
+      operationId: getBranding
+      security: []
+      summary: App name and logo, also before sign-in
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Branding" }
+  /branding/logo:
+    get:
+      operationId: getBrandingLogo
+      security: []
+      summary: The logo image in effect, the default one until a custom logo is set
+      responses:
+        "200":
+          description: The image
+          content:
+            image/*:
+              schema: { type: string, format: binary }
 
   /me:
     get:
@@ -3779,6 +3801,43 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
 
+  /security/events:
+    get:
+      operationId: listSecurityEvents
+      summary: Browse the security log (superadmins only), newest first
+      description: >
+        Suspicious requests and uploads, sign-in failures, denied access and
+        security-relevant admin changes. Secrets are never logged.
+      parameters:
+        - { name: category, in: query, schema: { $ref: "#/components/schemas/SecurityCategory" } }
+        - { name: severity, in: query, description: Minimum severity, schema: { $ref: "#/components/schemas/SecuritySeverity" } }
+        - { name: q, in: query, description: Text in the event, message, path, address, user or details, schema: { type: string } }
+        - { name: ip, in: query, schema: { type: string } }
+        - { name: actor, in: query, schema: { type: string, format: uuid } }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - { name: before, in: query, description: Page cursor, nextBefore of the previous page, schema: { type: integer } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [events, nextBefore, last24h]
+                properties:
+                  events: { type: array, items: { $ref: "#/components/schemas/SecurityEvent" } }
+                  nextBefore: { type: [integer, "null"] }
+                  last24h:
+                    type: object
+                    description: Event counts of the last 24 hours by category, then severity
+                    additionalProperties:
+                      type: object
+                      additionalProperties: { type: integer }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
   /crm/access:
     get:
       operationId: crmListAccess
@@ -4546,6 +4605,8 @@ components:
     SystemSettings:
       type: object
       properties:
+        appName: { type: string, description: Name shown in the app; empty means the default }
+        logoUrl: { type: string, description: Where the custom logo is served; empty when the default logo shows }
         defaultRole: { type: string, enum: [member, guest], description: Global role of new users }
         membersCanCreateSpaces: { type: boolean }
         sessionTtlMinutes: { type: integer }
@@ -4630,6 +4691,8 @@ components:
       type: object
       description: Only the given settings change.
       properties:
+        appName: { type: string, description: "Name shown in the app, at most 40 characters; reset returns to the default" }
+        logo: { type: string, description: "Logo as a base64 data URL (PNG, JPEG, GIF, WebP or SVG, at most 512 KB); empty removes it" }
         defaultRole: { type: string, enum: [member, guest] }
         membersCanCreateSpaces: { type: boolean }
         sessionTtlMinutes: { type: integer, description: 5 minutes to 90 days }
@@ -4863,6 +4926,12 @@ components:
         email: { type: string, enum: ["off", instant, daily], description: "Inbox only, one email each, or a daily digest" }
         emailEnabled: { type: boolean, readOnly: true, description: False when the server has no SMTP settings }
 
+    Branding:
+      type: object
+      required: [name, logoUrl]
+      properties:
+        name: { type: string, description: App name shown in the top left corner and the browser tab }
+        logoUrl: { type: string, description: Custom logo path; empty shows the default logo }
     Meta:
       type: object
       required: [name, version]
@@ -5711,6 +5780,36 @@ components:
       type: string
       enum: [viewer, editor, manager]
       description: "viewer reads; editor also adds and changes records; manager also deletes and changes the pipeline"
+
+    SecurityCategory:
+      type: string
+      enum: [attack, auth, upload, access, admin]
+
+    SecuritySeverity:
+      type: string
+      enum: [info, low, medium, high]
+
+    SecurityEvent:
+      type: object
+      required: [id, occurredAt, category, event, severity, message, actor, actorType, ip, userAgent, method, path, requestId, details]
+      properties:
+        id: { type: integer }
+        occurredAt: { type: string, format: date-time }
+        category: { $ref: "#/components/schemas/SecurityCategory" }
+        event: { type: string, description: "e.g. input.xss, upload.executable, auth.login_failed, user.role_change" }
+        severity: { $ref: "#/components/schemas/SecuritySeverity" }
+        message: { type: string }
+        actor:
+          oneOf:
+            - { $ref: "#/components/schemas/UserRef" }
+            - { type: "null" }
+        actorType: { type: string }
+        ip: { type: string }
+        userAgent: { type: string }
+        method: { type: string }
+        path: { type: string }
+        requestId: { type: string }
+        details: { type: object, additionalProperties: true }
 
     CrmAccess:
       type: object
