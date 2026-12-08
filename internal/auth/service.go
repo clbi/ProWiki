@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -21,6 +20,7 @@ import (
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/identity"
+	"github.com/clbi/prowiki/internal/security"
 	"github.com/clbi/prowiki/internal/sysconfig"
 )
 
@@ -179,16 +179,24 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 		if h := r.Header.Get("Authorization"); h != "" {
 			secret, ok := strings.CutPrefix(h, "Bearer ")
 			if !ok {
+				s.logSecurity(r, security.Event{Category: security.CategoryAuth, Event: "auth.invalid_token", Severity: security.SeverityLow,
+					Message: "Request with an Authorization header that is not a bearer token"})
 				httpx.WriteError(w, http.StatusUnauthorized, "unauthenticated", "use a bearer token")
 				return
 			}
 			u, t, err := LookupToken(ctx, s.pool, strings.TrimSpace(secret))
 			if err != nil {
+				if errors.Is(err, ErrUnauthenticated) {
+					s.logSecurity(r, security.Event{Category: security.CategoryAuth, Event: "auth.invalid_token", Severity: security.SeverityLow,
+						Message: security.Describe("auth.invalid_token")})
+				}
 				s.authFailed(w, r, err)
 				return
 			}
 			// OAuth access tokens are issued for the MCP server only (RFC 8707).
 			if t.OAuth && r.URL.Path != "/mcp" {
+				s.logSecurity(r, security.Event{Category: security.CategoryAuth, Event: "auth.token_wrong_audience", Severity: security.SeverityLow,
+					Message: security.Describe("auth.token_wrong_audience"), ActorID: &u.ID, ActorType: "api", Details: map[string]any{"tokenId": t.ID}})
 				w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token", error_description="this token is only valid for /mcp"`)
 				httpx.WriteError(w, http.StatusUnauthorized, "invalid_token", "this token is only valid for the MCP server")
 				return
@@ -198,6 +206,8 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 			// MCP sends every request as a POST; the MCP server offers
 			// read-only tokens only the tools that do not change data.
 			if p.ReadOnly && !safeMethod(r.Method) && r.URL.Path != "/mcp" {
+				s.logSecurity(r, security.Event{Category: security.CategoryAuth, Event: "auth.read_only_token", Severity: security.SeverityLow,
+					Message: security.Describe("auth.read_only_token"), ActorID: &u.ID, ActorType: "api", Details: map[string]any{"tokenId": t.ID}})
 				httpx.WriteError(w, http.StatusForbidden, "read_only_token", "this token is read-only")
 				return
 			}
@@ -215,6 +225,8 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 			// Browsers cannot send custom headers cross-site without CORS
 			// approval, so requiring one blocks CSRF on cookie-auth requests.
 			if !safeMethod(r.Method) && r.Header.Get(CSRFHeader) == "" {
+				s.logSecurity(r, security.Event{Category: security.CategoryAuth, Event: "auth.csrf", Severity: security.SeverityMedium,
+					Message: security.Describe("auth.csrf"), ActorID: &u.ID, ActorType: "user"})
 				httpx.WriteError(w, http.StatusForbidden, "csrf", "missing "+CSRFHeader+" header")
 				return
 			}
@@ -276,7 +288,7 @@ func (s *Service) handleLogin(w http.ResponseWriter, r *http.Request) {
 	oauth, _, err := p.init(r.Context())
 	if err != nil {
 		s.log.ErrorContext(r.Context(), "identity provider unavailable", "provider", p.cfg.ID, "error", err)
-		redirectLoginError(w, r, "provider_unavailable")
+		s.loginError(w, r, "provider_unavailable")
 		return
 	}
 	state, nonce, verifier := randomToken(24), randomToken(24), oauth2.GenerateVerifier()
@@ -286,7 +298,7 @@ func (s *Service) handleLogin(w http.ResponseWriter, r *http.Request) {
 		state, p.cfg.ID, nonce, verifier, SafeRedirect(r.URL.Query().Get("redirect")), loginStateTTL.String())
 	if err != nil {
 		s.log.ErrorContext(r.Context(), "store login state", "error", err)
-		redirectLoginError(w, r, "internal")
+		s.loginError(w, r, "internal")
 		return
 	}
 	http.Redirect(w, r, oauth.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier), oauth2.SetAuthURLParam("nonce", nonce)), http.StatusFound)
@@ -302,7 +314,7 @@ func (s *Service) handleCallback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if e := q.Get("error"); e != "" {
 		s.log.WarnContext(ctx, "identity provider returned an error", "provider", p.cfg.ID, "error", e, "description", q.Get("error_description"))
-		redirectLoginError(w, r, "provider_error")
+		s.loginError(w, r, "provider_error")
 		return
 	}
 
@@ -311,37 +323,37 @@ func (s *Service) handleCallback(w http.ResponseWriter, r *http.Request) {
 		DELETE FROM oidc_states WHERE state = $1 AND provider = $2 AND expires_at > now()
 		RETURNING nonce, verifier, redirect_to`, q.Get("state"), p.cfg.ID).Scan(&nonce, &verifier, &redirectTo)
 	if errors.Is(err, pgx.ErrNoRows) {
-		redirectLoginError(w, r, "expired")
+		s.loginError(w, r, "expired")
 		return
 	}
 	if err != nil {
 		s.log.ErrorContext(ctx, "load login state", "error", err)
-		redirectLoginError(w, r, "internal")
+		s.loginError(w, r, "internal")
 		return
 	}
 
 	oauth, verifierOIDC, err := p.init(ctx)
 	if err != nil {
-		redirectLoginError(w, r, "provider_unavailable")
+		s.loginError(w, r, "provider_unavailable")
 		return
 	}
 	tok, err := oauth.Exchange(ctx, q.Get("code"), oauth2.VerifierOption(verifier))
 	if err != nil {
 		s.log.WarnContext(ctx, "code exchange failed", "provider", p.cfg.ID, "error", err)
-		redirectLoginError(w, r, "exchange_failed")
+		s.loginError(w, r, "exchange_failed")
 		return
 	}
 	rawID, _ := tok.Extra("id_token").(string)
 	idTok, err := verifierOIDC.Verify(ctx, rawID)
 	if err != nil || idTok.Nonce != nonce {
 		s.log.WarnContext(ctx, "id token rejected", "provider", p.cfg.ID, "error", err)
-		redirectLoginError(w, r, "invalid_token")
+		s.loginError(w, r, "invalid_token")
 		return
 	}
 	login, overage, err := p.claims(idTok)
 	if err != nil {
 		s.log.WarnContext(ctx, "could not read token claims", "provider", p.cfg.ID, "error", err)
-		redirectLoginError(w, r, "invalid_token")
+		s.loginError(w, r, "invalid_token")
 		return
 	}
 	if overage {
@@ -362,32 +374,35 @@ func (s *Service) handleCallback(w http.ResponseWriter, r *http.Request) {
 // finishLogin provisions the user, starts a session and redirects.
 func (s *Service) finishLogin(w http.ResponseWriter, r *http.Request, login identity.Login, redirectTo string) {
 	ctx := audit.WithActor(r.Context(), audit.SystemActor)
-	var token string
+	var token, userID string
 	err := db.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
 		u, err := identity.UpsertLogin(ctx, tx, login, s.loginOptions())
 		if err != nil {
 			return err
 		}
+		userID = u.ID
 		token, err = CreateSession(ctx, tx, u.ID, s.sessionTTL(), r.UserAgent(), clientIP(r))
 		return err
 	})
 	switch {
 	case errors.Is(err, identity.ErrDisabled):
-		redirectLoginError(w, r, "disabled")
+		s.loginError(w, r, "disabled")
 		return
 	case errors.Is(err, identity.ErrEmailUnverified):
 		s.log.WarnContext(ctx, "sign-in refused: unverified email", "provider", login.Provider, "subject", login.Subject)
-		redirectLoginError(w, r, "email_unverified")
+		s.loginError(w, r, "email_unverified")
 		return
 	case errors.Is(err, identity.ErrAccountLinked):
 		s.log.WarnContext(ctx, "sign-in refused: email belongs to a user of another provider", "provider", login.Provider, "subject", login.Subject)
-		redirectLoginError(w, r, "account_linked")
+		s.loginError(w, r, "account_linked")
 		return
 	case err != nil:
 		s.log.ErrorContext(ctx, "login failed", "provider", login.Provider, "error", err)
-		redirectLoginError(w, r, "internal")
+		s.loginError(w, r, "internal")
 		return
 	}
+	s.logSecurity(r, security.Event{Category: security.CategoryAuth, Event: "auth.login", Severity: security.SeverityInfo,
+		Message: "Signed in with single sign-on", ActorID: &userID, ActorType: "user", Details: map[string]any{"method": "sso", "provider": security.Truncate(login.Provider, 64)}})
 	s.setCookie(w, token)
 	http.Redirect(w, r, redirectTo, http.StatusFound)
 }
@@ -448,16 +463,40 @@ func SafeRedirect(path string) string {
 	return path
 }
 
+// loginError sends the browser back to the sign-in page with an error code
+// and logs failures that are not ProWiki's own.
+func (s *Service) loginError(w http.ResponseWriter, r *http.Request, code string) {
+	sev := security.SeverityLow
+	switch code {
+	case "internal", "provider_unavailable":
+		sev = ""
+	case "invalid_token", "account_linked", "disabled":
+		sev = security.SeverityMedium
+	}
+	if sev != "" {
+		s.logSecurity(r, security.Event{Category: security.CategoryAuth, Event: "auth.sso_failed", Severity: sev,
+			Message: "Single sign-on failed: " + strings.ReplaceAll(code, "_", " "),
+			Details: map[string]any{"reason": code, "provider": security.Truncate(r.PathValue("provider"), 64)}})
+	}
+	redirectLoginError(w, r, code)
+}
+
 func redirectLoginError(w http.ResponseWriter, r *http.Request, code string) {
 	http.Redirect(w, r, "/login?error="+url.QueryEscape(code), http.StatusFound)
 }
 
+// clientIP is the client's address, also behind Fly.io's proxy.
 func clientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
+	return security.ClientIP(r)
+}
+
+// logSecurity writes a security event; failures are logged and never fail
+// the request.
+func (s *Service) logSecurity(r *http.Request, ev security.Event) {
+	ctx := context.WithoutCancel(r.Context())
+	if err := security.Log(ctx, s.pool, ev); err != nil {
+		s.log.ErrorContext(ctx, "write security log", "error", err)
 	}
-	return host
 }
 
 func safeMethod(m string) bool {
