@@ -18,6 +18,7 @@ import (
 	"github.com/clbi/prowiki/internal/graphsync"
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/importer"
+	"github.com/clbi/prowiki/internal/schedule"
 	"github.com/clbi/prowiki/internal/scim"
 	"github.com/clbi/prowiki/internal/security"
 	"github.com/clbi/prowiki/internal/storage"
@@ -100,6 +101,9 @@ type Deps struct {
 	// Backups makes encrypted backups; nil builds one that runs backups
 	// started in the app until they finish.
 	Backups *backup.Service
+	// Scheduler runs periodic background work; its tasks are listed for
+	// superadmins. Nil lists none (tests).
+	Scheduler *schedule.Scheduler
 }
 
 type api struct {
@@ -110,6 +114,7 @@ type api struct {
 	emailEnabledStatic bool // used when sys is static
 	storage            *storage.Files
 	backupSvc          *backup.Service
+	scheduler          *schedule.Scheduler
 	version            string
 	newProvider        ProviderFactory
 	metadataClient     *http.Client
@@ -188,7 +193,7 @@ func New(d Deps) http.Handler {
 			d.Storage = &storage.Files{Sys: sys, Log: d.Log}
 		}
 		a := &api{log: d.Log, pool: d.Pool, sys: sys, baseURL: strings.TrimSuffix(d.BaseURL, "/"),
-			emailEnabledStatic: d.EmailEnabled && d.System == nil, storage: d.Storage, backupSvc: d.Backups, version: d.Version,
+			emailEnabledStatic: d.EmailEnabled && d.System == nil, storage: d.Storage, backupSvc: d.Backups, scheduler: d.Scheduler, version: d.Version,
 			newProvider: d.AIProvider, mux: mux, mailer: d.Mailer, blocks: blocks,
 			graphSync: d.GraphSync, importer: &importer.Service{Pool: d.Pool, Log: d.Log, AllowPrivate: d.WebhookAllowPrivate}}
 		if a.backupSvc == nil {

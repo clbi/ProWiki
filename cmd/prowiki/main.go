@@ -31,6 +31,7 @@ import (
 	"github.com/clbi/prowiki/internal/notify"
 	"github.com/clbi/prowiki/internal/outbound"
 	"github.com/clbi/prowiki/internal/recurrences"
+	"github.com/clbi/prowiki/internal/schedule"
 	"github.com/clbi/prowiki/internal/secretbox"
 	"github.com/clbi/prowiki/internal/security"
 	"github.com/clbi/prowiki/internal/securityalert"
@@ -130,7 +131,10 @@ func run() error {
 	if err := system.Load(ctx); err != nil {
 		log.Warn("could not load system settings; using the environment", "error", err)
 	}
-	go system.Run(ctx)
+	// Periodic work runs through one scheduler: each task once per
+	// interval across replicas, with its last run shown to superadmins.
+	tasks := &schedule.Scheduler{Pool: pool, Log: log}
+	tasks.Add(schedule.Task{Name: "reload settings", Every: time.Minute, Local: true, Run: system.Load})
 	var mailer notify.Mailer = system
 	if err := importer.MarkInterrupted(ctx, pool); err != nil {
 		log.Warn("could not mark interrupted imports", "error", err)
@@ -146,45 +150,46 @@ func run() error {
 		}
 		return out
 	}}
-	go maintain(ctx, pool, log, func(ctx context.Context) {
+	tasks.Every("housekeeping", time.Hour, func(ctx context.Context) error { return housekeeping(ctx, pool) })
+	tasks.Every("group sync", time.Hour, func(ctx context.Context) error {
 		if len(graph.List()) > 0 {
 			graph.Sync(ctx)
 		}
-		if n, err := recurrences.Generate(ctx, pool, log, time.Now().UTC()); err != nil && ctx.Err() == nil {
-			log.Warn("could not create recurring items", "error", err)
-		} else if n > 0 {
+		return nil
+	})
+	tasks.Every("recurring items", time.Hour, func(ctx context.Context) error {
+		n, err := recurrences.Generate(ctx, pool, log, time.Now().UTC())
+		if n > 0 {
 			log.Info("created recurring items", "count", n)
 		}
-		if n, err := contracts.Remind(ctx, pool, log, time.Now().UTC()); err != nil && ctx.Err() == nil {
-			log.Warn("could not check contract deadlines", "error", err)
-		} else if n > 0 {
+		return err
+	})
+	tasks.Every("contract deadlines", time.Hour, func(ctx context.Context) error {
+		n, err := contracts.Remind(ctx, pool, log, time.Now().UTC())
+		if n > 0 {
 			log.Info("contract reminders and renewals", "count", n)
 		}
-		if n, err := controls.RemindEvidence(ctx, pool, log, time.Now().UTC()); err != nil && ctx.Err() == nil {
-			log.Warn("could not check control evidence", "error", err)
-		} else if n > 0 {
+		return err
+	})
+	tasks.Every("control evidence", time.Hour, func(ctx context.Context) error {
+		n, err := controls.RemindEvidence(ctx, pool, log, time.Now().UTC())
+		if n > 0 {
 			log.Info("control evidence reminders", "count", n)
 		}
+		return err
+	})
+	tasks.Every("notification digests", time.Hour, func(ctx context.Context) error {
 		if v := system.Current(); v.EmailEnabled() && time.Now().Hour() == v.DigestHour {
-			if err := notify.SendDigests(ctx, pool, mailer, cfg.BaseURL); err != nil && ctx.Err() == nil {
-				log.Warn("could not send notification digests", "error", err)
-			}
+			return notify.SendDigests(ctx, pool, mailer, cfg.BaseURL)
 		}
+		return nil
 	})
 
 	issueSync := &trackers.Service{Pool: pool, Log: log, Box: secretbox.New(cfg.SecretKey), BaseURL: cfg.BaseURL, AllowPrivate: cfg.WebhookAllowPrivate}
-	go func() {
-		t := time.NewTicker(2 * time.Minute)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				issueSync.Poll(ctx)
-			}
-		}
-	}()
+	tasks.Every("issue sync", 2*time.Minute, func(ctx context.Context) error {
+		issueSync.Poll(ctx)
+		return nil
+	})
 	// Support mail: the server sets where attachments of incoming mail go;
 	// polling starts once it has.
 	supportMail := &support.Service{Pool: pool, Log: log, Box: secretbox.New(cfg.SecretKey), AllowPrivate: cfg.WebhookAllowPrivate}
@@ -210,7 +215,10 @@ func run() error {
 	if err := system.Current().BackupProblem(); err != nil {
 		log.Warn("backups cannot run", "target", system.Current().Backup.Target, "error", err)
 	}
-	go backups.Loop(ctx)
+	tasks.Every("backups", time.Minute, func(ctx context.Context) error {
+		_, err := backups.Due(ctx, time.Now())
+		return err
+	})
 	workerDone := make(chan struct{})
 	go func() {
 		worker.Run(ctx, 2)
@@ -260,41 +268,23 @@ func run() error {
 			Support:             supportMail,
 			System:              system,
 			Blocklist:           blocks,
+			Scheduler:           tasks,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
-	go func() {
-		t := time.NewTicker(time.Minute)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				supportMail.Poll(ctx)
-			}
+	tasks.Every("support mail", time.Minute, func(ctx context.Context) error {
+		supportMail.Poll(ctx)
+		return nil
+	})
+	tasks.Every("security alerts", 30*time.Second, func(ctx context.Context) error {
+		alerts, err := securityalert.Check(ctx, pool, system.Current(), blocks)
+		for _, a := range alerts {
+			log.Warn("security alert", "ip", a.IP, "events", a.Count, "blocked", a.Blocked)
 		}
-	}()
-	// Security alerts look at the security log every 30 seconds.
-	go func() {
-		t := time.NewTicker(30 * time.Second)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				alerts, err := securityalert.Check(ctx, pool, system.Current(), blocks)
-				if err != nil && ctx.Err() == nil {
-					log.Warn("could not check security alerts", "error", err)
-				}
-				for _, a := range alerts {
-					log.Warn("security alert", "ip", a.IP, "events", a.Count, "blocked", a.Blocked)
-				}
-			}
-		}
-	}()
+		return err
+	})
+	go tasks.Run(ctx)
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -329,33 +319,16 @@ func newLogger(cfg config.Config) *slog.Logger {
 	return slog.New(slog.NewJSONHandler(os.Stdout, opts))
 }
 
-// maintain runs periodic housekeeping: audit partitions ahead of time and
-// removal of expired sessions and login states, and security log entries
-// older than a year.
-func maintain(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger, hourly func(context.Context)) {
-	ticker := time.NewTicker(time.Hour)
-	defer ticker.Stop()
-	for {
-		if err := audit.EnsurePartitions(ctx, pool, 2); err != nil && ctx.Err() == nil {
-			log.Warn("could not create audit partitions", "error", err)
-		}
-		if err := auth.DeleteExpired(ctx, pool); err != nil && ctx.Err() == nil {
-			log.Warn("could not delete expired sessions", "error", err)
-		}
-		if err := jobs.Cleanup(ctx, pool, 7*24*time.Hour); err != nil && ctx.Err() == nil {
-			log.Warn("could not clean up jobs", "error", err)
-		}
-		if err := security.Prune(ctx, pool, 365*24*time.Hour); err != nil && ctx.Err() == nil {
-			log.Warn("could not prune the security log", "error", err)
-		}
-		if err := security.PruneBlocks(ctx, pool); err != nil && ctx.Err() == nil {
-			log.Warn("could not prune expired address blocks", "error", err)
-		}
-		hourly(ctx)
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-	}
+// housekeeping creates audit partitions ahead of time and removes expired
+// sessions and login states, finished jobs, unused dynamic OAuth clients,
+// expired address blocks and security log entries older than a year.
+func housekeeping(ctx context.Context, pool *pgxpool.Pool) error {
+	return errors.Join(
+		audit.EnsurePartitions(ctx, pool, 2),
+		auth.DeleteExpired(ctx, pool),
+		auth.DeleteUnusedClients(ctx, pool),
+		jobs.Cleanup(ctx, pool, 7*24*time.Hour),
+		security.Prune(ctx, pool, 365*24*time.Hour),
+		security.PruneBlocks(ctx, pool),
+	)
 }

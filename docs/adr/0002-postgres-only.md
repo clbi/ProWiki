@@ -19,6 +19,11 @@ servers) makes small installs harder.
   exponential backoff. It runs in the binary and works through a direct or
   session pooler connection. (Amended 2026-12-04: originally River; our own
   queue avoids a second schema and a large dependency for a few job kinds.)
+- Periodic work (recurring items, reminders, mail and issue polling, backups,
+  housekeeping) runs through one scheduler (`internal/schedule`, table
+  `scheduled_tasks`): replicas claim each run there, so a task runs once per
+  interval across replicas, and superadmins see each task's last run.
+  (Amended 2026-12-08: before, each task had its own goroutine and locking.)
 - Full-text search with `tsvector` columns and GIN indexes.
 - Attachments in Postgres (`bytea`) by default; S3-compatible storage as an
   option. (Amended 2026-12-08: also a server folder or SharePoint, see

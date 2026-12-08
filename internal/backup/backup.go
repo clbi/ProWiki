@@ -738,20 +738,3 @@ func (s *Service) Due(ctx context.Context, now time.Time) (bool, error) {
 	}
 	return true, nil
 }
-
-// Loop checks every minute whether a scheduled backup is due, until ctx
-// ends.
-func (s *Service) Loop(ctx context.Context) {
-	t := time.NewTicker(time.Minute)
-	defer t.Stop()
-	for {
-		if _, err := s.Due(ctx, time.Now()); err != nil && ctx.Err() == nil {
-			s.log().Warn("could not check the backup schedule", "error", err)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
-	}
-}

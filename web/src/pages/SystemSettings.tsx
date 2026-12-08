@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { Button, ErrorText, Input, Select } from '../components/ui'
 import { BackupSettings } from './BackupSettings'
+import { ScheduledTasks } from './ScheduledTasks'
 import { defaultAccent, applyAccent } from '../lib/accent'
 import { api } from '../lib/api'
 import { defaultAppName, defaultLogo, logoTypes, maxLogoBytes, readAsDataURL } from '../lib/branding'
@@ -42,6 +43,7 @@ export function SystemSettings() {
       <Email s={s} />
       <Storage s={s} />
       <BackupSettings s={s} />
+      <ScheduledTasks />
       <section className="mt-8 rounded-lg border border-slate-200 bg-white p-5">
         <h2 className="text-lg font-semibold">AI</h2>
         <p className="mt-1 text-sm text-slate-600">

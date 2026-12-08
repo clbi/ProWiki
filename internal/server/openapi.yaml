@@ -3413,6 +3413,25 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/SystemSettings" }
+  /admin/scheduled-tasks:
+    get:
+      operationId: listScheduledTasks
+      summary: Background tasks and their latest runs (superadmins)
+      description: >
+        Periodic work such as recurring items, reminders, mail polling, backups and housekeeping. Shared tasks
+        run once per interval across all servers; local tasks run on every server.
+      responses:
+        "200":
+          description: Tasks in the order they were registered
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tasks]
+                properties:
+                  tasks:
+                    type: array
+                    items: { $ref: "#/components/schemas/ScheduledTask" }
   /admin/system-settings/test-email:
     post:
       operationId: sendTestEmail
@@ -4918,6 +4937,19 @@ components:
         hour: { type: integer, description: 0 to 23 (UTC) }
         keep: { type: integer, description: 1 to 1000; defaults to 14 }
         passphrase: { type: string, nullable: true, description: "At least 16 characters. Leave out to keep the saved one. Backups cannot be restored without it" }
+    ScheduledTask:
+      type: object
+      required: [name, every, local, running, runs, failures]
+      properties:
+        name: { type: string }
+        every: { type: string, description: Interval as a Go duration, such as 1h0m0s }
+        local: { type: boolean, description: Runs on every server instead of once across servers }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time }
+        running: { type: boolean }
+        lastError: { type: string, description: Error of the latest run; empty when it succeeded }
+        runs: { type: integer, format: int64 }
+        failures: { type: integer, format: int64 }
     StorageMigration:
       type: object
       properties:
