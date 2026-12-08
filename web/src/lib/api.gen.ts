@@ -1290,6 +1290,10 @@ export type SpaceTypeInfo = {
   templates: boolean
   /** Extra sections in the space's navigation */
   sections: ('controls' | 'soa' | 'faq' | 'contracts' | 'vendor-risks' | 'crm')[]
+  /** A superadmin turned off new spaces of this type (system setting disabledSpaceTypes); existing spaces keep working */
+  disabled: boolean
+  /** The current user may create a space of this type (superadmins may create disabled types) */
+  creatable: boolean
 }
 
 export type Status = {
@@ -1352,6 +1356,8 @@ export type SystemSettings = {
   /** Global role of new users */
   defaultRole: 'member' | 'guest'
   membersCanCreateSpaces: boolean
+  /** Space types only superadmins may create */
+  disabledSpaceTypes: SpaceType[]
   sessionTtlMinutes: number
   attachmentMaxMb: number
   /** Hour of day (server time zone) for daily digests */
@@ -1400,6 +1406,8 @@ export type SystemSettingsPatch = {
   logo: string
   defaultRole: 'member' | 'guest'
   membersCanCreateSpaces: boolean
+  /** Space types only superadmins may create; empty allows all */
+  disabledSpaceTypes: SpaceType[]
   /** 5 minutes to 90 days */
   sessionTtlMinutes: number
   /** 1 to 5120 */
