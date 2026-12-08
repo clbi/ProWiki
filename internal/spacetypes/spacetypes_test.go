@@ -13,6 +13,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/clbi/prowiki/internal/audit"
+	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/identity"
 	"github.com/clbi/prowiki/internal/items"
@@ -151,5 +152,29 @@ func TestSeedMissingKits(t *testing.T) {
 	}
 	if workflows != 1 || types != 1 {
 		t.Fatalf("workflows %d, item types %d", workflows, types)
+	}
+}
+
+func TestAllowed(t *testing.T) {
+	disabled := []string{"support", "general"}
+	if err := spacetypes.Allowed("support", disabled, false); !errors.Is(err, authz.ErrDenied) {
+		t.Fatalf("disabled type: %v", err)
+	}
+	if err := spacetypes.Allowed("", disabled, false); !errors.Is(err, authz.ErrDenied) {
+		t.Fatalf("disabled default type: %v", err)
+	}
+	if err := spacetypes.Allowed("support", disabled, true); err != nil {
+		t.Fatalf("superadmin: %v", err)
+	}
+	if err := spacetypes.Allowed("team", disabled, false); err != nil {
+		t.Fatalf("enabled type: %v", err)
+	}
+	for _, x := range spacetypes.Offered(disabled, false) {
+		if x.Disabled != (x.Key == "support" || x.Key == "general") || x.Creatable == x.Disabled {
+			t.Fatalf("offered: %+v", x)
+		}
+	}
+	if err := spacetypes.CheckKeys([]string{"support", "nope"}); !errors.Is(err, identity.ErrInvalid) {
+		t.Fatalf("unknown key: %v", err)
 	}
 }

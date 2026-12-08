@@ -68,10 +68,13 @@ function CreateSpace({ onCancel }: { onCancel: () => void }) {
   const [name, setName] = useState('')
   const [key, setKey] = useState('')
   const [keyEdited, setKeyEdited] = useState(false)
-  const [type, setType] = useState<SpaceType>('product')
+  const [chosen, setType] = useState<SpaceType>()
   const [template, setTemplate] = useState('')
   const types = useQuery(spaceTypesQuery)
-  const info = types.data?.find((t) => t.key === type)
+  // Types a superadmin turned off are not offered, except to superadmins.
+  const offered = types.data?.filter((t) => t.creatable) ?? []
+  const type = chosen ?? offered[0]?.key
+  const info = offered.find((t) => t.key === type)
   const templates = useQuery({
     queryKey: ['space-templates'],
     queryFn: () => api<{ templates: SpaceTemplate[] }>('/space-templates').then((r) => r.templates),
@@ -118,16 +121,18 @@ function CreateSpace({ onCancel }: { onCancel: () => void }) {
         </label>
         <label className="text-sm">
           <span className="font-medium">Type</span>
-          <Select value={type} onChange={(e) => setType(e.target.value as SpaceType)} className="mt-1 w-full">
-            {types.data?.map((t) => (
+          <Select value={type ?? ''} onChange={(e) => setType(e.target.value as SpaceType)} className="mt-1 w-full">
+            {offered.map((t) => (
               <option key={t.key} value={t.key}>
                 {t.name}
+                {t.disabled ? ' (superadmins only)' : ''}
               </option>
             ))}
           </Select>
         </label>
       </div>
       <p className="text-xs text-slate-500">The key prefixes item numbers, for example {key || 'PAY'}-123.</p>
+      {types.data && offered.length === 0 && <p className="text-sm text-amber-800">No space types can be created. Ask a superadmin to turn one on in the system settings.</p>}
       {info && !info.templates && <p className="text-sm text-slate-600">{info.description}</p>}
       {info?.templates && (
         <fieldset className="min-w-0">
@@ -157,7 +162,7 @@ function CreateSpace({ onCancel }: { onCancel: () => void }) {
       )}
       <ErrorText error={create.error} />
       <div className="flex gap-2">
-        <Button type="submit" disabled={create.isPending}>
+        <Button type="submit" disabled={create.isPending || !type}>
           Create space
         </Button>
         <Button type="button" variant="secondary" onClick={onCancel}>
