@@ -1,6 +1,8 @@
 // Package spaces manages spaces and their members (spec 4.2).
 //
-// Functions here do not check permissions; callers use package authz first.
+// Access (As) opens a space on someone's behalf and owns the rules for
+// viewing, changing, archiving and deleting it. The other functions here do
+// not check permissions; callers open the space through Access first.
 package spaces
 
 import (
@@ -277,8 +279,8 @@ func prefixed(cols string) string {
 	return strings.Join(parts, ", ")
 }
 
-// ErrArchived is returned when an archived space is changed.
-var ErrArchived = fmt.Errorf("%w: the space is archived", identity.ErrInvalid)
+// ErrAlreadyArchived is returned when archiving a space that is archived.
+var ErrAlreadyArchived = fmt.Errorf("%w: the space is already archived", identity.ErrInvalid)
 
 // ErrNotArchived is returned when restoring a space that is not archived.
 var ErrNotArchived = fmt.Errorf("%w: the space is not archived", identity.ErrInvalid)
@@ -297,12 +299,12 @@ func ListArchived(ctx context.Context, db identity.DB, filter string, args []any
 // Archive makes a space read-only and hides it from lists and search.
 func Archive(ctx context.Context, db identity.DB, before Space) (Space, error) {
 	if before.ArchivedAt != nil {
-		return Space{}, ErrArchived
+		return Space{}, ErrAlreadyArchived
 	}
 	after, err := scan(db.QueryRow(ctx, `UPDATE spaces SET archived_at = now(), updated_at = now()
 		WHERE id = $1 AND archived_at IS NULL RETURNING `+columns, before.ID))
 	if errors.Is(err, identity.ErrNotFound) {
-		return Space{}, ErrArchived // archived concurrently
+		return Space{}, ErrAlreadyArchived // archived concurrently
 	}
 	if err != nil {
 		return Space{}, err

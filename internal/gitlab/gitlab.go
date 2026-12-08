@@ -25,6 +25,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/clbi/prowiki/internal/audit"
+	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/automation"
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/identity"
@@ -188,7 +189,7 @@ var ErrBadToken = errors.New("invalid webhook token")
 func Verify(ctx context.Context, db identity.DB, id, token string) (Integration, error) {
 	var hash []byte
 	var enabled bool
-	err := db.QueryRow(ctx, `SELECT i.secret_hash, i.enabled AND s.archived_at IS NULL
+	err := db.QueryRow(ctx, `SELECT i.secret_hash, i.enabled AND `+authz.ActiveSpace("s")+`
 		FROM integrations i JOIN spaces s ON s.id = i.space_id WHERE i.id::text = $1 AND i.kind = 'gitlab'`, id).Scan(&hash, &enabled)
 	if errors.Is(err, pgx.ErrNoRows) {
 		hashSecret(token) // same work either way

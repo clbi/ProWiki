@@ -239,7 +239,7 @@ func Remind(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger, today tim
 	ctx = audit.WithActor(ctx, audit.SystemActor)
 	rows, err := pool.Query(ctx, `SELECT i.id FROM items i JOIN item_types t ON t.id = i.type_id
 		JOIN statuses st ON st.id = i.status_id JOIN spaces s ON s.id = i.space_id
-		WHERE t.key = $1 AND i.deleted_at IS NULL AND s.archived_at IS NULL AND st.name IN ($2, $3)
+		WHERE t.key = $1 AND i.deleted_at IS NULL AND `+authz.ActiveSpace("s")+` AND st.name IN ($2, $3)
 			AND i.fields ? '`+items.ContractEndDate+`'`, TypeKey, StatusActive, StatusExpiring)
 	if err != nil {
 		return 0, err

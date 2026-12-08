@@ -16,6 +16,7 @@ import (
 	"github.com/clbi/prowiki/internal/identity"
 	"github.com/clbi/prowiki/internal/items"
 	"github.com/clbi/prowiki/internal/pages"
+	"github.com/clbi/prowiki/internal/spaces"
 )
 
 func (a *api) identityRoutes(mux *http.ServeMux) {
@@ -248,6 +249,8 @@ func (a *api) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, http.StatusConflict, "version_conflict", strings.TrimPrefix(err.Error(), identity.ErrConflict.Error()+": "))
 	case errors.Is(err, identity.ErrConflict):
 		httpx.WriteError(w, http.StatusConflict, "conflict", strings.TrimPrefix(err.Error(), identity.ErrConflict.Error()+": "))
+	case errors.Is(err, spaces.ErrArchived):
+		httpx.WriteError(w, http.StatusForbidden, "archived", archivedMessage(err))
 	case errors.Is(err, authz.ErrDenied):
 		httpx.WriteError(w, http.StatusForbidden, "forbidden", strings.TrimPrefix(err.Error(), authz.ErrDenied.Error()+": "))
 	case errors.Is(err, identity.ErrInvalid):
@@ -263,4 +266,13 @@ func nonNil[T any](s []T) []T {
 		return []T{}
 	}
 	return s
+}
+
+// archivedMessage is the message of the spaces.ArchivedError in err.
+func archivedMessage(err error) string {
+	var ae spaces.ArchivedError
+	if errors.As(err, &ae) {
+		return ae.Error()
+	}
+	return err.Error()
 }
