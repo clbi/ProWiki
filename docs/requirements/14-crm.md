@@ -2,58 +2,75 @@
 
 See [Sales CRM](../guide/crm.md).
 
-> **In progress (December 2026):** the CRM is being changed from a separate
-> module with its own CRM roles into a space type, so that access follows
-> space roles. The scenarios below describe the behaviour on `main` today.
-> When that work lands, update the access scenarios (`@CRM-001` to
-> `@CRM-006`) and the AI/search scenarios, and mark replaced ones `@retired`.
-
 ## Access
 
 ```gherkin
 Feature: CRM access
-  The CRM is separate from spaces and needs an explicit grant.
+  The CRM lives in CRM spaces (space type "Sales CRM"); space membership
+  decides who reaches each one.
 
-  @CRM-001 @in-progress
-  Scenario: Closed by default for everyone
-    Given nobody has been granted a CRM role
-    Then nobody sees Sales CRM, including admins and superadmins
+  @CRM-001 @retired
+  Scenario: Closed by default for everyone (replaced by @CRM-008)
 
-  @CRM-002 @in-progress
-  Scenario: Only superadmins grant access
-    Given I am a superadmin
-    When I give Anna the CRM role "editor" under Administration > CRM access
-    Then Anna sees Sales CRM in the left menu
-    And an admin who is not a superadmin cannot grant or revoke CRM roles
+  @CRM-002 @retired
+  Scenario: Only superadmins grant access (replaced by @CRM-009)
 
-  @CRM-003 @in-progress
-  Scenario Outline: CRM roles
-    Given I have the CRM role "<role>"
-    Then I can <can>
-    Examples:
-      | role    | can                                                                                   |
-      | viewer  | read organizations, contacts, deals and activities                                    |
-      | editor  | also add and change records, move deals and plan or log activities                    |
-      | manager | also delete records and change the pipeline stages                                    |
+  @CRM-003 @retired
+  Scenario: CRM roles (replaced by @CRM-010)
 
-  @CRM-004 @in-progress
-  Scenario: Revoking closes at once
-    When a superadmin revokes my CRM role
-    Then my next CRM request is refused
+  @CRM-004 @retired
+  Scenario: Revoking closes at once (replaced by @CRM-011)
 
-  @CRM-005 @in-progress
-  Scenario: Space roles give no CRM access
-    Given I am a space admin of every space
-    But I have no CRM role
-    Then I cannot open the CRM
+  @CRM-005 @retired
+  Scenario: Space roles give no CRM access (CRM access is now a space role)
 
-  @CRM-006 @in-progress
+  @CRM-006
   Scenario: Kept out of search and the activity feed
     Then CRM records never appear in search or the activity feed
 
   @CRM-007
   Scenario: Audited
-    Then grants, revocations and every change to a CRM record are written to the audit log
+    Then every change to a CRM record is written to the audit log, with its CRM space
+
+  @CRM-008
+  Scenario: Several CRM spaces, each its own CRM
+    When I create a space of type "Sales CRM"
+    Then it starts with the default pipeline stages and no records
+    And organizations, contacts, deals, activities and stages in one CRM space never show in another
+    And a record cannot link to a record in another CRM space
+
+  @CRM-009
+  Scenario: Members reach the CRM
+    Given Anna is not a member of the CRM space SALES
+    Then she cannot open its CRM
+    When a space admin adds Anna as a member
+    Then Anna sees SALES under Sales in the left menu and can open its CRM
+
+  @CRM-010
+  Scenario Outline: Space roles in a CRM space
+    Given I am a "<role>" in a CRM space
+    Then I can <can>
+    Examples:
+      | role   | can                                                                |
+      | viewer | read organizations, contacts, deals and activities                 |
+      | editor | also add and change records, move deals and plan or log activities |
+      | admin  | also delete records and change the pipeline stages                 |
+
+  @CRM-011
+  Scenario: Leaving closes at once
+    When I am removed from the CRM space
+    Then my next request to its CRM is refused
+
+  @CRM-012
+  Scenario: Other space types have no CRM
+    Then a product, team or other non-CRM space has no CRM
+
+  @CRM-013
+  Scenario: The old global CRM moved into a CRM space
+    Given an install that used the CRM before CRM spaces
+    When it upgrades
+    Then its records are in a CRM space named "Sales CRM" (key CRM, or SALES if CRM was taken)
+    And everyone who had a CRM role is a member with the same role, a manager becoming admin
 ```
 
 ## Pipeline and deals
@@ -151,14 +168,26 @@ Feature: Pipeline stages
 ```gherkin
 Feature: CRM through the assistant and MCP
 
-  @CRM-080 @in-progress
-  Scenario: Tools follow the CRM role
-    Given I have no CRM role
+  @CRM-080 @retired
+  Scenario: Tools follow the CRM role (replaced by @CRM-083)
+
+  @CRM-083
+  Scenario: Tools follow roles in CRM spaces
+    Given I am in no CRM space
     Then the crm_* MCP tools are not offered to me at all
-    Given I am a CRM viewer
+    Given I am at most a viewer in my CRM spaces
     Then I get only the read tools
-    Given I am a CRM editor or manager
+    Given I am an editor or admin in a CRM space
     Then I also get crm_save_organization, crm_save_contact, crm_save_deal and crm_save_activity
+    And each call is checked against my role in its own space
+
+  @CRM-084
+  Scenario: Tools work in one CRM space
+    Given I am a member of the CRM spaces SALES and NORTH
+    When a crm_* tool is called without a space
+    Then it asks for the space and names SALES and NORTH
+    Given I am in only one CRM space
+    Then the tools use it without a space
 
   @CRM-081
   Scenario: Deletes and stages stay in the web UI
@@ -166,6 +195,6 @@ Feature: CRM through the assistant and MCP
 
   @CRM-082
   Scenario: Role checked on every call
-    Given my CRM role is revoked while my MCP client is connected
+    Given I am removed from the CRM space while my MCP client is connected
     Then the next CRM tool call is refused
 ```

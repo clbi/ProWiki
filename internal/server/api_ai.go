@@ -48,7 +48,7 @@ func (a *api) handleMCPInfo(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	crmRole, err := authz.CRMRole(r.Context(), a.pool, p)
+	crmRole, err := authz.BestCRMRole(r.Context(), a.pool, p)
 	if err != nil {
 		a.fail(w, r, err)
 		return

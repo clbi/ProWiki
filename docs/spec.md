@@ -236,6 +236,11 @@ Modeled after Confluence, with one model for pages and items.
   guests only see what is shared with them.
 - **Space:** users and groups get a space role (`viewer`, `editor`, `admin`).
   Space admins manage members, workflows, item types and templates.
+- **Denied groups:** space admins can deny groups access to a space. A deny
+  wins over every grant, direct or through another group, everywhere the
+  space is reached (pages, items, search, activity, notifications, exports,
+  AI and MCP). Global admins and superadmins are not affected, and a space
+  admin cannot deny a group they belong to.
 - **Page restrictions:** a page can restrict view and/or edit to specific
   users and groups. Restrictions are inherited by child pages and can only
   narrow access, never widen it beyond the space.
@@ -314,7 +319,7 @@ Modeled after Confluence, with one model for pages and items.
   `create_item`, `update_item`, `transition_item`, `add_comment`, `link_items`,
   `create_page`, `update_page`, `list_risks`, `list_controls`, plus risk
   assessment and acceptance, controls, frameworks and the SoA, page approvals,
-  the annual wheel and (for users with a CRM role) the sales CRM; see
+  the annual wheel and (for members of CRM spaces) the sales CRM; see
   `docs/mcp.md`. Write tools can be turned off by an admin, or limited to
   members of chosen groups.
 - Resources: spaces, pages and items addressable by URI.

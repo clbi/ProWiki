@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CrmDeal, CrmStage } from './api.gen'
-import { columns, crmAllows, dueState, positionAt, totals } from './crm'
+import { columns, crmAllows, crmRoleOf, dueState, positionAt, totals } from './crm'
 
 const stage = (id: string, position: number): CrmStage => ({ id, name: id, position, probability: 50, openDeals: 0, openValue: 0 })
 const deal = (id: string, stageId: string, position: number, extra: Partial<CrmDeal> = {}) =>
@@ -11,6 +11,14 @@ describe('crm', () => {
     expect(crmAllows('', 'viewer')).toBe(false)
     expect(crmAllows('viewer', 'editor')).toBe(false)
     expect(crmAllows('manager', 'editor')).toBe(true)
+  })
+
+  it('maps space roles to CRM roles', () => {
+    expect(crmRoleOf('admin')).toBe('manager')
+    expect(crmRoleOf('editor')).toBe('editor')
+    expect(crmRoleOf('viewer')).toBe('viewer')
+    expect(crmRoleOf('none')).toBe('')
+    expect(crmRoleOf(undefined)).toBe('')
   })
 
   it('sums per currency and weights by probability', () => {

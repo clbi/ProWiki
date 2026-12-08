@@ -34,7 +34,7 @@ func TestMCPRiskAndCompliance(t *testing.T) {
 		}
 	}
 	if slices.ContainsFunc(names, func(n string) bool { return strings.HasPrefix(n, "crm_") }) {
-		t.Fatalf("CRM tools without a CRM role: %v", names)
+		t.Fatalf("CRM tools outside CRM spaces: %v", names)
 	}
 
 	var created struct{ Key string }
@@ -169,7 +169,7 @@ func TestMCPCRM(t *testing.T) {
 	}
 	salesID, viewerID := id(sales), id(viewer)
 
-	// No CRM role: no CRM tools, and calling one fails.
+	// In no CRM space: no CRM tools, and calling one fails.
 	s := mcpSession(t, srv.URL, newToken(t, sales, false))
 	if names := toolNames(t, s); slices.ContainsFunc(names, func(n string) bool { return strings.HasPrefix(n, "crm_") }) {
 		t.Fatalf("CRM tools without a role: %v", names)
@@ -178,8 +178,15 @@ func TestMCPCRM(t *testing.T) {
 		t.Fatal("CRM tool ran without a role")
 	}
 
-	root.do("PUT", "/api/v1/crm/access/"+salesID, `{"role":"editor"}`, nil)
-	root.do("PUT", "/api/v1/crm/access/"+viewerID, `{"role":"viewer"}`, nil)
+	root.do("POST", "/api/v1/spaces", `{"key":"SALES","name":"Sales","type":"crm"}`, nil)
+	member := func(space, userID, role string) {
+		t.Helper()
+		if code := root.do("PUT", "/api/v1/spaces/"+space+"/members", `{"principalType":"user","principalId":"`+userID+`","role":"`+role+`"}`, nil); code >= 300 {
+			t.Fatalf("add member: %d", code)
+		}
+	}
+	member("SALES", salesID, "editor")
+	member("SALES", viewerID, "viewer")
 
 	s = mcpSession(t, srv.URL, newToken(t, sales, false))
 	names := toolNames(t, s)
@@ -264,8 +271,26 @@ func TestMCPCRM(t *testing.T) {
 		t.Fatalf("read-only CRM tools: %v", names)
 	}
 
-	// Revoking the role takes the tools away again.
-	root.do("DELETE", "/api/v1/crm/access/"+viewerID, "", nil)
+	// With several CRM spaces, tools need the space, and each space keeps
+	// its own records.
+	root.do("POST", "/api/v1/spaces", `{"key":"NORTH","name":"North","type":"crm"}`, nil)
+	member("NORTH", salesID, "editor")
+	if text, isErr := call(t, s, "crm_list_organizations", nil, nil); !isErr || !strings.Contains(text, "NORTH, SALES") {
+		t.Fatalf("no space with two CRM spaces: %s", text)
+	}
+	var orgs struct{ Organizations []any }
+	if text, isErr := call(t, s, "crm_list_organizations", map[string]any{"space": "north"}, &orgs); isErr || len(orgs.Organizations) != 0 {
+		t.Fatalf("NORTH orgs: %s", text)
+	}
+	if text, isErr := call(t, s, "crm_save_contact", map[string]any{"space": "NORTH", "name": "Per", "organization": "Nordic Freight AB"}, nil); !isErr {
+		t.Fatalf("NORTH contact at a SALES org: %s", text)
+	}
+	if text, isErr := call(t, s, "crm_pipeline", map[string]any{"space": "PROD"}, nil); !isErr || !strings.Contains(text, "not a CRM space") {
+		t.Fatalf("unknown space: %s", text)
+	}
+
+	// Leaving the space takes the tools away again.
+	root.do("DELETE", "/api/v1/spaces/SALES/members/user/"+viewerID, "", nil)
 	if names := toolNames(t, mcpSession(t, srv.URL, newToken(t, viewer, false))); slices.Contains(names, "crm_list_deals") {
 		t.Fatalf("tools after revoke: %v", names)
 	}

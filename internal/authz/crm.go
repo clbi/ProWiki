@@ -2,7 +2,6 @@ package authz
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
@@ -11,24 +10,16 @@ import (
 	"github.com/clbi/prowiki/internal/identity"
 )
 
-// The sales CRM has its own access list (crm_access), separate from
-// spaces. Nobody, admins included, reaches it until a superadmin grants
-// them a CRM role. AI clients act as their user, so they reach the CRM
-// only through that user's role.
+// The sales CRM lives in CRM spaces (space type "crm"). Each CRM space has
+// its own records, and the space role decides what a person may do there:
+// viewers read, editors add and change records, admins also delete records
+// and change the pipeline. AI clients act as their user, so they reach a
+// CRM space only through that user's role, and only where AI is on.
 
-// CRM roles, from least to most.
-const (
-	// CRMViewer reads everything in the CRM.
-	CRMViewer = "viewer"
-	// CRMEditor also adds and changes organizations, contacts, deals and
-	// activities, and deletes activities.
-	CRMEditor = "editor"
-	// CRMManager also deletes organizations, contacts and deals and
-	// changes the pipeline stages.
-	CRMManager = "manager"
-)
+// CRMSpaceType is the space type that holds a CRM.
+const CRMSpaceType = "crm"
 
-// CRMAction is something a person does in the CRM.
+// CRMAction is something a person does in a CRM space.
 type CRMAction int
 
 const (
@@ -42,64 +33,60 @@ const (
 	CRMPipeline
 )
 
-// crmMinRole is the CRM permission matrix: the lowest role for each action.
-var crmMinRole = map[CRMAction]string{
-	CRMView:     CRMViewer,
-	CRMEdit:     CRMEditor,
-	CRMDelete:   CRMManager,
-	CRMPipeline: CRMManager,
+// crmMinRole is the CRM permission matrix: the lowest space role for each
+// action.
+var crmMinRole = map[CRMAction]Role{
+	CRMView:     RoleViewer,
+	CRMEdit:     RoleEditor,
+	CRMDelete:   RoleAdmin,
+	CRMPipeline: RoleAdmin,
 }
 
-// ValidCRMRole reports whether r is a CRM role.
-func ValidCRMRole(r string) bool { return crmRank(r) > 0 }
-
-// CRMAllows reports whether a person with the CRM role may do the action.
-// An empty role is no access.
-func CRMAllows(role string, a CRMAction) bool {
+// CRMAllows reports whether a person with the space role may do the action
+// in a CRM space.
+func CRMAllows(r Role, a CRMAction) bool {
 	min, ok := crmMinRole[a]
-	return ok && crmRank(role) > 0 && crmRank(role) >= crmRank(min)
+	return ok && r > RoleNone && r >= min
 }
 
-func crmRank(r string) int {
-	switch r {
-	case CRMViewer:
-		return 1
-	case CRMEditor:
-		return 2
-	case CRMManager:
-		return 3
-	}
-	return 0
-}
-
-// CRMRole returns the principal's CRM role, or "" when they have none.
-// Disabled users have none.
-func CRMRole(ctx context.Context, db identity.DB, p auth.Principal) (string, error) {
-	if p.User.ID == "" {
-		return "", nil
-	}
-	var role string
-	err := db.QueryRow(ctx, `SELECT a.role FROM crm_access a JOIN users u ON u.id = a.user_id
-		WHERE a.user_id = $1 AND u.status = 'active'`, p.User.ID).Scan(&role)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
-	}
-	return role, err
-}
-
-// RequireCRM returns nil when the principal may do the action in the CRM,
-// and otherwise an ErrDenied that says why.
-func RequireCRM(ctx context.Context, db identity.DB, p auth.Principal, a CRMAction) error {
-	role, err := CRMRole(ctx, db, p)
-	if err != nil {
-		return err
-	}
+// RequireCRM returns nil when the principal may do the action in the CRM
+// space with role r. A role below viewer is ErrForbidden (the space stays
+// hidden); otherwise a refusal is an ErrDenied that says why.
+func RequireCRM(r Role, a CRMAction) error {
 	switch {
-	case CRMAllows(role, a):
+	case CRMAllows(r, a):
 		return nil
-	case role == "":
-		return fmt.Errorf("%w: CRM access required; a superadmin grants it", ErrDenied)
+	case !r.Allows(ViewSpace):
+		return ErrForbidden
 	default:
-		return fmt.Errorf("%w: your CRM role does not allow this", ErrDenied)
+		return fmt.Errorf("%w: your role in this CRM space does not allow this", ErrDenied)
 	}
+}
+
+// BestCRMRole returns the principal's highest role in any active CRM space,
+// or RoleNone when they reach none. Tool lists use it to decide which CRM
+// tools to offer; each call still checks the role in its own space.
+func BestCRMRole(ctx context.Context, db identity.DB, p auth.Principal) (Role, error) {
+	if p.User.ID == "" {
+		return RoleNone, nil
+	}
+	filter, args := SpaceFilter(p, "s", 1)
+	rows, err := db.Query(ctx, `SELECT s.id FROM spaces s WHERE s.type = $1 AND `+ActiveSpace("s")+` AND `+filter,
+		append([]any{CRMSpaceType}, args...)...)
+	if err != nil {
+		return RoleNone, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return RoleNone, err
+	}
+	best := RoleNone
+	for _, id := range ids {
+		r, err := SpaceRole(ctx, db, p, id)
+		if err != nil {
+			return RoleNone, err
+		}
+		best = max(best, r)
+	}
+	return best, nil
 }

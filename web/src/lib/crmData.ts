@@ -1,33 +1,51 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CheckSquare, Mail, NotebookPen, Phone, Users, type LucideIcon } from 'lucide-react'
+import { createContext, useContext } from 'react'
 import { api } from './api'
-import type { CrmActivityKind, CrmRole, CrmStage } from './api.gen'
-import { useMe } from './session'
+import type { CrmActivityKind, CrmStage } from './api.gen'
+import type { CrmRole } from './crm'
 
-/** The signed-in user's CRM role, or '' without access. */
+/** The CRM space a CRM screen works in: its key, name, the API path of its
+ * CRM and the signed-in user's CRM role there. */
+export type CrmSpace = { key: string; name: string; base: string; role: CrmRole | '' }
+
+export const CrmSpaceContext = createContext<CrmSpace>({ key: '', name: '', base: '', role: '' })
+
+/** The CRM space of the screen being shown. */
+export function useCrm(): CrmSpace {
+  return useContext(CrmSpaceContext)
+}
+
+/** The signed-in user's CRM role in the current CRM space, or ''. */
 export function useCrmRole(): CrmRole | '' {
-  return useMe().crmRole ?? ''
+  return useCrm().role
 }
 
-export const crmKeys = {
-  all: ['crm'] as const,
-  stages: ['crm', 'stages'] as const,
-  users: ['crm', 'users'] as const,
-  orgs: (q = '') => ['crm', 'organizations', q] as const,
-  contacts: (q = '', org = '') => ['crm', 'contacts', q, org] as const,
-  deals: (params: string) => ['crm', 'deals', params] as const,
-  activities: (params: string) => ['crm', 'activities', params] as const,
-}
+/** Query keys per CRM space, so spaces never share cached records. */
+export const crmKeys = (space: string) => ({
+  all: ['crm', space] as const,
+  stages: ['crm', space, 'stages'] as const,
+  users: ['crm', space, 'users'] as const,
+  orgs: (q = '') => ['crm', space, 'organizations', q] as const,
+  contacts: (q = '', org = '') => ['crm', space, 'contacts', q, org] as const,
+  deals: (params: string) => ['crm', space, 'deals', params] as const,
+  deal: (id: string) => ['crm', space, 'deal', id] as const,
+  activities: (params: string) => ['crm', space, 'activities', params] as const,
+})
 
-export const stagesQuery = { queryKey: crmKeys.stages, queryFn: () => api<{ stages: CrmStage[] }>('/crm/stages').then((r) => r.stages) }
+export const stagesQuery = (space: string) => ({
+  queryKey: crmKeys(space).stages,
+  queryFn: () => api<{ stages: CrmStage[] }>(`/spaces/${space}/crm/stages`).then((r) => r.stages),
+})
 
 /** Mutations that refresh everything in the CRM afterwards. */
 export function useCrmMutation<V, R>(fn: (v: V) => Promise<R>, onSuccess?: (r: R) => void) {
   const qc = useQueryClient()
+  const { key } = useCrm()
   return useMutation({
     mutationFn: fn,
     onSuccess: (r) => {
-      qc.invalidateQueries({ queryKey: crmKeys.all })
+      qc.invalidateQueries({ queryKey: crmKeys(key).all })
       onSuccess?.(r)
     },
   })
