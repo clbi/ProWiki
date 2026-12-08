@@ -11,6 +11,7 @@ import (
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/security"
+	"github.com/clbi/prowiki/internal/securityalert"
 	"github.com/clbi/prowiki/internal/sysconfig"
 )
 
