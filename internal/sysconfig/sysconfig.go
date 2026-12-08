@@ -57,6 +57,11 @@ type S3 struct {
 
 // Values are the system settings in effect.
 type Values struct {
+	// AppName replaces ProWiki as the name shown in the app; see Name.
+	AppName string `json:"appName"`
+	// Logo is a custom logo image as a data URL; empty shows the default.
+	Logo string `json:"-"`
+
 	// DefaultRole is the global role of users created at first sign-in or
 	// by SCIM: member or guest.
 	DefaultRole string `json:"defaultRole"`
@@ -183,7 +188,8 @@ func Static(v Values) *Store {
 
 // FromConfig takes the values from the environment configuration.
 func FromConfig(cfg config.Config) Values {
-	return Values{
+	v := Values{
+		AppName:                cfg.AppName,
 		DefaultRole:            cfg.DefaultRole,
 		MembersCanCreateSpaces: cfg.MembersCanCreateSpaces,
 		DisabledSpaceTypes:     cfg.DisabledSpaceTypes,
@@ -200,6 +206,10 @@ func FromConfig(cfg config.Config) Values {
 		OpenAIAPIKey:      cfg.OpenAIAPIKey,
 		AzureOpenAIAPIKey: cfg.AzureOpenAIAPIKey,
 	}
+	if len(cfg.Logo) > 0 {
+		v.Logo = LogoDataURL(cfg.LogoType, cfg.Logo)
+	}
+	return v
 }
 
 func envProviders(list []config.OIDCProvider) []Provider {
@@ -498,6 +508,12 @@ func (s *Store) publicStored(st stored) map[string]any {
 			names[k] = true
 		}
 		out["secrets"] = names
+	}
+	// The logo image is too large for the audit log; its hash shows a change.
+	if raw, ok := st.Settings[Logo]; ok {
+		var dataURL string
+		_ = json.Unmarshal(raw, &dataURL)
+		out[Logo] = "sha256:" + logoHash(dataURL)
 	}
 	return out
 }

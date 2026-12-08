@@ -1,6 +1,7 @@
 import { type QueryClient, useQuery } from '@tanstack/react-query'
 import { createRootRouteWithContext, createRoute, createRouter, Outlet, redirect } from '@tanstack/react-router'
 import { Layout } from './components/Layout'
+import { BrandingHead } from './components/AppLogo'
 import { Home } from './pages/Home'
 import { Board } from './pages/Board'
 import { Items } from './pages/Items'
@@ -39,7 +40,14 @@ import { meQuery } from './lib/session'
 import { spaceQuery } from './lib/spaces'
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-  component: Outlet,
+  component: function Root() {
+    return (
+      <>
+        <BrandingHead />
+        <Outlet />
+      </>
+    )
+  },
   notFoundComponent: () => <p className="p-8 text-slate-600">Page not found.</p>,
 })
 

@@ -47,6 +47,12 @@ type Config struct {
 	// DisabledSpaceTypes are space types that only superadmins may create.
 	DisabledSpaceTypes []string
 
+	// AppName replaces ProWiki as the name shown in the app.
+	AppName string
+	// Logo is a custom logo image read from PROWIKI_LOGO_FILE, of LogoType.
+	Logo     []byte
+	LogoType string
+
 	// SMTP sends notification email; an empty host turns email off.
 	SMTPHost     string
 	SMTPPort     int
@@ -166,6 +172,9 @@ func load(getenv func(string) string) (Config, error) {
 		return c, err
 	}
 	if err := loadSMTP(&c, getenv); err != nil {
+		return c, err
+	}
+	if err := loadBranding(&c, getenv, os.ReadFile); err != nil {
 		return c, err
 	}
 	if c.LocalAccounts, err = parseBool(getenv("PROWIKI_LOCAL_ACCOUNTS"), len(c.OIDCProviders) == 0); err != nil {
@@ -314,6 +323,36 @@ func NormalizeProvider(p OIDCProvider) (OIDCProvider, error) {
 		p.Scopes = []string{"openid", "profile", "email"}
 	}
 	return p, nil
+}
+
+// logoTypes maps logo file extensions to their content type.
+var logoTypes = map[string]string{
+	".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
+}
+
+func loadBranding(c *Config, getenv func(string) string, readFile func(string) ([]byte, error)) error {
+	c.AppName = strings.TrimSpace(getenv("PROWIKI_APP_NAME"))
+	if len([]rune(c.AppName)) > 40 {
+		return fmt.Errorf("PROWIKI_APP_NAME can be at most 40 characters")
+	}
+	file := strings.TrimSpace(getenv("PROWIKI_LOGO_FILE"))
+	if file == "" {
+		return nil
+	}
+	ext := strings.ToLower(file[strings.LastIndex(file, ".")+1:])
+	ct, ok := logoTypes["."+ext]
+	if !ok || !strings.Contains(file, ".") {
+		return fmt.Errorf("PROWIKI_LOGO_FILE must be a .png, .jpg, .gif, .webp or .svg file")
+	}
+	data, err := readFile(file)
+	if err != nil {
+		return fmt.Errorf("PROWIKI_LOGO_FILE: %w", err)
+	}
+	if len(data) == 0 || len(data) > 512<<10 {
+		return fmt.Errorf("PROWIKI_LOGO_FILE must be an image of at most 512 KB")
+	}
+	c.Logo, c.LogoType = data, ct
+	return nil
 }
 
 func loadSMTP(c *Config, getenv func(string) string) error {

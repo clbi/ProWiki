@@ -2,6 +2,9 @@ package config
 
 import (
 	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -141,5 +144,27 @@ func TestEntraTenantFromIssuer(t *testing.T) {
 	}))
 	if err != nil || c.OIDCProviders[0].TenantID != "abc-123" || !c.OIDCProviders[0].GraphSync {
 		t.Fatalf("%+v %v", c.OIDCProviders, err)
+	}
+}
+
+func TestLoadBranding(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "logo.svg")
+	if err := os.WriteFile(file, []byte("<svg/>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := load(env(map[string]string{"PROWIKI_DATABASE_URL": "x", "PROWIKI_APP_NAME": " Ops Wiki ", "PROWIKI_LOGO_FILE": file}))
+	if err != nil || c.AppName != "Ops Wiki" || c.LogoType != "image/svg+xml" || string(c.Logo) != "<svg/>" {
+		t.Fatalf("%v %+v", err, c)
+	}
+	for _, bad := range []map[string]string{
+		{"PROWIKI_LOGO_FILE": filepath.Join(dir, "missing.png")},
+		{"PROWIKI_LOGO_FILE": filepath.Join(dir, "logo.txt")},
+		{"PROWIKI_APP_NAME": strings.Repeat("x", 41)},
+	} {
+		bad["PROWIKI_DATABASE_URL"] = "x"
+		if _, err := load(env(bad)); err == nil {
+			t.Fatalf("%v: expected error", bad)
+		}
 	}
 }

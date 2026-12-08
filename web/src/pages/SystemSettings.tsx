@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { type FormEvent, type ReactNode, useState } from 'react'
 import { Button, ErrorText, Input, Select } from '../components/ui'
 import { api } from '../lib/api'
+import { defaultAppName, defaultLogo, logoTypes, maxLogoBytes, readAsDataURL } from '../lib/branding'
 import { spaceTypesQuery } from '../lib/spaces'
 import type { IdentityProvider, IdentityProviderInput, S3Settings, SystemSettings as Settings } from '../lib/api.gen'
 import { type SystemSettingsPatchInput as Patch, useSaveSystemSettings, useSystemSettings } from '../lib/systemSettings'
@@ -25,6 +26,7 @@ export function SystemSettings() {
           Set <code>PROWIKI_SECRET_KEY</code> on the server to save passwords and API keys. They are stored encrypted with that key.
         </p>
       )}
+      <Appearance s={s} />
       <General s={s} />
       <SignIn s={s} />
       <Email s={s} />
@@ -60,6 +62,100 @@ function Field({ label, help, children }: { label: ReactNode; help?: string; chi
       <div className="mt-1">{children}</div>
       {help && <span className="mt-1 block text-xs text-slate-500">{help}</span>}
     </label>
+  )
+}
+
+/** The app name and logo in the top left corner, on the sign-in page and in the browser tab. */
+function Appearance({ s }: { s: Settings }) {
+  const save = useSaveSystemSettings()
+  const [name, setName] = useState(s.appName)
+  const [logo, setLogo] = useState<string | null>(null) // a new logo, as data URL
+  const [problem, setProblem] = useState('')
+  const [saved, setSaved] = useState('')
+  const nameLocked = Boolean(s.locked.appName)
+  const logoLocked = Boolean(s.locked.logo)
+  const preview = logo ?? (s.logoUrl || defaultLogo)
+
+  async function pick(file: File | undefined) {
+    setProblem('')
+    if (!file) return
+    if (!logoTypes.includes(file.type)) return setProblem('Choose a PNG, JPEG, GIF, WebP or SVG image.')
+    if (file.size > maxLogoBytes) return setProblem(`The logo can be at most ${maxLogoBytes / 1024} KB.`)
+    setLogo(await readAsDataURL(file))
+  }
+
+  function run(patch: Patch, done: string, after?: () => void) {
+    setSaved('')
+    save.mutate(patch, {
+      onSuccess: () => {
+        setSaved(done)
+        after?.()
+      },
+    })
+  }
+
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    const patch: Patch = {}
+    const trimmed = name.trim()
+    if (!nameLocked) {
+      if (trimmed === '' || trimmed === defaultAppName) patch.reset = ['appName']
+      else patch.appName = trimmed
+    }
+    if (!logoLocked && logo) patch.logo = logo
+    run(patch, 'Saved.', () => {
+      setLogo(null)
+      setName(trimmed === defaultAppName ? '' : trimmed)
+    })
+  }
+
+  return (
+    <form onSubmit={submit} className="mt-6 rounded-lg border border-slate-200 bg-white p-5" aria-label="Name and logo">
+      <h2 className="text-lg font-semibold">Name and logo</h2>
+      <p className="mt-1 text-sm text-slate-600">Shown in the top left corner, on the sign-in page and in the browser tab. Leave the name empty for {defaultAppName}.</p>
+      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <Field label={<>Name<Locked s={s} name="appName" /></>} help="At most 40 characters.">
+          <Input value={name} maxLength={40} placeholder={defaultAppName} disabled={nameLocked} onChange={(e) => setName(e.target.value)} className="w-full" />
+        </Field>
+        <div>
+          <span className="text-sm font-medium">
+            Logo
+            <Locked s={s} name="logo" />
+          </span>
+          <div className="mt-1 flex items-center gap-3">
+            <div className="flex h-12 w-24 items-center justify-center rounded-md border border-slate-200 bg-slate-50 p-1.5">
+              <img src={preview} alt="Logo preview" className="max-h-full max-w-full object-contain" />
+            </div>
+            {!logoLocked && (
+              <div className="flex flex-col items-start gap-1 text-sm">
+                <label className="cursor-pointer font-medium text-brand-600 hover:underline">
+                  {s.logoUrl || logo ? 'Change image' : 'Upload image'}
+                  <input type="file" accept={logoTypes.join(',')} className="sr-only" onChange={(e) => void pick(e.target.files?.[0])} />
+                </label>
+                {(s.logoUrl || logo) && (
+                  <button
+                    type="button"
+                    className="text-slate-600 hover:underline"
+                    onClick={() => (logo ? setLogo(null) : run({ logo: '' }, 'Logo removed.'))}
+                  >
+                    {logo ? 'Undo' : 'Use the default logo'}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+          <span className="mt-1 block text-xs text-slate-500">PNG, SVG, JPEG, GIF or WebP, at most 512 KB. A square or wide image works best.</span>
+          {problem && <span className="mt-1 block text-xs text-red-700">{problem}</span>}
+        </div>
+      </div>
+      <div className="mt-4 flex items-center gap-3">
+        <Button type="submit" disabled={save.isPending || (nameLocked && logoLocked)}>
+          Save
+        </Button>
+        {saved && <span className="text-sm text-green-700">{saved}</span>}
+        <ErrorText error={save.error} />
+      </div>
+    </form>
   )
 }
 

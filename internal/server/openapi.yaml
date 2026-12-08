@@ -29,6 +29,28 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Meta" }
+  /branding:
+    get:
+      operationId: getBranding
+      security: []
+      summary: App name and logo, also before sign-in
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Branding" }
+  /branding/logo:
+    get:
+      operationId: getBrandingLogo
+      security: []
+      summary: The logo image in effect, the default one until a custom logo is set
+      responses:
+        "200":
+          description: The image
+          content:
+            image/*:
+              schema: { type: string, format: binary }
 
   /me:
     get:
@@ -4506,6 +4528,8 @@ components:
     SystemSettings:
       type: object
       properties:
+        appName: { type: string, description: Name shown in the app; empty means the default }
+        logoUrl: { type: string, description: Where the custom logo is served; empty when the default logo shows }
         defaultRole: { type: string, enum: [member, guest], description: Global role of new users }
         membersCanCreateSpaces: { type: boolean }
         disabledSpaceTypes: { type: array, items: { $ref: "#/components/schemas/SpaceType" }, description: Space types only superadmins may create }
@@ -4591,6 +4615,8 @@ components:
       type: object
       description: Only the given settings change.
       properties:
+        appName: { type: string, description: "Name shown in the app, at most 40 characters; reset returns to the default" }
+        logo: { type: string, description: "Logo as a base64 data URL (PNG, JPEG, GIF, WebP or SVG, at most 512 KB); empty removes it" }
         defaultRole: { type: string, enum: [member, guest] }
         membersCanCreateSpaces: { type: boolean }
         disabledSpaceTypes: { type: array, items: { $ref: "#/components/schemas/SpaceType" }, description: Space types only superadmins may create; empty allows all }
@@ -4825,6 +4851,12 @@ components:
         email: { type: string, enum: ["off", instant, daily], description: "Inbox only, one email each, or a daily digest" }
         emailEnabled: { type: boolean, readOnly: true, description: False when the server has no SMTP settings }
 
+    Branding:
+      type: object
+      required: [name, logoUrl]
+      properties:
+        name: { type: string, description: App name shown in the top left corner and the browser tab }
+        logoUrl: { type: string, description: Custom logo path; empty shows the default logo }
     Meta:
       type: object
       required: [name, version]
