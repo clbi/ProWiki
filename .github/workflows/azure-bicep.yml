@@ -1,0 +1,46 @@
+name: Azure Bicep
+
+# Builds and lints the Azure templates in deploy/azure. Deploys nothing.
+
+on:
+  pull_request:
+    paths:
+      - "deploy/azure/**"
+      - ".github/workflows/azure-*.yml"
+  push:
+    branches: [main]
+    paths:
+      - "deploy/azure/**"
+      - ".github/workflows/azure-*.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  bicep:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Bicep
+        run: |
+          az bicep install
+          az bicep version
+      - name: Build templates
+        working-directory: deploy/azure
+        run: |
+          for f in main.bicep bootstrap.bicep modules/*.bicep; do
+            echo "::group::$f"
+            az bicep build --file "$f" --stdout > /dev/null
+            echo "::endgroup::"
+          done
+      - name: Build parameter files
+        working-directory: deploy/azure
+        run: |
+          for f in *.bicepparam; do
+            az bicep build-params --file "$f" --stdout > /dev/null
+          done
+      - name: Lint
+        working-directory: deploy/azure
+        run: |
+          az bicep lint --file main.bicep
+          az bicep lint --file bootstrap.bicep
