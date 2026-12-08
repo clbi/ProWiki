@@ -113,15 +113,16 @@ func TestSecurityLog(t *testing.T) {
 		t.Fatalf("upload: %d", code)
 	}
 
-	// Denied API requests are logged.
-	member.send("DELETE", "/api/v1/spaces/DOC", "", "")
-
 	// Admin changes to users and permissions are logged.
 	if code := root.do("PATCH", "/api/v1/admin/users/"+me.User.ID, `{"globalRole":"admin"}`, nil); code != http.StatusOK {
 		t.Fatalf("role change: %d", code)
 	}
 	root.do("PUT", "/api/v1/spaces/DOC/members", `{"principalType":"user","principalId":"`+me.User.ID+`","role":"viewer"}`, nil)
 	root.do("POST", "/api/v1/me/tokens", `{"name":"ci"}`, nil)
+
+	// Denied API requests are logged: the member sees DOC but only
+	// superadmins may delete it.
+	member.send("DELETE", "/api/v1/spaces/DOC", "", "")
 
 	list := securityEvents(t, root, "limit=200")
 	for _, want := range []struct{ event, category string }{

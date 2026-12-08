@@ -57,27 +57,19 @@ func (a *api) crmRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/v1/spaces/{key}/crm/activities/{id}", a.handleCRMDeleteActivity)
 }
 
-// loadCRM finds the CRM space in the path and writes 401, 403 or 404
-// unless the caller may do the action there (authz.RequireCRM). Spaces of
-// other types have no CRM and answer 404.
+// loadCRM opens the CRM space in the path and writes 401, 403 or 404
+// unless the caller may do the action there (spaces.Opened.RequireCRM).
+// Spaces of other types have no CRM and answer 404.
 func (a *api) loadCRM(w http.ResponseWriter, r *http.Request, action authz.CRMAction) (auth.Principal, spaces.Space, bool) {
-	p, s, role, ok := a.loadSpace(w, r, authz.ViewSpace)
+	p, o, ok := a.openSpace(w, r)
 	if !ok {
-		return p, s, false
+		return p, o.Space, false
 	}
-	if s.Type != authz.CRMSpaceType {
-		a.fail(w, r, crm.ErrNotFound)
-		return p, s, false
-	}
-	if err := authz.RequireCRM(role, action); err != nil {
-		if s.ArchivedAt != nil && role.Allows(authz.ViewSpace) {
-			httpx.WriteError(w, http.StatusForbidden, "archived", s.Key+" is archived and read-only; restore it to make changes")
-			return p, s, false
-		}
+	if err := o.RequireCRM(action); err != nil {
 		a.fail(w, r, err)
-		return p, s, false
+		return p, o.Space, false
 	}
-	return p, s, true
+	return p, o.Space, true
 }
 
 // handleCRMUsers lists the members of the CRM space, for owner pickers.

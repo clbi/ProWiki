@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/clbi/prowiki/internal/audit"
+	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/identity"
 	"github.com/clbi/prowiki/internal/items"
@@ -338,7 +339,7 @@ func Generate(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger, today t
 	rows, err := pool.Query(ctx, `SELECT r.id, r.space_id, r.title, r.description, t.key, r.rrule, r.priority, r.start_date, r.generated_until,
 			r.lead_days, r.owner_id, r.created_by, r.control_id
 		FROM recurrences r JOIN item_types t ON t.id = r.type_id JOIN spaces s ON s.id = r.space_id
-		WHERE r.active AND s.archived_at IS NULL AND coalesce(r.generated_until, '-infinity') < $1::date + r.lead_days`, today.Format(time.DateOnly))
+		WHERE r.active AND `+authz.ActiveSpace("s")+` AND coalesce(r.generated_until, '-infinity') < $1::date + r.lead_days`, today.Format(time.DateOnly))
 	if err != nil {
 		return 0, err
 	}

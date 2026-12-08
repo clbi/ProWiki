@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/identity"
 )
 
@@ -45,7 +46,7 @@ func reportFields(t ItemType) []FieldDef {
 // ReportForms lists the reportable types in all active spaces.
 func ReportForms(ctx context.Context, db identity.DB) ([]ReportForm, error) {
 	rows, err := db.Query(ctx, `SELECT s.id, s.key, s.name FROM spaces s
-		WHERE s.archived_at IS NULL AND EXISTS (SELECT 1 FROM item_types t WHERE t.space_id = s.id AND t.reporting)
+		WHERE `+authz.ActiveSpace("s")+` AND EXISTS (SELECT 1 FROM item_types t WHERE t.space_id = s.id AND t.reporting)
 		ORDER BY lower(s.name)`)
 	if err != nil {
 		return nil, err
@@ -99,7 +100,7 @@ type Report struct {
 // CreateReport files a report of a reportable type for the reporter.
 func CreateReport(ctx context.Context, db identity.DB, reporterID string, n NewReport) (Report, error) {
 	var spaceID, spaceName string
-	err := db.QueryRow(ctx, `SELECT id, name FROM spaces WHERE key = upper($1) AND archived_at IS NULL`, n.SpaceKey).Scan(&spaceID, &spaceName)
+	err := db.QueryRow(ctx, `SELECT id, name FROM spaces WHERE key = upper($1) AND `+authz.ActiveSpace("spaces"), n.SpaceKey).Scan(&spaceID, &spaceName)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Report{}, fmt.Errorf("%w: nothing can be reported there", identity.ErrInvalid)
 	}

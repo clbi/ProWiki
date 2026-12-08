@@ -53,18 +53,8 @@ func (e Env) read(f func(identity.DB) error) error {
 // visibleSpace is the id of the space with key, or authz.ErrForbidden
 // (reported as not found) when p may not see it.
 func visibleSpace(ctx context.Context, db identity.DB, p auth.Principal, key string) (string, error) {
-	s, err := spaces.GetByKey(ctx, db, strings.TrimSpace(key))
-	if err != nil {
-		return "", err
-	}
-	role, err := authz.SpaceRole(ctx, db, p, s.ID)
-	if err != nil {
-		return "", err
-	}
-	if !role.Allows(authz.ViewSpace) {
-		return "", authz.ErrForbidden
-	}
-	return s.ID, nil
+	o, err := spaces.As(p).Open(ctx, db, strings.TrimSpace(key))
+	return o.ID, err
 }
 
 // apiError turns a domain error into the *Error the REST API would have
@@ -76,6 +66,10 @@ func apiError(err error) error {
 		return nil
 	case errors.Is(err, identity.ErrNotFound), errors.Is(err, authz.ErrForbidden):
 		return &Error{Status: http.StatusNotFound, Code: "not_found", Message: "not found"}
+	case errors.Is(err, spaces.ErrArchived):
+		var ae spaces.ArchivedError
+		errors.As(err, &ae)
+		return &Error{Status: http.StatusForbidden, Code: "archived", Message: ae.Error()}
 	case errors.Is(err, authz.ErrDenied):
 		return &Error{Status: http.StatusForbidden, Code: "forbidden", Message: trim(authz.ErrDenied)}
 	case errors.Is(err, items.ErrVersionConflict), errors.Is(err, identity.ErrConflict):

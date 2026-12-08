@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/clbi/prowiki/internal/audit"
+	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/identity"
 	"github.com/clbi/prowiki/internal/items"
@@ -176,7 +177,7 @@ func (s *Service) Start(ctx context.Context, req Request, userID string) (Import
 		return Import{}, invalid("enter the project or space key")
 	}
 	var exists, running bool
-	if err := s.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM spaces WHERE id::text = $1 AND archived_at IS NULL),
+	if err := s.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM spaces WHERE id::text = $1 AND `+authz.ActiveSpace("spaces")+`),
 		EXISTS (SELECT 1 FROM imports WHERE space_id::text = $1 AND status = 'running')`, req.SpaceID).Scan(&exists, &running); err != nil {
 		return Import{}, err
 	}

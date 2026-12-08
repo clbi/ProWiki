@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/clbi/prowiki/internal/audit"
+	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/notify"
 )
@@ -46,7 +47,7 @@ func RemindEvidence(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger, t
 			coalesce(`+EvidenceDueSQL+`, c.created_at::date)
 		FROM controls c JOIN spaces s ON s.id = c.space_id
 		WHERE c.evidence_frequency_months IS NOT NULL AND c.owner_id IS NOT NULL AND c.status <> 'not_applicable'
-			AND s.archived_at IS NULL
+			AND `+authz.ActiveSpace("s")+`
 			AND (`+EvidenceDueSQL+` <= $1::date + $2::int OR (c.last_evidence_at IS NULL AND c.status = 'implemented'))
 			AND NOT EXISTS (SELECT 1 FROM control_evidence_reminders r WHERE r.control_id = c.id
 				AND r.kind = CASE WHEN c.last_evidence_at IS NULL THEN 'missing' WHEN `+EvidenceDueSQL+` < $1 THEN 'overdue' ELSE 'due_soon' END
