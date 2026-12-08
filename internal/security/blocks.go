@@ -3,7 +3,6 @@ package security
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net"
 	"sync"
 	"time"
@@ -39,52 +38,22 @@ func Blockable(ip string) bool {
 	return a != nil && !a.IsLoopback() && !a.IsPrivate() && !a.IsUnspecified() && !a.IsLinkLocalUnicast()
 }
 
-// SetBlock blocks ip until until, replacing an earlier block of it, and
-// logs it. by is the superadmin who set it, nil for automatic blocks.
-func SetBlock(ctx context.Context, db DB, ip, reason string, until time.Time, automatic bool, by *string) (Block, error) {
-	if ip = net.ParseIP(ip).String(); !Blockable(ip) {
-		return Block{}, ErrInvalidIP
-	}
-	b := Block{IP: ip, Reason: Truncate(reason, 300), Automatic: automatic, BlockedBy: by, BlockedUntil: until}
-	err := db.QueryRow(ctx, `
-		INSERT INTO ip_blocks (ip, reason, automatic, blocked_by, blocked_until) VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (ip) DO UPDATE SET reason = $2, automatic = $3, blocked_by = $4, blocked_until = $5, created_at = now()
-		RETURNING created_at`, b.IP, b.Reason, automatic, by, until).Scan(&b.CreatedAt)
-	if err != nil {
-		return Block{}, fmt.Errorf("security: block: %w", err)
-	}
-	actorType := "system"
-	msg := "Address blocked automatically"
-	if by != nil {
-		actorType, msg = "user", "Address blocked"
-	}
-	return b, Log(ctx, db, Event{Category: CategoryAdmin, Event: "ip.block", Severity: SeverityHigh, Message: msg,
-		ActorID: by, ActorType: actorType, Details: map[string]any{"blockedIp": b.IP, "until": until.UTC().Format(time.RFC3339), "reason": b.Reason}})
+// ScanBlock reads a row of ip_blocks selected as BlockColumns.
+func ScanBlock(r pgx.Row) (Block, error) {
+	var b Block
+	return b, r.Scan(&b.IP, &b.Reason, &b.Automatic, &b.BlockedBy, &b.CreatedAt, &b.BlockedUntil)
 }
 
-// RemoveBlock lifts the block of ip and logs it. It reports whether there
-// was one.
-func RemoveBlock(ctx context.Context, db DB, ip string, by *string) (bool, error) {
-	tag, err := db.Exec(ctx, `DELETE FROM ip_blocks WHERE ip = $1`, ip)
-	if err != nil || tag.RowsAffected() == 0 {
-		return false, err
-	}
-	return true, Log(ctx, db, Event{Category: CategoryAdmin, Event: "ip.unblock", Severity: SeverityMedium, Message: "Address unblocked",
-		ActorID: by, ActorType: "user", Details: map[string]any{"blockedIp": ip}})
-}
+// BlockColumns are the ip_blocks columns ScanBlock reads.
+const BlockColumns = `ip, reason, automatic, blocked_by, created_at, blocked_until`
 
 // ActiveBlocks lists blocks that have not expired, newest first.
 func ActiveBlocks(ctx context.Context, db DB) ([]Block, error) {
-	rows, err := db.Query(ctx, `
-		SELECT ip, reason, automatic, blocked_by, created_at, blocked_until FROM ip_blocks
-		WHERE blocked_until > now() ORDER BY created_at DESC`)
+	rows, err := db.Query(ctx, `SELECT `+BlockColumns+` FROM ip_blocks WHERE blocked_until > now() ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Block, error) {
-		var b Block
-		return b, r.Scan(&b.IP, &b.Reason, &b.Automatic, &b.BlockedBy, &b.CreatedAt, &b.BlockedUntil)
-	})
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Block, error) { return ScanBlock(r) })
 }
 
 // PruneBlocks deletes expired blocks.

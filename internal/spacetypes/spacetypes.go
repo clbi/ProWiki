@@ -119,7 +119,7 @@ func Offered(disabled []string, superadmin bool) []Type {
 	out := All()
 	for i := range out {
 		out[i].Disabled = slices.Contains(disabled, out[i].Key)
-		out[i].Creatable = !out[i].Disabled || superadmin
+		out[i].Creatable = authz.MayCreateSpaceType(out[i].Key, disabled, superadmin)
 	}
 	return out
 }

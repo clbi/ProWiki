@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -47,6 +48,31 @@ func LookupSession(ctx context.Context, db identity.DB, token string, ttl time.D
 		return identity.User{}, err
 	}
 	return activeUser(ctx, db, userID)
+}
+
+// StillValid checks, without extending anything, that the credential that
+// authenticated r as p still does: the session or API token exists and has
+// not expired or been revoked, and the user is active. Long-lived
+// connections, such as page co-editing, call it now and then so signing
+// out, revoking a token or disabling the user also ends them. It returns
+// the user as they are now.
+func StillValid(ctx context.Context, db identity.DB, r *http.Request, p Principal) (identity.User, error) {
+	var ok bool
+	var err error
+	if p.TokenID != "" {
+		err = db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM api_tokens WHERE id = $1 AND revoked_at IS NULL
+			AND (expires_at IS NULL OR expires_at > now()))`, p.TokenID).Scan(&ok)
+	} else if c, cerr := r.Cookie(SessionCookie); cerr == nil && c.Value != "" {
+		err = db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sessions WHERE token_hash = $1 AND expires_at > now())`,
+			hashToken(c.Value)).Scan(&ok)
+	}
+	if err != nil {
+		return identity.User{}, err
+	}
+	if !ok {
+		return identity.User{}, ErrUnauthenticated
+	}
+	return activeUser(ctx, db, p.User.ID)
 }
 
 // DeleteSession ends a session. Unknown tokens are ignored.

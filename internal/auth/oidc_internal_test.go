@@ -49,3 +49,28 @@ func TestEmailVerified(t *testing.T) {
 		}
 	}
 }
+
+func TestEntraEmailVerified(t *testing.T) {
+	iss := "https://login.microsoftonline.com/tenant/v2.0"
+	for _, c := range []struct {
+		name  string
+		raw   map[string]any
+		trust bool
+		want  bool
+	}{
+		{"member, trusted", map[string]any{"iss": iss, "email": "a@example.com"}, true, true},
+		{"member, not trusted", map[string]any{"iss": iss, "email": "a@example.com"}, false, false},
+		{"xms_edov true wins over trust off", map[string]any{"iss": iss, "xms_edov": true}, false, true},
+		{"xms_edov false wins over trust on", map[string]any{"iss": iss, "xms_edov": false}, true, false},
+		{"xms_edov as string", map[string]any{"iss": iss, "xms_edov": "1"}, false, true},
+		{"guest by idp", map[string]any{"iss": iss, "idp": "https://sts.windows.net/other/"}, true, false},
+		{"microsoft account", map[string]any{"iss": iss, "idp": "live.com"}, true, false},
+		{"guest by acct", map[string]any{"iss": iss, "acct": float64(1)}, true, false},
+		{"guest by upn", map[string]any{"iss": iss, "upn": "bob_example.com#EXT#@tenant.onmicrosoft.com"}, true, false},
+		{"guest with verified domain", map[string]any{"iss": iss, "idp": "live.com", "xms_edov": true}, true, true},
+	} {
+		if got := entraEmailVerified(c.raw, c.trust); got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}
