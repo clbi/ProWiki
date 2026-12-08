@@ -6,7 +6,7 @@ import { type DragEvent, Fragment, useMemo, useState } from 'react'
 import { Avatar, CreateItem, PriorityIcon, TypeIcon } from '../components/ItemBits'
 import { ErrorText, Select } from '../components/ui'
 import { api, type Item, type ItemView } from '../lib/api'
-import { type BoardColumn, boardColumns, categoryLabel, groupByColumn, itemsQuery, itemTypesQuery, workflowsQuery } from '../lib/items'
+import { type BoardColumn, boardColumns, categoryLabel, groupByColumn, itemsChanged, itemsQuery, itemTypesQuery, workflowsQuery } from '../lib/items'
 import { useMe } from '../lib/session'
 import { SavedViews } from '../components/SavedViews'
 import { LabelList } from '../components/Labels'
@@ -101,8 +101,7 @@ export function Board({ spaceKey, canEdit, isAdmin = false }: { spaceKey: string
       if (ctx?.prev) qc.setQueryData(listQuery.queryKey, ctx.prev)
     },
     onSettled: (data) => {
-      qc.invalidateQueries({ queryKey: ['spaces', spaceKey, 'items'] })
-      if (data) qc.setQueryData(['items', data.item.key], data)
+      itemsChanged(qc, data)
     },
   })
 

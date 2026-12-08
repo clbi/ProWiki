@@ -6,7 +6,7 @@ import { type FormEvent, useMemo, useState } from 'react'
 import { Avatar, CreateItem, PriorityIcon, StatusPill, TypeIcon, UserPicker } from '../components/ItemBits'
 import { Button, ErrorText, Input, Select } from '../components/ui'
 import { api, type Item, type Priority, type UserRef } from '../lib/api'
-import { currentOrder, itemsQuery, itemTypesQuery, priorities, withOrder, workflowsQuery } from '../lib/items'
+import { currentOrder, itemsChanged, itemsQuery, itemTypesQuery, priorities, withOrder, workflowsQuery } from '../lib/items'
 import { ExportLinks } from '../components/ExportLinks'
 import { SavedViews } from '../components/SavedViews'
 import { LabelList } from '../components/Labels'
@@ -54,9 +54,7 @@ export function Items({ spaceKey, q, canCreate, isAdmin = false }: { spaceKey: s
     else next.add(key)
     setSelected(next)
   }
-  const refresh = () => {
-    qc.invalidateQueries({ queryKey: ['spaces', spaceKey, 'items'] })
-  }
+  const refresh = () => itemsChanged(qc)
   const inline = useMutation({
     mutationFn: ({ item, change }: { item: Item; change: { priority?: Priority; status?: string } }) =>
       change.status

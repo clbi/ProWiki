@@ -1,6 +1,7 @@
+import { QueryClient, type QueryKey } from '@tanstack/react-query'
 import { describe, expect, it } from 'vitest'
-import type { FieldDef, Item, Workflow } from './api'
-import { boardColumns, currentOrder, groupByColumn, missingRequired, withOrder } from './items'
+import type { FieldDef, Item, ItemView, Workflow } from './api'
+import { boardColumns, currentOrder, groupByColumn, itemsChanged, missingRequired, withOrder } from './items'
 
 const wf = (id: string, statuses: [string, Workflow['statuses'][number]['category'], number?][]): Workflow => ({
   id,
@@ -63,5 +64,36 @@ describe('missingRequired', () => {
   it('lists required fields without a value', () => {
     const fields = [field('role', true), field('purpose', true), field('notes', false), field('ok', true)]
     expect(missingRequired(fields, { purpose: null, ok: false }).map((f) => f.key)).toEqual(['role', 'purpose'])
+  })
+})
+
+describe('itemsChanged', () => {
+  it('stores the changed item and marks every item view stale, nothing else', async () => {
+    const qc = new QueryClient()
+    const keys: QueryKey[] = [
+      ['spaces', 'PAY', 'items', 'q', 500],
+      ['spaces', 'OPS', 'items', '', 500],
+      ['items', 'PAY-2'],
+      ['items', 'stats', 'PAY'],
+      ['timeline', 'PAY', ''],
+      ['risks', '', false],
+      ['ideas', ''],
+      ['wheel', 2026, ''],
+      ['activity', '', 20],
+      ['search', 'x'],
+      ['compliance'],
+      ['spaces', 'PAY'],
+      ['spaces', 'PAY', 'item-types'],
+      ['groups'],
+    ]
+    for (const k of keys) qc.setQueryData(k, {})
+    const view = { item: { key: 'PAY-1' } } as ItemView
+    qc.setQueryData(['items', 'PAY-1'], {})
+    await itemsChanged(qc, view)
+    const stale = (k: QueryKey) => qc.getQueryState(k)?.isInvalidated
+    expect(qc.getQueryData(['items', 'PAY-1'])).toEqual(view)
+    expect(stale(['items', 'PAY-1'])).toBe(false)
+    for (const k of keys.slice(0, 11)) expect(stale(k), JSON.stringify(k)).toBe(true)
+    for (const k of keys.slice(11)) expect(stale(k), JSON.stringify(k)).toBe(false)
   })
 })

@@ -11,7 +11,7 @@ import { Avatar, CreateItem, PriorityIcon, StatusPill, TypeIcon, UserPicker } fr
 import { Button, ErrorText, Input, Select } from '../components/ui'
 import { useUploader } from '../lib/attachments'
 import { api, type Comment, type Doc, type ExternalLink, type FieldDef, type HistoryEntry, type Item, type ItemView, type Priority } from '../lib/api'
-import { formatValue, itemQuery, itemTypesQuery, missingRequired, priorities } from '../lib/items'
+import { formatValue, itemQuery, itemsChanged, itemTypesQuery, missingRequired, priorities } from '../lib/items'
 import { useMe } from '../lib/session'
 import { ItemRestrictionsButton } from '../components/ItemRestrictions'
 import { ItemTracker } from '../components/ItemTracker'
@@ -35,10 +35,7 @@ export function ItemScreen({ spaceKey, itemKey }: { spaceKey: string; itemKey: s
   const qc = useQueryClient()
   const navigate = useNavigate()
 
-  const onView = (v: ItemView) => {
-    qc.setQueryData(itemQuery(itemKey).queryKey, v)
-    qc.invalidateQueries({ queryKey: ['spaces', spaceKey, 'items'] })
-  }
+  const onView = (v: ItemView) => itemsChanged(qc, v)
   const patch = useMutation({
     mutationFn: (body: Record<string, unknown>) => api<ItemView>(`/items/${itemKey}`, { method: 'PATCH', body: JSON.stringify(body) }),
     onSuccess: onView,
@@ -50,7 +47,8 @@ export function ItemScreen({ spaceKey, itemKey }: { spaceKey: string; itemKey: s
   const remove = useMutation({
     mutationFn: () => api(`/items/${itemKey}`, { method: 'DELETE' }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['spaces', spaceKey, 'items'] })
+      qc.removeQueries({ queryKey: itemQuery(itemKey).queryKey })
+      itemsChanged(qc)
       navigate({ to: '/spaces/$key/items', params: { key: spaceKey }, search: {} })
     },
   })
@@ -869,8 +867,7 @@ function Discovery({ view, spaceKey, onView }: { view: ItemView; spaceKey: strin
   const promote = useMutation({
     mutationFn: () => api<Item>(`/items/${item.key}/promote`, { method: 'POST', body: JSON.stringify({ type: chosen }) }),
     onSuccess: (created) => {
-      qc.invalidateQueries({ queryKey: ['spaces', spaceKey, 'items'] })
-      qc.invalidateQueries({ queryKey: ['ideas'] })
+      itemsChanged(qc)
       api<ItemView>(`/items/${item.key}`).then(onView)
       navigate({ to: '/spaces/$key/items/$itemKey', params: { key: created.spaceKey, itemKey: created.key } })
     },

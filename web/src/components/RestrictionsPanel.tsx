@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { useState } from 'react'
-import { api, type Group, type Restrictions, type RestrictionPrincipal, type User } from '../lib/api'
+import { api, type Restrictions, type RestrictionPrincipal } from '../lib/api'
 import { pageQuery } from '../lib/pages'
 import { ErrorText, Input, Select } from './ui'
+import { userSearchQuery } from '../lib/users'
+import { groupsQuery } from '../lib/groups'
 
 /** Edit who may view and edit a page. Restrictions are inherited by child pages. */
 export function RestrictionsPanel({ pageId, onClose }: { pageId: string; onClose: () => void }) {
@@ -64,12 +66,8 @@ export function RestrictionsPanel({ pageId, onClose }: { pageId: string; onClose
 export function AddPrincipal({ kind, onAdd }: { kind: string; onAdd: (p: RestrictionPrincipal) => void }) {
   const [type, setType] = useState<'user' | 'group'>('user')
   const [q, setQ] = useState('')
-  const users = useQuery({
-    queryKey: ['users', q],
-    queryFn: () => api<{ users: User[] }>(`/users?q=${encodeURIComponent(q)}`),
-    enabled: type === 'user' && q.length >= 2,
-  })
-  const groups = useQuery({ queryKey: ['groups'], queryFn: () => api<{ groups: Group[] }>('/groups'), enabled: type === 'group' })
+  const users = useQuery({ ...userSearchQuery(q), enabled: type === 'user' && q.length >= 2 })
+  const groups = useQuery({ ...groupsQuery, enabled: type === 'group' })
 
   return (
     <div className="mt-2 flex gap-2">

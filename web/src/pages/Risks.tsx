@@ -10,6 +10,7 @@ import { api, type RiskMatrix, type RiskRow } from '../lib/api'
 import { matrixProblem, resizeMatrix, riskMatrixSettingsQuery, riskRegisterQuery, treatmentLabel } from '../lib/risks'
 import { spacesQuery } from '../lib/spaces'
 import { ExportLinks } from '../components/ExportLinks'
+import { itemsChanged } from '../lib/items'
 
 export type RisksView = 'register' | 'matrix'
 
@@ -215,8 +216,7 @@ function MatrixForm({ initial, canEdit }: { initial: RiskMatrix; canEdit: boolea
     mutationFn: () => api<{ matrix: RiskMatrix; canEdit: boolean }>('/risk-matrix', { method: 'PUT', body: JSON.stringify(m) }),
     onSuccess: (r) => {
       qc.setQueryData(riskMatrixSettingsQuery.queryKey, r)
-      qc.invalidateQueries({ queryKey: ['risks'] })
-      qc.invalidateQueries({ queryKey: ['items'] })
+      itemsChanged(qc)
       setSaved(true)
     },
   })

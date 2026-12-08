@@ -3,7 +3,7 @@ import clsx from 'clsx'
 import { CircleAlert, CircleCheck, CircleX, Hourglass } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { api, type ItemView, type RiskInput, type RiskLevel, type RiskMatrix, type RiskView, type Treatment } from '../lib/api'
-import { itemQuery } from '../lib/items'
+import { itemQuery, itemsChanged } from '../lib/items'
 import { inputOf, levelFor, levelStyle, requestsAcceptance, riskMatrixQuery, scoreOf, treatments } from '../lib/risks'
 import { Avatar, UserPicker } from './ItemBits'
 import { Button, ErrorText, Input, Select } from './ui'
@@ -206,8 +206,8 @@ export function RiskAssessment({ view }: { view: ItemView }) {
   const itemKey = view.item.key
   const risk = view.risk
   const onRisk = (r: RiskView) => {
-    qc.setQueryData(itemQuery(itemKey).queryKey, (v) => (v ? { ...v, risk: r } : v))
-    qc.invalidateQueries({ queryKey: ['risks'] })
+    const v = qc.getQueryData(itemQuery(itemKey).queryKey)
+    itemsChanged(qc, v ? { ...v, risk: r } : undefined)
   }
   const save = useMutation({
     mutationFn: (body: RiskInput) => api<RiskView>(`/items/${itemKey}/risk`, { method: 'PUT', body: JSON.stringify(body) }),

@@ -1,4 +1,4 @@
-import { queryOptions } from '@tanstack/react-query'
+import { type QueryClient, queryOptions } from '@tanstack/react-query'
 import { api, type FieldDef, type Item, type ItemType, type ItemView, type Priority, type StatusCategory, type Workflow } from './api'
 
 export const itemTypesQuery = (spaceKey: string) =>
@@ -23,6 +23,25 @@ export const itemsQuery = (spaceKey: string, q: string, limit = 500) =>
 
 export const itemQuery = (key: string) =>
   queryOptions({ queryKey: ['items', key], queryFn: () => api<ItemView>(`/items/${key}`) })
+
+/** Top-level query keys of views built from items besides item lists: they go stale whenever an item changes. */
+const itemDerived = new Set(['items', 'timeline', 'risks', 'ideas', 'wheel', 'activity', 'search', 'compliance'])
+
+/**
+ * Call after any item change (create, edit, move, delete, risk assessment). It stores the
+ * changed item's new view when there is one, and marks every list, board, count, timeline,
+ * register and feed that shows items as stale, so no page keeps showing the old item.
+ */
+export function itemsChanged(qc: QueryClient, changed?: ItemView): Promise<void> {
+  const own = changed ? itemQuery(changed.item.key).queryKey : undefined
+  if (changed && own) qc.setQueryData(own, changed)
+  return qc.invalidateQueries({
+    predicate: ({ queryKey: k }) => {
+      if (own && k.length === own.length && k[0] === own[0] && k[1] === own[1]) return false
+      return (k[0] === 'spaces' && k[2] === 'items') || itemDerived.has(String(k[0]))
+    },
+  })
+}
 
 export const priorities: Priority[] = ['highest', 'high', 'medium', 'low', 'lowest']
 
