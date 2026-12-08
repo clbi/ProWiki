@@ -1232,6 +1232,28 @@ export type Scoring = {
   matrixY?: string
 }
 
+export type SecurityCategory = 'attack' | 'auth' | 'upload' | 'access' | 'admin'
+
+export type SecurityEvent = {
+  id: number
+  occurredAt: string
+  category: SecurityCategory
+  /** e.g. input.xss, upload.executable, auth.login_failed, user.role_change */
+  event: string
+  severity: SecuritySeverity
+  message: string
+  actor: UserRef | null
+  actorType: string
+  ip: string
+  userAgent: string
+  method: string
+  path: string
+  requestId: string
+  details: Record<string, unknown>
+}
+
+export type SecuritySeverity = 'info' | 'low' | 'medium' | 'high'
+
 export type Space = {
   id: string
   key: string

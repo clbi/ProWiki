@@ -35,6 +35,7 @@ import { Import } from './pages/Import'
 import { Report } from './pages/Report'
 import { CrmActivities, CrmContacts, CrmContactScreen, CrmDeals, CrmDealScreen, CrmOrganizations, CrmOrganizationScreen, CrmPipeline, CrmStages } from './pages/Crm'
 import { CrmAccess } from './pages/CrmAccess'
+import { SecurityLog } from './pages/SecurityLog'
 import { CrmGate } from './components/CrmBits'
 import { meQuery } from './lib/session'
 import { spaceQuery } from './lib/spaces'
@@ -354,9 +355,10 @@ const crmContactRoute = createRoute({
 const crmActivitiesRoute = createRoute({ getParentRoute: () => appRoute, path: '/crm/activities', component: () => <CrmGate><CrmActivities /></CrmGate> })
 const crmStagesRoute = createRoute({ getParentRoute: () => appRoute, path: '/crm/stages', component: () => <CrmGate><CrmStages /></CrmGate> })
 const crmAccessRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/crm', component: CrmAccess })
+const securityLogRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/security', component: SecurityLog })
 const notificationSettingsRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/notifications', component: NotificationSettings })
 
-export const routeTree = rootRoute.addChildren([loginRoute, setPasswordRoute, forgotPasswordRoute, oauthAuthorizeRoute, appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, risksRoute, controlsRoute, wheelRoute, timelineRoute, searchRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, registerRoute, faqRoute, contractsRoute, spaceControlsRoute, soaRoute, recurringRoute, spaceTimelineRoute, settingsRoute]), tokensRoute, aiSettingsRoute, systemSettingsRoute, notificationSettingsRoute, usersRoute, importRoute, accountRoute, reportRoute, crmRoute, crmDealsRoute, crmDealRoute, crmOrgsRoute, crmOrgRoute, crmContactsRoute, crmContactRoute, crmActivitiesRoute, crmStagesRoute, crmAccessRoute])])
+export const routeTree = rootRoute.addChildren([loginRoute, setPasswordRoute, forgotPasswordRoute, oauthAuthorizeRoute, appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, risksRoute, controlsRoute, wheelRoute, timelineRoute, searchRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, registerRoute, faqRoute, contractsRoute, spaceControlsRoute, soaRoute, recurringRoute, spaceTimelineRoute, settingsRoute]), tokensRoute, aiSettingsRoute, systemSettingsRoute, notificationSettingsRoute, usersRoute, importRoute, accountRoute, reportRoute, crmRoute, crmDealsRoute, crmDealRoute, crmOrgsRoute, crmOrgRoute, crmContactsRoute, crmContactRoute, crmActivitiesRoute, crmStagesRoute, crmAccessRoute, securityLogRoute])])
 
 export function createAppRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient } })
