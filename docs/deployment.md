@@ -266,7 +266,14 @@ replica turn on session affinity (sticky sessions) for the Ingress, or people
 on different replicas edit the page separately and the second save gets a
 conflict message.
 
-### Azure Container Apps, AWS App Runner, Fly.io and similar
+### Azure Container Apps
+
+[`deploy/azure/`](../deploy/azure/) has Bicep templates for Container Apps,
+PostgreSQL Flexible Server, Key Vault, Azure Files and Log Analytics, and
+`.github/workflows/azure-deploy.yml` deploys them on every merge to `main`.
+Step-by-step guide (Swedish), including a cost estimate: [azure.md](azure.md).
+
+### AWS App Runner and similar
 
 Use the image, set the environment variables as secrets, expose port 8080 and
 use `/readyz` as the health check.
