@@ -61,9 +61,6 @@ lands:
   with its own CRM roles to a space type ([14-crm.md](14-crm.md)).
 - **Theming and branding**: organisation logo, colours and name in the UI
   ([02-system-settings.md](02-system-settings.md), section *Branding*).
-- **Security log**: a log of security events such as sign-ins and failed
-  attempts ([17-platform-and-operations.md](17-platform-and-operations.md),
-  section *Security log*).
 
 ## Keeping this up to date
 

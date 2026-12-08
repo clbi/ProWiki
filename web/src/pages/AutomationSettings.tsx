@@ -153,9 +153,11 @@ function RuleForm({ spaceKey, initial, triggers, onDone }: { spaceKey: string; i
   const save = useMutation({
     mutationFn: () => {
       const actions = r.actions.map((a, i) => (a.type === 'update' ? { ...a, patch: JSON.parse(patchText[i] ?? JSON.stringify(a.patch ?? {})) } : a))
+      // The server sets id and the timestamps; a new rule has empty ones, which don't parse as times.
+      const { id: _id, createdAt: _created, updatedAt: _updated, ...rule } = r
       return api(isNew ? `/spaces/${spaceKey}/automation/rules` : `/spaces/${spaceKey}/automation/rules/${initial.id}`, {
         method: isNew ? 'POST' : 'PUT',
-        body: JSON.stringify({ ...r, actions }),
+        body: JSON.stringify({ ...rule, actions }),
       })
     },
     onSuccess: () => {
