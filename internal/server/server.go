@@ -195,6 +195,9 @@ func New(d Deps) http.Handler {
 			emailEnabledStatic: d.EmailEnabled && d.System == nil, storage: d.Storage, backupSvc: d.Backups, attachments: d.Attachments, version: d.Version,
 			newProvider: d.AIProvider, mux: mux, mailer: d.Mailer, blocks: blocks,
 			graphSync: d.GraphSync, importer: &importer.Service{Pool: d.Pool, Log: d.Log, AllowPrivate: d.WebhookAllowPrivate}}
+		if a.backupSvc == nil {
+			a.backupSvc = &backup.Service{Pool: d.Pool, Files: a.storageFiles(), Sys: sys, Log: d.Log, Version: d.Version}
+		}
 		a.identityRoutes(mux)
 		a.trackers = d.Trackers
 		if a.trackers == nil {
@@ -266,6 +269,9 @@ func New(d Deps) http.Handler {
 	if d.Auth != nil {
 		d.Auth.Routes(mux)
 		root = d.Auth.Middleware(inner)
+		if d.Pool != nil {
+			root = blockBeforeAuth(blocks)(root)
+		}
 	}
 	if oauth != nil {
 		oauth, scimHandler = guard(oauth), guard(scimHandler)

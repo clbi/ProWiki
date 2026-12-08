@@ -174,6 +174,7 @@ Feature: Encrypted backups
   @SYS-040
   Scenario: A failed backup is reported
     When a backup fails, such as because the storage cannot be reached
+    Or a backup makes no progress for ten minutes, such as when the server restarts or a storage call hangs
     Then every superadmin gets a notification, and an email if they want instant email
     And the failure is in the backup history and the security log
 
@@ -182,6 +183,12 @@ Feature: Encrypted backups
     Given backups go to the server folder
     When I try to remove the server folder's settings
     Then I am told that backups need it
+
+  @SYS-042
+  Scenario: Backup settings from the environment
+    Given PROWIKI_BACKUP_TARGET is set, with the passphrase and optionally the schedule, hour and number to keep
+    Then the backup settings are locked in the app to those values
+    And PROWIKI_BACKUP_PASSPHRASE on its own leaves the saved settings alone and is only used to restore
 ```
 
 ## Branding
@@ -191,10 +198,20 @@ Feature: Theming and branding
   As an organisation
   I want ProWiki to show our name, logo and colours
 
-  @SYS-020 @in-progress
-  Scenario: Organisation branding
-    # Being built in a parallel pull request. Update this scenario when it lands.
+  @SYS-020
+  Scenario: Organisation name and logo
     Given I am a superadmin
-    When I set the organisation name, logo and accent colour
-    Then every user sees them in the app shell and on the sign-in page
+    When I set the app name (at most 40 characters) and upload a logo (PNG, JPEG, GIF, WebP or SVG, at most 512 KB)
+    Then every user sees them in the app shell, on the sign-in page and in the browser tab
+    And PROWIKI_APP_NAME and PROWIKI_LOGO_FILE lock them like other system settings
+
+  @SYS-043
+  Scenario: Organisation accent colour
+    Given I am a superadmin
+    When I choose an accent colour under Name, logo and colour
+    Then the page previews it before I save
+    And once saved the app shell, buttons, links and highlights take its hue for every user, also on the sign-in page
+    And their lightness stays as in the default theme so text keeps its contrast
+    And very strong colours are toned down and "Use the default colour" brings the petrol theme back
+    And PROWIKI_ACCENT_COLOR (#rrggbb) locks the setting like other system settings
 ```

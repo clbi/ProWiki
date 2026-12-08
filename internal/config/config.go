@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Config holds all runtime configuration.
@@ -50,6 +51,8 @@ type Config struct {
 
 	// AppName replaces ProWiki as the name shown in the app.
 	AppName string
+	// AccentColor replaces the default petrol accent, as #rrggbb.
+	AccentColor string
 	// Logo is a custom logo image read from PROWIKI_LOGO_FILE, of LogoType.
 	Logo     []byte
 	LogoType string
@@ -244,30 +247,50 @@ func load(getenv func(string) string) (Config, error) {
 // BackupSchedules are the accepted backup schedules: daily or one weekday.
 var BackupSchedules = []string{"daily", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"}
 
+// Backup defaults and limits, shared with the in-app setting.
+const (
+	DefaultBackupSchedule = "daily"
+	DefaultBackupHour     = 2
+	DefaultBackupKeep     = 14
+	MinBackupPassphrase   = 16
+)
+
+// ValidBackupTarget reports whether target names a storage backups can go
+// to; empty turns backups off. The names are attachment storage backends.
+func ValidBackupTarget(target string) bool {
+	return slices.Contains([]string{"", "local", "s3", "sharepoint"}, target)
+}
+
 func loadBackup(c *Config, getenv func(string) string) error {
 	c.BackupTarget = strings.ToLower(strings.TrimSpace(getenv("PROWIKI_BACKUP_TARGET")))
-	switch c.BackupTarget {
-	case "", "local", "s3", "sharepoint":
-	default:
+	if !ValidBackupTarget(c.BackupTarget) {
 		return fmt.Errorf("PROWIKI_BACKUP_TARGET must be local, s3 or sharepoint")
 	}
-	c.BackupSchedule = strings.ToLower(strings.TrimSpace(valueOr(getenv("PROWIKI_BACKUP_SCHEDULE"), "daily")))
+	if c.BackupTarget == "" {
+		for _, name := range []string{"PROWIKI_BACKUP_SCHEDULE", "PROWIKI_BACKUP_HOUR", "PROWIKI_BACKUP_KEEP"} {
+			if getenv(name) != "" {
+				return fmt.Errorf("%s only applies with PROWIKI_BACKUP_TARGET; set both, or neither to manage backups in the app", name)
+			}
+		}
+	}
+	c.BackupSchedule = strings.ToLower(strings.TrimSpace(valueOr(getenv("PROWIKI_BACKUP_SCHEDULE"), DefaultBackupSchedule)))
 	if !slices.Contains(BackupSchedules, c.BackupSchedule) {
 		return fmt.Errorf("PROWIKI_BACKUP_SCHEDULE must be daily or a weekday such as sunday")
 	}
-	hour, err := strconv.Atoi(valueOr(getenv("PROWIKI_BACKUP_HOUR"), "2"))
+	hour, err := strconv.Atoi(valueOr(getenv("PROWIKI_BACKUP_HOUR"), strconv.Itoa(DefaultBackupHour)))
 	if err != nil || hour < 0 || hour > 23 {
 		return fmt.Errorf("PROWIKI_BACKUP_HOUR must be 0 to 23")
 	}
 	c.BackupHour = hour
-	keep, err := strconv.Atoi(valueOr(getenv("PROWIKI_BACKUP_KEEP"), "14"))
+	keep, err := strconv.Atoi(valueOr(getenv("PROWIKI_BACKUP_KEEP"), strconv.Itoa(DefaultBackupKeep)))
 	if err != nil || keep < 1 || keep > 1000 {
 		return fmt.Errorf("PROWIKI_BACKUP_KEEP must be 1 to 1000")
 	}
 	c.BackupKeep = keep
+	// Without a target the passphrase is only used to restore.
 	c.BackupPassphrase = getenv("PROWIKI_BACKUP_PASSPHRASE")
-	if c.BackupTarget != "" && len(c.BackupPassphrase) < 16 {
-		return fmt.Errorf("PROWIKI_BACKUP_PASSPHRASE of at least 16 characters is required when PROWIKI_BACKUP_TARGET is set")
+	if c.BackupTarget != "" && utf8.RuneCountInString(c.BackupPassphrase) < MinBackupPassphrase {
+		return fmt.Errorf("PROWIKI_BACKUP_PASSPHRASE of at least %d characters is required when PROWIKI_BACKUP_TARGET is set", MinBackupPassphrase)
 	}
 	return nil
 }
@@ -397,22 +420,45 @@ func NormalizeProvider(p OIDCProvider) (OIDCProvider, error) {
 	return p, nil
 }
 
-// logoTypes maps logo file extensions to their content type.
-var logoTypes = map[string]string{
+// Branding limits, shared with the in-app setting.
+const (
+	MaxAppNameLength = 40        // characters
+	MaxLogoBytes     = 512 << 10 // bytes
+)
+
+// ValidAccentColor reports whether c is a #rrggbb colour.
+func ValidAccentColor(c string) bool {
+	if len(c) != 7 || c[0] != '#' {
+		return false
+	}
+	for _, r := range c[1:] {
+		if !strings.ContainsRune("0123456789abcdefABCDEF", r) {
+			return false
+		}
+	}
+	return true
+}
+
+// LogoTypes maps logo file extensions to their content type.
+var LogoTypes = map[string]string{
 	".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
 }
 
 func loadBranding(c *Config, getenv func(string) string, readFile func(string) ([]byte, error)) error {
 	c.AppName = strings.TrimSpace(getenv("PROWIKI_APP_NAME"))
-	if len([]rune(c.AppName)) > 40 {
-		return fmt.Errorf("PROWIKI_APP_NAME can be at most 40 characters")
+	if utf8.RuneCountInString(c.AppName) > MaxAppNameLength {
+		return fmt.Errorf("PROWIKI_APP_NAME can be at most %d characters", MaxAppNameLength)
+	}
+	c.AccentColor = strings.ToLower(strings.TrimSpace(getenv("PROWIKI_ACCENT_COLOR")))
+	if c.AccentColor != "" && !ValidAccentColor(c.AccentColor) {
+		return fmt.Errorf("PROWIKI_ACCENT_COLOR must be a colour like #1f6f8b")
 	}
 	file := strings.TrimSpace(getenv("PROWIKI_LOGO_FILE"))
 	if file == "" {
 		return nil
 	}
 	ext := strings.ToLower(file[strings.LastIndex(file, ".")+1:])
-	ct, ok := logoTypes["."+ext]
+	ct, ok := LogoTypes["."+ext]
 	if !ok || !strings.Contains(file, ".") {
 		return fmt.Errorf("PROWIKI_LOGO_FILE must be a .png, .jpg, .gif, .webp or .svg file")
 	}
@@ -420,7 +466,7 @@ func loadBranding(c *Config, getenv func(string) string, readFile func(string) (
 	if err != nil {
 		return fmt.Errorf("PROWIKI_LOGO_FILE: %w", err)
 	}
-	if len(data) == 0 || len(data) > 512<<10 {
+	if len(data) == 0 || len(data) > MaxLogoBytes {
 		return fmt.Errorf("PROWIKI_LOGO_FILE must be an image of at most 512 KB")
 	}
 	c.Logo, c.LogoType = data, ct

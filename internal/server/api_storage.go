@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -61,16 +62,16 @@ var backendNames = map[string]string{
 }
 
 // storageStillUsed explains why a patch may not remove a backend's
-// settings: files in it would no longer open.
+// settings or point it elsewhere: files in it would no longer open.
 func (a *api) storageStillUsed(ctx context.Context, p sysconfig.Patch) string {
-	off := p.TurnsOff()
+	off := p.Relocates(a.sys.Current())
 	if len(off) == 0 {
 		return ""
 	}
 	counts := a.fileCounts(ctx)
 	for _, b := range off {
 		if n := counts[b]; n > 0 {
-			return fmt.Sprintf("%d attachments are stored in %s; move them to another storage first, or they would no longer open", n, backendNames[b])
+			return fmt.Sprintf("%d attachments are stored in %s; move them to another storage before removing or moving it, or they would no longer open", n, backendNames[b])
 		}
 	}
 	return ""
@@ -94,13 +95,13 @@ func (a *api) handleCheckS3(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &body) {
 		return
 	}
-	cfg := sysconfig.S3{Bucket: strings.TrimSpace(body.Bucket), Endpoint: strings.TrimSpace(body.Endpoint), Region: strings.TrimSpace(body.Region),
-		AccessKeyID: strings.TrimSpace(body.AccessKeyID), PathStyle: body.PathStyle, Prefix: strings.TrimSpace(body.Prefix)}
-	if cfg.Region == "" {
-		cfg.Region = "us-east-1"
+	cfg, err := sysconfig.ValidS3(body)
+	if err == nil && cfg.Bucket == "" {
+		err = errors.New("enter the bucket")
 	}
-	if cfg.Endpoint == "" {
-		cfg.Endpoint = "https://s3." + cfg.Region + ".amazonaws.com"
+	if err != nil {
+		checkResult(w, errors.New(sysconfig.Message(err)))
+		return
 	}
 	if body.SecretAccessKey != nil {
 		cfg.SecretAccessKey = *body.SecretAccessKey

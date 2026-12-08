@@ -40,6 +40,26 @@ func TestCRMErasure(t *testing.T) {
 	root.do("POST", base+"/activities", `{"kind":"note","subject":"Private chat","notes":"About her family","contactId":"`+lena.ID+`"}`, &own)
 	root.do("POST", base+"/activities", `{"kind":"call","subject":"Demo with Lena Ek","dealId":"`+deal.ID+`","contactId":"`+lena.ID+`"}`, &shared)
 
+	// Entries from before CRM spaces have no space; a deal's audit entry
+	// can spell her phone number differently; an assistant run that used
+	// the CRM can name her.
+	for _, q := range []struct {
+		space any
+		after string
+	}{
+		{nil, `{"title":"Fleet tracking for Lena  Ek"}`},
+		{nil, `{"notes":"Ring +46-70-1234567"}`},
+	} {
+		if _, err := pool.Exec(ctx, `INSERT INTO audit_log (actor_type, source, action, object_type, object_id, space_id, after)
+			VALUES ('system', 'system', 'crm.deal.update', 'crm_deal', $1, $2, $3)`, deal.ID, q.space, q.after); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO ai_runs (provider, model, status, prompt, tool_calls)
+		VALUES ('test', 'test', 'completed', 'Draft a mail to Lena Ek', '[{"name":"crm_get_contact","input":{"email":"lena@nordic.example"}}]')`); err != nil {
+		t.Fatal(err)
+	}
+
 	// Only space admins erase, and a case reference is required.
 	if code := editor.do("GET", base+"/contacts/"+lena.ID+"/erasure", "", nil); code != http.StatusForbidden {
 		t.Fatalf("editor previews: %d", code)
@@ -60,8 +80,8 @@ func TestCRMErasure(t *testing.T) {
 		t.Fatalf("preview: %d", code)
 	}
 	// 1 own activity; deal + shared activity links; deal, shared activity,
-	// org notes and Kim's notes hold her name.
-	if preview.ActivitiesDeleted != 1 || preview.LinksRemoved != 2 || preview.TextsScrubbed != 4 || preview.AuditEntriesRedacted < 7 {
+	// org notes, Kim's notes and the assistant run hold her name.
+	if preview.ActivitiesDeleted != 1 || preview.LinksRemoved != 2 || preview.TextsScrubbed != 5 || preview.AuditEntriesRedacted < 9 {
 		t.Fatalf("preview: %+v", preview)
 	}
 
@@ -104,7 +124,7 @@ func TestCRMErasure(t *testing.T) {
 	}
 
 	// Nothing about her is left in the database, the audit log included.
-	for _, needle := range []string{"Lena", "lena@", "123 45 67", "golf", "her family", "CFO"} {
+	for _, needle := range []string{"Lena", "lena@", "123 45 67", "70-1234567", "golf", "her family", "CFO"} {
 		var hits int
 		if err := pool.QueryRow(ctx, `SELECT
 				(SELECT count(*) FROM audit_log WHERE before::text ILIKE $1 OR after::text ILIKE $1 OR metadata::text ILIKE $1) +
@@ -112,6 +132,7 @@ func TestCRMErasure(t *testing.T) {
 				(SELECT count(*) FROM crm_activities WHERE subject ILIKE $1 OR notes ILIKE $1) +
 				(SELECT count(*) FROM crm_contacts WHERE name ILIKE $1 OR notes ILIKE $1 OR email ILIKE $1) +
 				(SELECT count(*) FROM crm_organizations WHERE notes ILIKE $1) +
+				(SELECT count(*) FROM ai_runs WHERE prompt ILIKE $1 OR tool_calls::text ILIKE $1) +
 				(SELECT count(*) FROM security_events WHERE details::text ILIKE $1)`, "%"+needle+"%").Scan(&hits); err != nil {
 			t.Fatal(err)
 		}

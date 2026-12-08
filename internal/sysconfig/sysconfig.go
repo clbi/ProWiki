@@ -82,6 +82,8 @@ func (sp SharePoint) Configured() bool { return sp.SiteURL != "" || sp.DriveID !
 type Values struct {
 	// AppName replaces ProWiki as the name shown in the app; see Name.
 	AppName string `json:"appName"`
+	// AccentColor replaces the default petrol accent, as #rrggbb; see Accent.
+	AccentColor string `json:"accentColor"`
 	// Logo is a custom logo image as a data URL; empty shows the default.
 	Logo string `json:"-"`
 
@@ -288,6 +290,7 @@ func Static(v Values) *Store {
 func FromConfig(cfg config.Config) Values {
 	v := Values{
 		AppName:                cfg.AppName,
+		AccentColor:            cfg.AccentColor,
 		DefaultRole:            cfg.DefaultRole,
 		MembersCanCreateSpaces: cfg.MembersCanCreateSpaces,
 		DisabledSpaceTypes:     cfg.DisabledSpaceTypes,
@@ -445,6 +448,12 @@ type S3Patch struct {
 // ErrInvalid wraps validation errors; the message is safe to show.
 var ErrInvalid = errors.New("invalid settings")
 
+// Message returns the part of a validation error to show a person,
+// without the ErrInvalid prefix.
+func Message(err error) string {
+	return strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": ")
+}
+
 func invalid(format string, a ...any) error {
 	return fmt.Errorf("%w: "+format, append([]any{ErrInvalid}, a...)...)
 }
@@ -577,10 +586,14 @@ func (s *Store) mutate(ctx context.Context, db identity.DB, userID string, fn fu
 		st.Providers = nil
 	}
 	prev := s.stored
-	// A change may not break attachment storage; settings that were broken
-	// before (such as by environment variables) do not block other changes.
-	brokenBefore := s.Current().StorageProblem() != nil
-	backupBrokenBefore := s.Current().BackupProblem() != nil
+	// A change may not break attachment storage or backups (such as by
+	// removing the storage they go to); settings that were broken before
+	// (such as by environment variables) do not block other changes.
+	guards := []func(Values) error{Values.StorageProblem, Values.BackupProblem}
+	brokenBefore := make([]bool, len(guards))
+	for i, problem := range guards {
+		brokenBefore[i] = problem(s.Current()) != nil
+	}
 	if err := s.apply(st); err != nil && s.log != nil {
 		// A secret saved under another PROWIKI_SECRET_KEY cannot be read;
 		// that must not block fixing the settings.
@@ -590,14 +603,11 @@ func (s *Store) mutate(ctx context.Context, db identity.DB, userID string, fn fu
 		_ = s.apply(prev)
 		return Values{}, invalid("add an identity provider before turning password sign-in off, so people can still sign in")
 	}
-	if err := s.Current().StorageProblem(); err != nil && !brokenBefore {
-		_ = s.apply(prev)
-		return Values{}, err
-	}
-	// Nor may it break backups, such as by removing the storage they go to.
-	if err := s.Current().BackupProblem(); err != nil && !backupBrokenBefore {
-		_ = s.apply(prev)
-		return Values{}, err
+	for i, problem := range guards {
+		if err := problem(s.Current()); err != nil && !brokenBefore[i] {
+			_ = s.apply(prev)
+			return Values{}, err
+		}
 	}
 	raw, err := json.Marshal(st)
 	if err == nil {
@@ -740,7 +750,8 @@ func ValidSharePoint(p SharePointPatch) (SharePoint, error) {
 	return m, nil
 }
 
-func validS3(p S3Patch) (S3, error) {
+// ValidS3 checks S3 settings and fills in the default region and endpoint.
+func ValidS3(p S3Patch) (S3, error) {
 	m := S3{Bucket: strings.TrimSpace(p.Bucket), Endpoint: strings.TrimRight(strings.TrimSpace(p.Endpoint), "/"), Region: strings.TrimSpace(p.Region),
 		AccessKeyID: strings.TrimSpace(p.AccessKeyID), PathStyle: p.PathStyle, Prefix: strings.TrimSpace(p.Prefix)}
 	if m.Bucket == "" {

@@ -102,7 +102,9 @@ type systemSettingsView struct {
 	// AppName is the name shown in the app; empty means the default.
 	AppName string `json:"appName"`
 	// LogoURL is where the custom logo is served; empty when none is set.
-	LogoURL                string         `json:"logoUrl"`
+	LogoURL string `json:"logoUrl"`
+	// AccentColor is the accent colour as #rrggbb; empty means the default.
+	AccentColor            string         `json:"accentColor"`
 	DefaultRole            string         `json:"defaultRole"`
 	MembersCanCreateSpaces bool           `json:"membersCanCreateSpaces"`
 	DisabledSpaceTypes     []string       `json:"disabledSpaceTypes"`
@@ -134,7 +136,7 @@ func (a *api) systemSettingsView(ctx context.Context) systemSettingsView {
 	v := a.sys.Current()
 	counts := a.fileCounts(ctx)
 	out := systemSettingsView{
-		AppName: v.AppName, LogoURL: logoURL(v),
+		AppName: v.AppName, LogoURL: logoURL(v), AccentColor: v.Accent(),
 		DefaultRole: v.DefaultRole, MembersCanCreateSpaces: v.MembersCanCreateSpaces, DisabledSpaceTypes: nonNil(v.DisabledSpaceTypes), SessionTTLMinutes: v.SessionTTLMinutes,
 		AttachmentMaxMB: v.AttachmentMaxMB, DigestHour: v.DigestHour,
 		SMTP: systemSMTPView{Host: v.SMTP.Host, Port: v.SMTP.Port, Username: v.SMTP.Username, From: v.SMTP.From, TLS: v.SMTP.TLS,
@@ -182,11 +184,11 @@ func logoURL(v sysconfig.Values) string {
 	return ""
 }
 
-// handleBranding returns the app name and logo for every page, also before
+// handleBranding returns the app name, logo and accent colour for every page, also before
 // sign-in.
 func (a *api) handleBranding(w http.ResponseWriter, r *http.Request) {
 	v := a.sys.Current()
-	httpx.WriteJSON(w, http.StatusOK, map[string]string{"name": v.Name(), "logoUrl": logoURL(v)})
+	httpx.WriteJSON(w, http.StatusOK, map[string]string{"name": v.Name(), "logoUrl": logoURL(v), "accentColor": v.Accent()})
 }
 
 // defaultLogo is the logo shown until a custom one is set, the same as
@@ -255,7 +257,7 @@ func (a *api) handleSetSystemSettings(w http.ResponseWriter, r *http.Request) {
 func (a *api) systemSettingsResult(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, sysconfig.ErrInvalid):
-		httpx.WriteError(w, http.StatusBadRequest, "invalid", strings.TrimPrefix(err.Error(), sysconfig.ErrInvalid.Error()+": "))
+		httpx.WriteError(w, http.StatusBadRequest, "invalid", sysconfig.Message(err))
 	case errors.Is(err, sysconfig.ErrNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "no such identity provider")
 	case err != nil:

@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/clbi/prowiki/internal/attachments"
 	"github.com/clbi/prowiki/internal/auth"
 	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/identity"
@@ -158,10 +159,11 @@ func InputOf(c Control) Input {
 	return in
 }
 
-// Delete removes the control.
-func (o Opened) Delete(ctx context.Context, tx pgx.Tx) error {
+// Delete removes the control. It returns its evidence files kept outside
+// Postgres, to purge after commit.
+func (o Opened) Delete(ctx context.Context, tx pgx.Tx) ([]attachments.Object, error) {
 	if !o.CanEdit() {
-		return denied(o.SpaceKey)
+		return nil, denied(o.SpaceKey)
 	}
 	return Delete(ctx, tx, o.Control)
 }

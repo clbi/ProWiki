@@ -121,7 +121,7 @@ func run() error {
 			return err
 		}
 	}
-	if err := spacetypes.SeedMissingKits(ctx, pool); err != nil {
+	if err := spacetypes.SeedMigratedCRMKits(ctx, pool); err != nil {
 		log.Warn("could not seed workflows for CRM spaces", "error", err)
 	}
 	// System settings: environment values, overridden by what superadmins

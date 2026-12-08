@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import clsx from 'clsx'
+import { applyAccent } from '../lib/accent'
 import { useBranding } from '../lib/branding'
 
 /** The app's logo and name, as set in the system settings. */
@@ -17,9 +18,10 @@ export function AppLogo({ size = 'md', className }: { size?: 'sm' | 'md' | 'lg';
   )
 }
 
-/** Keeps the browser tab's title and icon in step with the app name and logo. */
+/** Keeps the browser tab's title and icon and the accent colour in step with the system settings. */
 export function BrandingHead() {
-  const { name, logo } = useBranding()
+  const { name, logo, accent } = useBranding()
+  useEffect(() => applyAccent(accent), [accent])
   useEffect(() => {
     document.title = name
     const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]')

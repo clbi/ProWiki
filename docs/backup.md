@@ -39,7 +39,11 @@ of `PROWIKI_SECRET_KEY` with the passphrase**: a restored ProWiki needs both.
 Changing the passphrase applies to new backups. Older backups still need the
 old passphrase, so keep it until they have been deleted by retention.
 
-The settings can also come from the environment, which locks them in the app:
+The settings can also come from the environment. Setting
+`PROWIKI_BACKUP_TARGET` locks them in the app; the other variables go with
+it and are refused without it, except `PROWIKI_BACKUP_PASSPHRASE`, which on
+its own is only used by `prowiki backup restore` and leaves the saved
+setting alone:
 
 | Variable | Meaning |
 |---|---|
@@ -55,7 +59,8 @@ The settings can also come from the environment, which locks them in the app:
   because the server was down still starts if the server is back within six
   hours. With several replicas only one runs it.
 - Only one backup runs at a time. A backup that stops making progress for ten
-  minutes (such as when the server restarts mid-way) is marked as failed.
+  minutes (such as when the server restarts mid-way, or a storage call hangs)
+  is stopped and marked as failed, and reported like any failed backup.
 - After a successful backup, the files of backups beyond the number to keep
   are deleted. Failed backups never count, so a run of failures does not
   delete good backups.
@@ -92,9 +97,10 @@ tar tzf backup.tar.gz | head
 ## Restore
 
 Restore into an **empty** database with the ProWiki version that made the
-backup or a newer one. The restore migrates the empty database to the
-backup's version, loads every table in one transaction (so a failure leaves
-nothing half done), puts attachments back and then applies newer migrations.
+backup or a newer one. The restore first reads the whole backup to check the
+passphrase and every part, then migrates the empty database to the backup's
+version, loads every table in one transaction (so a failure leaves nothing
+half done), puts attachments back and then applies newer migrations.
 
 1. Get the backup's files. Copy the whole backup folder from the storage:
    - server folder: `cp -r /data/prowiki/backups/prowiki-20261208-020000-a1b2c3 ./restore`
@@ -123,15 +129,18 @@ Options:
   or from a database that still has them).
 - `--replace` restores over a database that already has data, replacing
   everything in it. Without it the restore refuses to touch a database with
-  users.
+  users. A database on a newer version than the backup is emptied and rolled
+  back to the backup's version first.
 - `--files-to-db` keeps every attachment in the database instead of putting
   it back in its storage. Attachments whose storage cannot be reached from
   the restored settings (such as when `PROWIKI_SECRET_KEY` differs) are kept
   in the database anyway. Move them later under attachment storage.
 
-The restore stops, without committing anything, if the passphrase is wrong,
-a part is missing, cut short or damaged (checked against `index.json`), or
-the backup is from a newer ProWiki. It is recorded in the security log.
+The restore stops before changing anything, migrations included, if the
+passphrase is wrong, a part is missing, cut short or damaged (checked against
+`index.json`), or the backup is from a newer ProWiki. Attachments already put
+back in their storage are removed again if loading the data fails. The
+restore is recorded in the security log.
 
 Test a restore regularly, for example quarterly into a scratch database, and
 record it as evidence for your backup control.

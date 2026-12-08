@@ -137,6 +137,8 @@ func TestInspectUpload(t *testing.T) {
 }
 
 func TestClientIP(t *testing.T) {
+	defer func(v bool) { OnFly = v }(OnFly)
+	OnFly = true
 	r, _ := http.NewRequest("GET", "/", nil)
 	r.RemoteAddr = "203.0.113.5:1234"
 	r.Header.Set("Fly-Client-IP", "198.51.100.1")
@@ -151,6 +153,15 @@ func TestClientIP(t *testing.T) {
 	r.Header.Set("X-Forwarded-For", "1.2.3.4, 198.51.100.7")
 	if got := ClientIP(r); got != "198.51.100.7" {
 		t.Fatalf("x-forwarded-for: %s", got)
+	}
+
+	// Off Fly.io a client-sent Fly-Client-IP passes through the proxy
+	// unchanged and must not be trusted.
+	OnFly = false
+	r.RemoteAddr = "10.0.0.2:5678"
+	r.Header.Set("Fly-Client-IP", "8.8.8.8")
+	if got := ClientIP(r); got != "198.51.100.7" {
+		t.Fatalf("spoofed Fly-Client-IP trusted off Fly.io: %s", got)
 	}
 }
 
@@ -178,5 +189,22 @@ func TestRedact(t *testing.T) {
 	m := v.(map[string]any)
 	if m["tokenHash"] != "[redacted]" || m["nested"].(map[string]any)["smtpPassword"] != "[redacted]" || m["nested"].(map[string]any)["key"] != "PROD" {
 		t.Fatalf("redact: %+v", m)
+	}
+}
+
+func TestPromotesToAdmin(t *testing.T) {
+	cases := []struct {
+		before, after string
+		want          bool
+	}{
+		{``, `{"globalRole":"superadmin"}`, true},
+		{`{"globalRole":"member","status":"disabled"}`, `{"globalRole":"admin","status":"active"}`, true},
+		{`{"globalRole":"admin","status":"active"}`, `{"globalRole":"admin","status":"disabled"}`, false},
+		{`{"globalRole":"admin"}`, `{"globalRole":"member"}`, false},
+	}
+	for _, c := range cases {
+		if got := promotesToAdmin([]byte(c.before), []byte(c.after)); got != c.want {
+			t.Errorf("%s -> %s: %v", c.before, c.after, got)
+		}
 	}
 }

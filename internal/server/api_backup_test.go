@@ -14,6 +14,7 @@ import (
 	"github.com/clbi/prowiki/internal/auth"
 	"github.com/clbi/prowiki/internal/backup"
 	"github.com/clbi/prowiki/internal/config"
+	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/identity"
 	"github.com/clbi/prowiki/internal/storage"
 	"github.com/clbi/prowiki/internal/sysconfig"
@@ -153,19 +154,36 @@ func TestBackupAndRestore(t *testing.T) {
 
 	// Restore the newest backup into an empty database.
 	target, schema := testdb.Empty(t)
-	src, err := backup.Open(filepath.Join(dir, "backups", third.Name))
+	folder := filepath.Join(dir, "backups", third.Name)
+	open := func() (io.ReadCloser, error) { return backup.Open(folder) }
+	if _, err := backup.RestoreDatabase(ctx, target, open, backup.RestoreOptions{Schema: schema, Passphrase: "wrong passphrase, not it"}); err == nil {
+		t.Fatal("restored with a wrong passphrase")
+	}
+	// A damaged part is found before anything changes: not even the
+	// migrations run.
+	damaged := filepath.Join(t.TempDir(), "damaged")
+	if err := os.CopyFS(damaged, os.DirFS(folder)); err != nil {
+		t.Fatal(err)
+	}
+	part := filepath.Join(damaged, "part-00001.age")
+	b, err := os.ReadFile(part)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer src.Close()
-	if _, err := backup.RestoreDatabase(ctx, target, src, backup.RestoreOptions{Schema: schema, Passphrase: "wrong passphrase, not it"}); err == nil {
-		t.Fatal("restored with a wrong passphrase")
+	b[len(b)/2] ^= 0xff
+	if err := os.WriteFile(part, b, 0o600); err != nil {
+		t.Fatal(err)
 	}
-	src.Close()
+	if _, err := backup.RestoreDatabase(ctx, target, func() (io.ReadCloser, error) { return backup.Open(damaged) },
+		backup.RestoreOptions{Schema: schema, Passphrase: pass}); err == nil {
+		t.Fatal("restored a damaged backup")
+	}
+	if v, err := db.Version(ctx, target, schema); err != nil || v != 0 {
+		t.Fatalf("damaged backup changed the database: version %d %v", v, err)
+	}
 	// The attachment goes back to its folder; a fresh folder shows it was written.
 	restoredDir := filepath.Join(t.TempDir(), "restored")
-	src, _ = backup.Open(filepath.Join(dir, "backups", third.Name))
-	rep, err := backup.RestoreDatabase(ctx, target, src, backup.RestoreOptions{Schema: schema, Passphrase: pass, Log: log,
+	rep, err := backup.RestoreDatabase(ctx, target, open, backup.RestoreOptions{Schema: schema, Passphrase: pass, Log: log,
 		Storage: func(ctx context.Context, q identity.DB) (*storage.Files, error) {
 			v := sysconfig.FromConfig(cfg)
 			v.LocalStorage.Dir = restoredDir
@@ -201,15 +219,25 @@ func TestBackupAndRestore(t *testing.T) {
 		t.Fatalf("sequence not restored: next %d, max %d", nextHistory, maxHistory)
 	}
 	// A second restore over the data needs Replace.
-	src2, _ := backup.Open(filepath.Join(dir, "backups", third.Name))
-	defer src2.Close()
-	if _, err := backup.RestoreDatabase(ctx, target, src2, backup.RestoreOptions{Schema: schema, Passphrase: pass}); err == nil {
+	if _, err := backup.RestoreDatabase(ctx, target, open, backup.RestoreOptions{Schema: schema, Passphrase: pass}); err == nil {
 		t.Fatal("restored over existing data")
 	}
-	src3, _ := backup.Open(filepath.Join(dir, "backups", third.Name))
-	defer src3.Close()
-	if rep, err := backup.RestoreDatabase(ctx, target, src3, backup.RestoreOptions{Schema: schema, Passphrase: pass, Replace: true, FilesToDB: true}); err != nil || rep.ToDB != 1 {
+	if rep, err := backup.RestoreDatabase(ctx, target, open, backup.RestoreOptions{Schema: schema, Passphrase: pass, Replace: true, FilesToDB: true}); err != nil || rep.ToDB != 1 {
 		t.Fatalf("replace: %v %+v", err, rep)
+	}
+
+	// A run that stopped making progress fails like any other: superadmins
+	// hear of it and the security log has it.
+	if _, err := pool.Exec(ctx, `INSERT INTO backup_runs (name, trigger, state, target, started_at, updated_at)
+		VALUES ('prowiki-stale', 'manual', 'running', 'local', now() - interval '1 hour', now() - interval '1 hour')`); err != nil {
+		t.Fatal(err)
+	}
+	var stale struct{ Runs []backup.Run }
+	root.do("GET", "/api/v1/admin/backups", "", &stale)
+	pool.QueryRow(ctx, `SELECT count(*) FROM notifications n JOIN users u ON u.id = n.user_id WHERE n.kind = 'backup' AND u.email = 'root@example.com'`).Scan(&notes)
+	pool.QueryRow(ctx, `SELECT count(*) FROM security_events WHERE event = 'backup.fail'`).Scan(&events)
+	if notes != 2 || events != 2 {
+		t.Fatalf("stale run: %d notifications, %d security events", notes, events)
 	}
 
 	// The scheduled backup starts once its hour has come.

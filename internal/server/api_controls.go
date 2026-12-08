@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/clbi/prowiki/internal/attachments"
 	"github.com/clbi/prowiki/internal/auth"
 	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/controls"
@@ -314,10 +315,16 @@ func (a *api) handleDeleteControl(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error { return o.Delete(r.Context(), tx) }); err != nil {
+	var stored []attachments.Object
+	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
+		var err error
+		stored, err = o.Delete(r.Context(), tx)
+		return err
+	}); err != nil {
 		a.fail(w, r, err)
 		return
 	}
+	a.purge(r.Context(), "control delete", stored)
 	w.WriteHeader(http.StatusNoContent)
 }
 

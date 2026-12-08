@@ -50,8 +50,12 @@ Risks and controls followed on 2026-12-07: `risks.Open(ctx, db, principal,
 key)` and `controls.As(principal)` apply the same rules, and both offer a
 partial update (`PATCH`) so MCP tools change only what they name.
 MCP and assistant tools for items, risks and controls call these modules
-directly as the user (no in-process HTTP round trip); other tools still
-call the REST API in-process.
+directly as the user (no in-process HTTP round trip). Since 2026-12-08 the
+read tools search, get_page, get_item, query_items and count_items do too,
+through `items.As(principal).List/Stats` and the shared views in
+`internal/views`; the remaining tools (list_spaces, list_risks,
+list_controls and other GRC reads, page writes and comments, the CRM tools)
+still call the REST API in-process.
 
 Item lists followed: every query that lists, searches, counts or exports
 items takes its condition from `items.As(principal).Visible(items.Scope{…})`
@@ -59,14 +63,24 @@ items takes its condition from `items.As(principal).Visible(items.Scope{…})`
 only when asked) and its hidden fields from `Caller.Hidden` or
 `HiddenByField`. Code outside `items` doesn't call `authz.ItemFilter`.
 
-## Addendum 2026-12-07: CRM access
+## Addendum 2026-12-07: CRM access (revised 2026-12-08)
 
-The sales CRM keeps its own access list (`crm_access`), but its roles and
-what each may do are part of this package's matrix: `authz.CRMRole`,
-`authz.CRMAllows(role, action)` and `authz.RequireCRM(ctx, db, principal,
-action)` with the actions view, edit, delete and pipeline. REST handlers,
-`/me` and the AI and MCP tool lists all use them; package `crm` does no
-access checks of its own.
+The CRM is a space type (`crm`), and access to a CRM space is space
+membership like any other space; the separate `crm_access` list is gone.
+What each space role may do in a CRM space is part of this package's
+matrix: `authz.CRMAllows(role, action)` and `authz.RequireCRM(role,
+action)` with the actions view, edit, delete and pipeline (a space admin
+has what the old CRM manager had). `authz.BestCRMRole(ctx, db, principal)`
+gives the highest role in any active CRM space, which decides the CRM
+tools offered to AI and MCP clients; each call still checks the role in
+its own space. Package `crm` does no access checks of its own.
+
+## Addendum 2026-12-08: space types
+
+Whether someone may create a space of a given type is decided by
+`authz.MayCreateSpaceType`: superadmins any type, others only types a
+superadmin has not turned off. `spacetypes.Allowed` checks that the type
+exists and then asks it.
 
 ## Addendum 2026-12-08: denied groups
 

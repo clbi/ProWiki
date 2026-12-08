@@ -132,6 +132,10 @@ func TestSCIMProvisioning(t *testing.T) {
 	if code := bobClient.do("GET", "/api/v1/me", "", nil); code != 401 {
 		t.Fatalf("disabled user still signed in: %d", code)
 	}
+	// Deprovisioning by active:false reaches the security log.
+	if findEvent(securityEvents(t, admin, "limit=200"), "user.disable") == nil {
+		t.Fatal("SCIM deactivation is not in the security log")
+	}
 
 	// Deleting a group keeps it and its space role, without SCIM members.
 	if code := c.do("DELETE", "/Groups/"+grp.ID, "", nil); code != 204 {

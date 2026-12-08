@@ -11,12 +11,13 @@ export const brandingQuery = {
   staleTime: 5 * 60_000,
 }
 
-/** The app name and logo set by a superadmin, or the defaults until they load. */
-export function useBranding(): { name: string; logo: string; custom: boolean } {
+/** The app name, logo and accent colour set by a superadmin, or the defaults until they load. */
+export function useBranding(): { name: string; logo: string; custom: boolean; accent: string } {
   const q = useQuery(brandingQuery)
   const name = typeof q.data?.name === 'string' && q.data.name ? q.data.name : defaultAppName
   const custom = typeof q.data?.logoUrl === 'string' && q.data.logoUrl !== ''
-  return { name, logo: custom ? q.data!.logoUrl : defaultLogo, custom }
+  const accent = typeof q.data?.accentColor === 'string' ? q.data.accentColor : ''
+  return { name, logo: custom ? q.data!.logoUrl : defaultLogo, custom, accent }
 }
 
 /** Reads an image file as a data URL, the form the logo setting takes. */

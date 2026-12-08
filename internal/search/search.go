@@ -6,6 +6,7 @@ package search
 
 import (
 	"context"
+	"errors"
 	"regexp"
 	"slices"
 	"strconv"
@@ -26,6 +27,28 @@ const (
 	KindItem    = "item"
 	KindComment = "comment"
 )
+
+// MaxTextLength is the longest search text accepted from people and tools.
+const MaxTextLength = 200
+
+// CheckText refuses search text that is too long. The message is safe to
+// show.
+func CheckText(text string) error {
+	if len(text) > MaxTextLength {
+		return errors.New("search text is too long")
+	}
+	return nil
+}
+
+// ParseKind checks one requested kind; empty means all kinds. The error
+// message is safe to show.
+func ParseKind(k string) (string, error) {
+	switch k = strings.TrimSpace(k); k {
+	case "", KindPage, KindItem, KindComment:
+		return k, nil
+	}
+	return "", errors.New("kind must be page, item or comment")
+}
 
 // Snippet highlight markers (ASCII STX and ETX). Clients split the snippet
 // on them and render the parts between as highlighted text.

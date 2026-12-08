@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { type FormEvent, type ReactNode, useState } from 'react'
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { Button, ErrorText, Input, Select } from '../components/ui'
 import { BackupSettings } from './BackupSettings'
+import { defaultAccent, applyAccent } from '../lib/accent'
 import { api } from '../lib/api'
 import { defaultAppName, defaultLogo, logoTypes, maxLogoBytes, readAsDataURL } from '../lib/branding'
 import { spaceTypesQuery } from '../lib/spaces'
@@ -75,10 +76,19 @@ function Field({ label, help, children }: { label: ReactNode; help?: string; chi
   )
 }
 
-/** The app name and logo in the top left corner, on the sign-in page and in the browser tab. */
+/** The app name and logo in the top left corner, on the sign-in page and in the browser tab, and the accent colour. */
 function Appearance({ s }: { s: Settings }) {
   const save = useSaveSystemSettings()
   const [name, setName] = useState(s.appName)
+  const [accent, setAccent] = useState(s.accentColor)
+  const accentLocked = Boolean(s.locked.accentColor)
+  // Shows a picked colour across the app before it is saved, and the saved one again on leaving.
+  const savedAccent = useRef(s.accentColor)
+  useEffect(() => {
+    savedAccent.current = s.accentColor
+  }, [s.accentColor])
+  useEffect(() => applyAccent(accent), [accent])
+  useEffect(() => () => applyAccent(savedAccent.current), [])
   const [logo, setLogo] = useState<string | null>(null) // a new logo, as data URL
   const [problem, setProblem] = useState('')
   const [saved, setSaved] = useState('')
@@ -113,6 +123,10 @@ function Appearance({ s }: { s: Settings }) {
       else patch.appName = trimmed
     }
     if (!logoLocked && logo) patch.logo = logo
+    if (!accentLocked && accent !== s.accentColor) {
+      if (accent === '') patch.reset = [...(patch.reset ?? []), 'accentColor']
+      else patch.accentColor = accent
+    }
     run(patch, 'Saved.', () => {
       setLogo(null)
       setName(trimmed === defaultAppName ? '' : trimmed)
@@ -120,8 +134,8 @@ function Appearance({ s }: { s: Settings }) {
   }
 
   return (
-    <form onSubmit={submit} className="mt-6 rounded-lg border border-slate-200 bg-white p-5" aria-label="Name and logo">
-      <h2 className="text-lg font-semibold">Name and logo</h2>
+    <form onSubmit={submit} className="mt-6 rounded-lg border border-slate-200 bg-white p-5" aria-label="Name, logo and colour">
+      <h2 className="text-lg font-semibold">Name, logo and colour</h2>
       <p className="mt-1 text-sm text-slate-600">Shown in the top left corner, on the sign-in page and in the browser tab. Leave the name empty for {defaultAppName}.</p>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <Field label={<>Name<Locked s={s} name="appName" /></>} help="At most 40 characters.">
@@ -157,9 +171,35 @@ function Appearance({ s }: { s: Settings }) {
           <span className="mt-1 block text-xs text-slate-500">PNG, SVG, JPEG, GIF or WebP, at most 512 KB. A square or wide image works best.</span>
           {problem && <span className="mt-1 block text-xs text-red-700">{problem}</span>}
         </div>
+        <div>
+          <span className="text-sm font-medium">
+            Accent colour
+            <Locked s={s} name="accentColor" />
+          </span>
+          <div className="mt-1 flex items-center gap-3 text-sm">
+            <input
+              type="color"
+              aria-label="Accent colour"
+              value={accent || defaultAccent}
+              disabled={accentLocked}
+              onChange={(e) => setAccent(e.target.value.toLowerCase())}
+              className="h-9 w-14 cursor-pointer rounded-md border border-slate-300 bg-white p-0.5 disabled:cursor-not-allowed"
+            />
+            <span className="rounded-md bg-brand-600 px-2.5 py-1 font-medium text-white">Button</span>
+            <span className="rounded-md bg-brand-50 px-2.5 py-1 font-medium text-brand-700">Selected</span>
+            {!accentLocked && accent !== '' && (
+              <button type="button" className="whitespace-nowrap text-slate-600 hover:underline" onClick={() => setAccent('')}>
+                Use the default colour
+              </button>
+            )}
+          </div>
+          <span className="mt-1 block text-xs text-slate-500">
+            Buttons, links and highlights take this colour&apos;s hue. Their lightness stays fixed so text remains easy to read.
+          </span>
+        </div>
       </div>
       <div className="mt-4 flex items-center gap-3">
-        <Button type="submit" disabled={save.isPending || (nameLocked && logoLocked)}>
+        <Button type="submit" disabled={save.isPending || (nameLocked && logoLocked && accentLocked)}>
           Save
         </Button>
         {saved && <span className="text-sm text-green-700">{saved}</span>}

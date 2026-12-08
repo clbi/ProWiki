@@ -24,9 +24,6 @@ import (
 	"github.com/clbi/prowiki/internal/items"
 )
 
-// SpaceType is the space type that holds a CRM.
-const SpaceType = authz.CRMSpaceType
-
 // DB is satisfied by pgx.Tx, *pgxpool.Pool and *pgx.Conn.
 type DB = identity.DB
 
@@ -179,6 +176,27 @@ func inSpace(ctx context.Context, db DB, table, field, spaceID string, id any) e
 	}
 	if !ok {
 		return invalid("%s is not in this CRM space", field)
+	}
+	return nil
+}
+
+// ownerInSpace checks that a newly chosen owner is someone the owner
+// picker offers: an active member of the space not in a denied group.
+// owner is the input's ownerId; nil (unchanged) and empty (none) pass.
+func ownerInSpace(ctx context.Context, db DB, spaceID string, owner *string) error {
+	if owner == nil || *owner == "" {
+		return nil
+	}
+	var ok bool
+	if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM space_members m
+		LEFT JOIN group_members g ON m.principal_type = 'group' AND g.group_id = m.principal_id
+		JOIN users u ON u.id = CASE WHEN m.principal_type = 'user' THEN m.principal_id ELSE g.user_id END
+		WHERE m.space_id = $1 AND u.id::text = $2 AND u.status = 'active' AND NOT `+authz.UserDeniedSQL("$1", "u.id")+`)`,
+		spaceID, *owner).Scan(&ok); err != nil {
+		return mapErr(err)
+	}
+	if !ok {
+		return invalid("the owner must be a member of this CRM space")
 	}
 	return nil
 }

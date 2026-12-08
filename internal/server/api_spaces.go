@@ -279,8 +279,7 @@ func (a *api) handleAllowGroup(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// handleSpaceTemplates lists the management system templates a new space
-// can start from (G-11).
+// handleSpaceTypes lists the space types the caller may create.
 func (a *api) handleSpaceTypes(w http.ResponseWriter, r *http.Request) {
 	p, ok := requireUser(w, r)
 	if !ok {
@@ -289,6 +288,8 @@ func (a *api) handleSpaceTypes(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"types": spacetypes.Offered(a.sys.Current().DisabledSpaceTypes, p.User.IsSuperadmin())})
 }
 
+// handleSpaceTemplates lists the management system templates a new space
+// can start from (G-11).
 func (a *api) handleSpaceTemplates(w http.ResponseWriter, r *http.Request) {
 	if _, ok := requireUser(w, r); !ok {
 		return
@@ -446,12 +447,19 @@ func (a *api) handleDeleteSpace(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	if len(stored) > 0 {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Minute)
-		defer cancel()
-		if failed := a.files().Purge(ctx, stored); failed > 0 {
-			a.log.Warn("space delete: some stored attachments were not removed", "space", s.Key, "failed", failed, "total", len(stored))
-		}
-	}
+	a.purge(r.Context(), "space delete", stored)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// purge removes files kept outside Postgres whose rows a committed delete
+// removed. Failures leave unreferenced objects behind and are logged.
+func (a *api) purge(ctx context.Context, what string, stored []attachments.Object) {
+	if len(stored) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
+	defer cancel()
+	if failed := a.files().Purge(ctx, stored); failed > 0 {
+		a.log.Warn(what+": some stored attachments were not removed", "failed", failed, "total", len(stored))
+	}
 }

@@ -3,7 +3,6 @@ package server
 import (
 	"errors"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/clbi/prowiki/internal/backup"
@@ -16,14 +15,6 @@ import (
 func (a *api) backupRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/admin/backups", a.handleListBackups)
 	mux.HandleFunc("POST /api/v1/admin/backups", a.handleStartBackup)
-}
-
-// backups is the backup service, also for a static configuration.
-func (a *api) backups() *backup.Service {
-	if a.backupSvc != nil {
-		return a.backupSvc
-	}
-	return &backup.Service{Pool: a.pool, Files: a.storageFiles(), Sys: a.sys, Log: a.log, Version: a.version}
 }
 
 type backupSettingsView struct {
@@ -39,16 +30,10 @@ type backupSettingsView struct {
 }
 
 func backupView(v sysconfig.Values) backupSettingsView {
-	b := v.Backup
+	b := v.Backup.WithDefaults()
 	out := backupSettingsView{Target: b.Target, Schedule: b.Schedule, Hour: b.Hour, Keep: b.Keep, PassphraseSet: b.Passphrase != ""}
-	if out.Schedule == "" {
-		out.Schedule = "daily"
-	}
-	if out.Keep == 0 {
-		out.Keep = 14
-	}
 	if err := v.BackupProblem(); err != nil {
-		out.Problem = strings.TrimPrefix(err.Error(), sysconfig.ErrInvalid.Error()+": ")
+		out.Problem = sysconfig.Message(err)
 	}
 	return out
 }
@@ -57,7 +42,7 @@ func (a *api) handleListBackups(w http.ResponseWriter, r *http.Request) {
 	if _, ok := requireSuperadmin(w, r); !ok {
 		return
 	}
-	runs, err := a.backups().List(r.Context(), 30)
+	runs, err := a.backupSvc.List(r.Context(), 30)
 	if err != nil {
 		a.fail(w, r, err)
 		return
@@ -74,9 +59,9 @@ func (a *api) handleStartBackup(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	run, err := a.backups().Start(r.Context(), backup.TriggerManual, p.User.ID)
+	run, err := a.backupSvc.Start(r.Context(), backup.TriggerManual, p.User.ID)
 	if errors.Is(err, sysconfig.ErrInvalid) {
-		httpx.WriteError(w, http.StatusBadRequest, "invalid", strings.TrimPrefix(err.Error(), sysconfig.ErrInvalid.Error()+": "))
+		httpx.WriteError(w, http.StatusBadRequest, "invalid", sysconfig.Message(err))
 		return
 	}
 	if err != nil {

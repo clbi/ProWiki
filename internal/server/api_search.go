@@ -25,18 +25,18 @@ func (a *api) handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	v := r.URL.Query()
 	q := search.Query{Text: v.Get("q"), SpaceKey: v.Get("space"), Label: v.Get("label")}
-	if len(q.Text) > 200 {
-		httpx.WriteError(w, http.StatusBadRequest, "invalid", "search text is too long")
+	if err := search.CheckText(q.Text); err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
 		return
 	}
 	for _, k := range strings.Split(v.Get("kind"), ",") {
-		switch k = strings.TrimSpace(k); k {
-		case "":
-		case search.KindPage, search.KindItem, search.KindComment:
-			q.Kinds = append(q.Kinds, k)
-		default:
-			httpx.WriteError(w, http.StatusBadRequest, "invalid", "kind must be page, item or comment")
+		kind, err := search.ParseKind(k)
+		if err != nil {
+			httpx.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
 			return
+		}
+		if kind != "" {
+			q.Kinds = append(q.Kinds, kind)
 		}
 	}
 	if s := v.Get("limit"); s != "" {

@@ -4,7 +4,7 @@ import { Button, ErrorText, Input, Select } from '../components/ui'
 import { api } from '../lib/api'
 import type { BackupRun, BackupSchedule, BackupTarget, SystemSettings as Settings } from '../lib/api.gen'
 import { formatSize } from '../lib/attachments'
-import { generatePassphrase } from '../lib/backup'
+import { generatePassphrase, MIN_PASSPHRASE, passphraseLongEnough } from '../lib/backup'
 import { useSaveSystemSettings } from '../lib/systemSettings'
 
 type BackupList = { runs: BackupRun[]; next: string | null }
@@ -173,7 +173,7 @@ export function BackupSettings({ s }: { s: Settings }) {
                           setPassphrase(e.target.value)
                           setStored(false)
                         }}
-                        placeholder="At least 16 characters"
+                        placeholder={`At least ${MIN_PASSPHRASE} characters`}
                         autoComplete="new-password"
                         spellCheck={false}
                         className="min-w-0 flex-1 font-mono"
@@ -199,7 +199,7 @@ export function BackupSettings({ s }: { s: Settings }) {
           {!locked && (
             <Button
               type="submit"
-              disabled={save.isPending || needsPassphrase || (newPassphrase && (passphrase.length < 16 || !stored))}
+              disabled={save.isPending || needsPassphrase || (newPassphrase && (!passphraseLongEnough(passphrase) || !stored))}
               title={needsPassphrase ? 'Enter or generate a passphrase first' : undefined}
             >
               Save

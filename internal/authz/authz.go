@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 
@@ -224,4 +225,12 @@ func groupIDs(p auth.Principal) []string {
 		return []string{}
 	}
 	return p.GroupIDs
+}
+
+// MayCreateSpaceType reports whether someone may create a space of the type
+// key: superadmins any type, others only types not turned off in the
+// system settings (disabled). Existing spaces of a turned-off type are not
+// affected.
+func MayCreateSpaceType(key string, disabled []string, superadmin bool) bool {
+	return superadmin || !slices.Contains(disabled, key)
 }

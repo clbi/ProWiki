@@ -102,13 +102,27 @@ Feature: Security log and alerts
   Scenario: Block addresses
     Given automatic blocking is on with 60 minute blocks
     When an address raises an alert
-    Then requests from it are refused for 60 minutes, except from signed-in superadmins
-    And a superadmin can block an address by hand for a number of hours and lift any block
+    Then requests from it are refused for 60 minutes, except from superadmins signed in with a session
+    And API tokens from a blocked address are refused before they are checked, so guesses are neither tried nor logged
+    And a superadmin can block an address by hand for a number of hours and lift any block, recorded in the audit and security logs
     And private, loopback and the superadmin's own addresses cannot be blocked
+    And with several servers each alert is raised and sent once
 
   @SEC-008
   Scenario: Retention
     Then security log entries older than a year are deleted
+
+  @SEC-009
+  Scenario: The log cannot be flooded
+    When one address causes more than 30 suspicious or sign-in events in a minute
+    Then one "security.throttled" entry is written and further events from it are not logged that minute
+    And admin changes are always logged
+
+  @SEC-010
+  Scenario: The client address cannot be faked
+    Given ProWiki runs behind a reverse proxy
+    Then the address logged and blocked is the one the proxy adds to X-Forwarded-For
+    And a Fly-Client-IP header is only trusted on Fly.io, where Fly's proxy sets it
 ```
 
 ## Mobile and accessibility
@@ -277,8 +291,14 @@ Feature: Restore a backup
     When I run "prowiki backup restore" without --replace
     Then nothing is changed and I am told to use an empty database or --replace
 
+  @OPS-014
+  Scenario: Restore an older backup over an upgraded database
+    Given the database is on a newer version than the backup
+    When I run "prowiki backup restore --replace"
+    Then the database is emptied and rolled back to the backup's version before the backup is loaded
+
   @OPS-013
   Scenario: Damaged or incomplete backups are detected
     When a part is missing, cut short or changed, or the passphrase is wrong
-    Then the restore stops before committing anything and names the problem
+    Then the restore stops before changing anything, migrations included, and names the problem
 ```

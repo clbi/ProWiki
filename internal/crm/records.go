@@ -112,6 +112,9 @@ func SaveOrganization(ctx context.Context, tx DB, spaceID, id string, in Organiz
 	if err != nil {
 		return o, err
 	}
+	if err := ownerInSpace(ctx, tx, spaceID, in.OwnerID); err != nil {
+		return o, err
+	}
 	if id == "" {
 		err = tx.QueryRow(ctx, `INSERT INTO crm_organizations (name, website, phone, address, notes, owner_id, space_id)
 			VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`, o.Name, o.Website, o.Phone, o.Address, o.Notes, ownerArg, spaceID).Scan(&id)
@@ -273,6 +276,9 @@ func SaveContact(ctx context.Context, tx DB, spaceID, id string, in ContactInput
 	}
 	ownerArg, err := optID("ownerId", ownerPtr)
 	if err != nil {
+		return c, err
+	}
+	if err := ownerInSpace(ctx, tx, spaceID, in.OwnerID); err != nil {
 		return c, err
 	}
 	if err := inSpace(ctx, tx, "crm_organizations", "organization", spaceID, orgArg); err != nil {
@@ -578,6 +584,9 @@ func SaveDeal(ctx context.Context, tx DB, spaceID, id string, in DealInput, acto
 	if err != nil {
 		return d, err
 	}
+	if err := ownerInSpace(ctx, tx, spaceID, in.OwnerID); err != nil {
+		return d, err
+	}
 	if err := inSpace(ctx, tx, "crm_organizations", "organization", spaceID, orgArg); err != nil {
 		return d, err
 	}
@@ -839,6 +848,9 @@ func SaveActivity(ctx context.Context, tx DB, spaceID, id string, in ActivityInp
 	}
 	ownerArg, err := optID("ownerId", ownerPtr)
 	if err != nil {
+		return a, err
+	}
+	if err := ownerInSpace(ctx, tx, spaceID, in.OwnerID); err != nil {
 		return a, err
 	}
 	if id == "" {

@@ -92,7 +92,7 @@ var registry = []Type{
 		content: func(ctx context.Context, tx pgx.Tx, s spaces.Space, userID string, now time.Time) error {
 			return vendors.SeedSpace(ctx, tx, s.ID, s.Key, userID, now)
 		}},
-	{Key: crm.SpaceType, Name: "Sales CRM", kit: items.SimpleKit, Sections: []Section{SectionCRM},
+	{Key: authz.CRMSpaceType, Name: "Sales CRM", kit: items.SimpleKit, Sections: []Section{SectionCRM},
 		Description: "A sales CRM: organizations, contacts, deals in a stage pipeline, and calls, meetings, tasks and notes. Space members reach it: viewers read, editors add and change, admins also delete and shape the pipeline.",
 		content: func(ctx context.Context, tx pgx.Tx, s spaces.Space, _ string, _ time.Time) error {
 			return crm.SeedSpace(ctx, tx, s.ID)
@@ -131,7 +131,7 @@ func Allowed(key string, disabled []string, superadmin bool) error {
 	if err != nil {
 		return err
 	}
-	if !superadmin && slices.Contains(disabled, t.Key) {
+	if !authz.MayCreateSpaceType(t.Key, disabled, superadmin) {
 		return fmt.Errorf("%w: new %s spaces are turned off by a superadmin", authz.ErrDenied, t.Name)
 	}
 	return nil
@@ -215,13 +215,13 @@ func SeedItems(ctx context.Context, db identity.DB, s spaces.Space) error {
 	return items.SeedKit(ctx, db, s.ID, t.kit())
 }
 
-// SeedMissingKits gives CRM spaces without a workflow their type's
+// SeedMigratedCRMKits gives CRM spaces without a workflow their type's
 // workflow and item types. The migration that turned the global CRM into a
 // CRM space (00038) creates that space in SQL, without them.
-func SeedMissingKits(ctx context.Context, pool *pgxpool.Pool) error {
+func SeedMigratedCRMKits(ctx context.Context, pool *pgxpool.Pool) error {
 	ctx = audit.WithActor(ctx, audit.SystemActor)
 	rows, err := pool.Query(ctx, `SELECT id, type FROM spaces s WHERE s.type = $1
-		AND NOT EXISTS (SELECT 1 FROM workflows w WHERE w.space_id = s.id)`, crm.SpaceType)
+		AND NOT EXISTS (SELECT 1 FROM workflows w WHERE w.space_id = s.id)`, authz.CRMSpaceType)
 	if err != nil {
 		return err
 	}

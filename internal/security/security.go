@@ -12,8 +12,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
+	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -33,6 +36,12 @@ const (
 	CategoryAdmin  Category = "admin"  // users, roles, permissions, tokens, settings
 )
 
+// Categories are all categories, as the security_events CHECK lists them.
+var Categories = []Category{CategoryAttack, CategoryAuth, CategoryUpload, CategoryAccess, CategoryAdmin}
+
+// ValidCategory reports whether c names a category.
+func ValidCategory(c string) bool { return slices.Contains(Categories, Category(c)) }
+
 // Severity says how much attention an event needs.
 type Severity string
 
@@ -42,6 +51,20 @@ const (
 	SeverityMedium Severity = "medium"
 	SeverityHigh   Severity = "high"
 )
+
+// Severities are all severities, lowest first.
+var Severities = []Severity{SeverityInfo, SeverityLow, SeverityMedium, SeverityHigh}
+
+// AtLeast lists the severities at or above s.
+func AtLeast(s Severity) []string {
+	var out []string
+	for _, sev := range Severities {
+		if Rank(sev) >= Rank(s) {
+			out = append(out, string(sev))
+		}
+	}
+	return out
+}
 
 var severityRank = map[Severity]int{SeverityInfo: 0, SeverityLow: 1, SeverityMedium: 2, SeverityHigh: 3}
 
@@ -103,10 +126,16 @@ func NewRequest(r *http.Request, requestID string) Request {
 	}
 }
 
+// OnFly reports whether ProWiki runs on Fly.io, whose proxy sets
+// Fly-Client-IP. Elsewhere that header comes from the client and is
+// ignored, so nobody can pick the address that gets logged or blocked.
+var OnFly = os.Getenv("FLY_APP_NAME") != ""
+
 // ClientIP returns the address of the client. Behind a reverse proxy on a
-// private or loopback address (as on Fly.io), it trusts the proxy's
-// Fly-Client-IP or the last X-Forwarded-For entry; a client connecting
-// directly cannot spoof its address with these headers.
+// private or loopback address it trusts the last X-Forwarded-For entry,
+// which the proxy itself appends (Caddy, AWS ALB, Azure Container Apps),
+// and on Fly.io the proxy's Fly-Client-IP. A client connecting directly
+// cannot spoof its address with these headers.
 func ClientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
@@ -116,8 +145,10 @@ func ClientIP(r *http.Request) string {
 	if ip == nil || !(ip.IsPrivate() || ip.IsLoopback()) {
 		return host
 	}
-	if v := strings.TrimSpace(r.Header.Get("Fly-Client-IP")); net.ParseIP(v) != nil {
-		return v
+	if OnFly {
+		if v := strings.TrimSpace(r.Header.Get("Fly-Client-IP")); net.ParseIP(v) != nil {
+			return v
+		}
 	}
 	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
 		parts := strings.Split(xff, ",")
@@ -126,6 +157,15 @@ func ClientIP(r *http.Request) string {
 		}
 	}
 	return host
+}
+
+// LogRequest writes an event about the request r. It never fails the
+// request: a write error is logged. The event outlives a cancelled request.
+func LogRequest(r *http.Request, db Execer, log *slog.Logger, ev Event) {
+	ctx := context.WithoutCancel(r.Context())
+	if err := Log(ctx, db, ev); err != nil && log != nil {
+		log.ErrorContext(ctx, "write security log", "error", err)
+	}
 }
 
 // Execer is satisfied by pgx.Tx, *pgxpool.Pool and *pgx.Conn.

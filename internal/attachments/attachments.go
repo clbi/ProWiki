@@ -112,10 +112,8 @@ func (s Service) target() string {
 	return s.Target
 }
 
-func objectKey(id string) string { return "attachments/" + id }
-
 // ObjectKey is where a backend other than Postgres keeps attachment id.
-func ObjectKey(id string) string { return objectKey(id) }
+func ObjectKey(id string) string { return "attachments/" + id }
 
 // ErrTooLarge is returned for files over MaxSize.
 var ErrTooLarge = errors.New("attachment too large")
@@ -203,7 +201,7 @@ func (s Service) Create(ctx context.Context, db identity.DB, o Owner, uploaderID
 		if err != nil {
 			return Attachment{}, err
 		}
-		if err := st.Put(ctx, objectKey(id), ctype, data); err != nil {
+		if err := st.Put(ctx, ObjectKey(id), ctype, data); err != nil {
 			return Attachment{}, err
 		}
 		content = nil
@@ -233,7 +231,7 @@ func (s Service) open(ctx context.Context, db identity.DB, id, backend string) (
 		if err != nil {
 			return nil, err
 		}
-		return st.Get(ctx, objectKey(id))
+		return st.Get(ctx, ObjectKey(id))
 	}
 	var data []byte
 	if err := db.QueryRow(ctx, `SELECT data FROM attachments WHERE id = $1`, id).Scan(&data); err != nil {
@@ -254,7 +252,7 @@ func (s Service) Delete(ctx context.Context, db identity.DB, a Attachment) (clea
 	}
 	cleanup = func(context.Context) {}
 	if st := s.Stores[a.storage]; a.storage != BackendDB && st != nil {
-		cleanup = func(ctx context.Context) { _ = st.Delete(ctx, objectKey(a.ID)) }
+		cleanup = func(ctx context.Context) { _ = st.Delete(ctx, ObjectKey(a.ID)) }
 	}
 	return cleanup, nil
 }
@@ -331,7 +329,7 @@ func (s Service) Purge(ctx context.Context, objects []Object) (failed int) {
 			failed++
 			continue
 		}
-		if err := st.Delete(ctx, objectKey(o.ID)); err != nil {
+		if err := st.Delete(ctx, ObjectKey(o.ID)); err != nil {
 			failed++
 		}
 	}

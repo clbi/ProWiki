@@ -240,17 +240,16 @@ func search(ctx context.Context, env Env, args json.RawMessage) (any, error) {
 			return nil, err
 		}
 	}
-	if len(a.Query) > 200 {
-		return nil, argErr("search text is too long")
+	if err := fulltext.CheckText(a.Query); err != nil {
+		return nil, argErr("%s", err)
 	}
 	q := fulltext.Query{Text: a.Query, SpaceKey: a.Space, Label: a.Label, Limit: clamp(a.Limit, 20, 50)}
-	if a.Kind != "" {
-		switch a.Kind {
-		case fulltext.KindPage, fulltext.KindItem, fulltext.KindComment:
-			q.Kinds = []string{a.Kind}
-		default:
-			return nil, argErr("kind must be page, item or comment")
-		}
+	kind, err := fulltext.ParseKind(a.Kind)
+	if err != nil {
+		return nil, argErr("%s", err)
+	}
+	if kind != "" {
+		q.Kinds = []string{kind}
 	}
 	p, err := principal(ctx)
 	if err != nil {

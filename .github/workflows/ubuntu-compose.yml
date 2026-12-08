@@ -28,7 +28,8 @@ jobs:
       - name: Compose file
         run: |
           sed -e 's/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=ci/' \
-              -e 's/^PROWIKI_SECRET_KEY=$/PROWIKI_SECRET_KEY=ci/' .env.example > .env
+              -e 's/^PROWIKI_SECRET_KEY=$/PROWIKI_SECRET_KEY=ci/' \
+              -e 's/^PROWIKI_VERSION=$/PROWIKI_VERSION=main/' .env.example > .env
           docker compose config --quiet
       - name: Caddyfile
         run: docker run --rm -e PROWIKI_DOMAIN=wiki.example.com -e ACME_EMAIL=it@example.com

@@ -493,10 +493,7 @@ func clientIP(r *http.Request) string {
 // logSecurity writes a security event; failures are logged and never fail
 // the request.
 func (s *Service) logSecurity(r *http.Request, ev security.Event) {
-	ctx := context.WithoutCancel(r.Context())
-	if err := security.Log(ctx, s.pool, ev); err != nil {
-		s.log.ErrorContext(ctx, "write security log", "error", err)
-	}
+	security.LogRequest(r, s.pool, s.log, ev)
 }
 
 func safeMethod(m string) bool {
