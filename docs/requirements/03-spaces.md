@@ -93,6 +93,30 @@ Feature: Space members
   Scenario: Membership changes are audited
     When a space admin adds, changes or removes a member
     Then the audit log records it
+
+  @SPACE-025
+  Scenario: Deny a group access to a space
+    Given I am a space admin
+    And "Contractors" is denied under Denied groups on the overview
+    Then members of "Contractors" cannot open, list, search or get notified about the space
+    Even when they are members directly or through another group
+    And AI, MCP and exports do not reach the space for them
+
+  @SPACE-026
+  Scenario: Global admins are not affected by a deny
+    Given I am a global admin or superadmin in a denied group
+    Then I can still open and manage the space
+
+  @SPACE-027
+  Scenario: I cannot deny my own group
+    Given I am a space admin but not a global admin
+    When I try to deny a group I belong to
+    Then I am told I cannot deny a group I belong to
+
+  @SPACE-028
+  Scenario: Denies are audited
+    When a space admin denies a group or allows it again
+    Then the audit log and the security log record it
 ```
 
 ## Archive, restore and delete

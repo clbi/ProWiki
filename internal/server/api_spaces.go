@@ -32,6 +32,9 @@ func (a *api) spaceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/spaces/{key}/members", a.handleListMembers)
 	mux.HandleFunc("PUT /api/v1/spaces/{key}/members", a.handleSetMember)
 	mux.HandleFunc("DELETE /api/v1/spaces/{key}/members/{type}/{id}", a.handleRemoveMember)
+	mux.HandleFunc("GET /api/v1/spaces/{key}/denied-groups", a.handleListDeniedGroups)
+	mux.HandleFunc("PUT /api/v1/spaces/{key}/denied-groups/{id}", a.handleDenyGroup)
+	mux.HandleFunc("DELETE /api/v1/spaces/{key}/denied-groups/{id}", a.handleAllowGroup)
 }
 
 type spaceView struct {
@@ -222,6 +225,51 @@ func (a *api) handleRemoveMember(w http.ResponseWriter, r *http.Request) {
 	}
 	err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
 		return spaces.RemoveMember(r.Context(), tx, s.ID, r.PathValue("type"), r.PathValue("id"))
+	})
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleListDeniedGroups lists the groups denied the space. Only space
+// admins see it, so denied members learn nothing from it.
+func (a *api) handleListDeniedGroups(w http.ResponseWriter, r *http.Request) {
+	_, s, _, ok := a.loadSpace(w, r, authz.AdminSpace)
+	if !ok {
+		return
+	}
+	groups, err := spaces.DeniedGroups(r.Context(), a.pool, s.ID)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"groups": nonNil(groups)})
+}
+
+func (a *api) handleDenyGroup(w http.ResponseWriter, r *http.Request) {
+	p, s, _, ok := a.loadSpace(w, r, authz.AdminSpace)
+	if !ok {
+		return
+	}
+	err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
+		return spaces.DenyGroup(r.Context(), tx, p, s.ID, r.PathValue("id"))
+	})
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *api) handleAllowGroup(w http.ResponseWriter, r *http.Request) {
+	_, s, _, ok := a.loadSpace(w, r, authz.AdminSpace)
+	if !ok {
+		return
+	}
+	err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
+		return spaces.AllowGroup(r.Context(), tx, s.ID, r.PathValue("id"))
 	})
 	if err != nil {
 		a.fail(w, r, err)

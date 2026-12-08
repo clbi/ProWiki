@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/clbi/prowiki/internal/audit"
+	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/identity"
 	"github.com/clbi/prowiki/internal/notify"
 )
@@ -142,7 +143,9 @@ func Approvers(ctx context.Context, db identity.DB, pg Page) ([]string, error) {
 		UNION SELECT m.principal_id FROM space_members m
 			WHERE NOT EXISTS (SELECT 1 FROM listed) AND m.space_id = $2 AND m.role = 'admin' AND m.principal_type = 'user'
 		UNION SELECT gm.user_id FROM space_members m JOIN group_members gm ON gm.group_id = m.principal_id
-			WHERE NOT EXISTS (SELECT 1 FROM listed) AND m.space_id = $2 AND m.role = 'admin' AND m.principal_type = 'group') q`,
+			WHERE NOT EXISTS (SELECT 1 FROM listed) AND m.space_id = $2 AND m.role = 'admin' AND m.principal_type = 'group') q
+		WHERE NOT `+authz.UserDeniedSQL("$2", "q.id")+`
+		OR EXISTS (SELECT 1 FROM users u WHERE u.id = q.id AND u.global_role IN ('admin', 'superadmin'))`,
 		pg.ID, pg.SpaceID)
 	if err != nil {
 		return nil, err

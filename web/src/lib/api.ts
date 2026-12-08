@@ -39,6 +39,7 @@ export type {
   ItemType,
   ItemView,
   Member,
+  DeniedGroup,
   Meta,
   NotificationSettings,
   OutboundSend,

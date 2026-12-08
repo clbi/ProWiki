@@ -92,7 +92,8 @@ var ErrDenied = errors.New("not allowed")
 
 // SpaceRole returns the principal's effective role in a space: global admins
 // are admins everywhere; others get the highest role granted to them or to
-// one of their groups. Archived spaces are read-only, so the role there is
+// one of their groups, unless one of their groups is denied the space, which
+// wins over every grant. Archived spaces are read-only, so the role there is
 // at most viewer; use MemberRole to manage the archive itself.
 func SpaceRole(ctx context.Context, db identity.DB, p auth.Principal, spaceID string) (Role, error) {
 	r, archived, err := MemberRole(ctx, db, p, spaceID)
@@ -120,6 +121,13 @@ func MemberRole(ctx context.Context, db identity.DB, p auth.Principal, spaceID s
 	if p.User.IsAdmin() {
 		return RoleAdmin, archived, nil
 	}
+	var denied bool
+	if err := db.QueryRow(ctx, `SELECT `+DeniedSQL("$1", "$2"), spaceID, groupIDs(p)).Scan(&denied); err != nil {
+		return RoleNone, archived, err
+	}
+	if denied {
+		return RoleNone, archived, nil
+	}
 	var name *string
 	err = db.QueryRow(ctx, `
 		SELECT role FROM space_members
@@ -136,6 +144,21 @@ func MemberRole(ctx context.Context, db identity.DB, p auth.Principal, spaceID s
 	}
 	r, _ := ParseRole(*name)
 	return effective(p, r), archived, nil
+}
+
+// DeniedSQL returns a SQL condition that is true when one of the groups in
+// the uuid[] expression groups is denied the space spaceExpr. A deny wins
+// over every grant; global admins are not affected, so callers skip the
+// check for them.
+func DeniedSQL(spaceExpr, groups string) string {
+	return fmt.Sprintf(`EXISTS (SELECT 1 FROM space_denied_groups d WHERE d.space_id = %s AND d.group_id = ANY(%s::uuid[]))`, spaceExpr, groups)
+}
+
+// UserDeniedSQL is DeniedSQL for a user given by the uuid expression user,
+// for queries that pick recipients such as notifications and approvers.
+func UserDeniedSQL(spaceExpr, user string) string {
+	return fmt.Sprintf(`EXISTS (SELECT 1 FROM space_denied_groups d JOIN group_members dgm ON dgm.group_id = d.group_id
+		WHERE d.space_id = %s AND dgm.user_id = %s)`, spaceExpr, user)
 }
 
 // ActiveSpace returns a SQL condition that is true when the space aliased
@@ -178,6 +201,7 @@ func SpaceFilter(p auth.Principal, alias string, argOffset int) (string, []any) 
 	cond := fmt.Sprintf(`EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = %s.id AND (
 		(m.principal_type = 'user' AND m.principal_id = $%d) OR
 		(m.principal_type = 'group' AND m.principal_id = ANY($%d::uuid[]))))`, alias, argOffset+1, argOffset+2)
+	cond += " AND NOT " + DeniedSQL(alias+".id", fmt.Sprintf("$%d", argOffset+2))
 	return cond + ai, []any{p.User.ID, groupIDs(p)}
 }
 

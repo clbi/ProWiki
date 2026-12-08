@@ -401,6 +401,12 @@ export type CrmStageInput = {
   probability?: number
 }
 
+export type DeniedGroup = {
+  groupId: string
+  name: string
+  createdAt: string
+}
+
 /** Rich text document (TipTap/ProseMirror JSON) with type "doc". At most 1 MiB. */
 export type Document = {
   type: 'doc'
