@@ -247,8 +247,8 @@ func (a *api) handleSetSystemSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if msg := a.storageStillUsed(r.Context(), body); msg != "" {
-		httpx.WriteError(w, http.StatusBadRequest, "invalid", msg)
+	if err := a.storage.CheckPatch(r.Context(), a.pool, body); err != nil {
+		a.fail(w, r, err)
 		return
 	}
 	_, err := a.sys.Update(r.Context(), a.pool, body, p.User.ID)

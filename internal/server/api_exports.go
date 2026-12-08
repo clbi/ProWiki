@@ -484,7 +484,7 @@ func (x *spaceExport) attachments(o attachments.Owner) {
 		return
 	}
 	for _, att := range list {
-		rc, err := x.a.files().Open(x.ctx, x.a.pool, att)
+		rc, err := x.a.storage.Open(x.ctx, x.a.pool, att)
 		if err != nil {
 			x.problem("attachment "+att.ID, err)
 			continue

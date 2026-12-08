@@ -20,7 +20,7 @@ import (
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/identity"
 	"github.com/clbi/prowiki/internal/pages"
-	"github.com/clbi/prowiki/internal/security"
+	"github.com/clbi/prowiki/internal/storage"
 )
 
 // Attachments (P-06). Reading a page or item lets you list and download its
@@ -154,22 +154,11 @@ func (a *api) upload(w http.ResponseWriter, r *http.Request, p auth.Principal, o
 			a.uploadError(w, r, attachments.ErrTooLarge)
 			return
 		}
-		if fs := security.InspectUpload(part.FileName(), part.Header.Get("Content-Type"), http.DetectContentType(data), data); len(fs) > 0 {
-			name, sev := security.Worst(fs)
-			a.logSecurity(r, security.Event{Category: security.CategoryUpload, Event: name, Severity: sev, Message: security.Describe(name),
-				Details: map[string]any{"findings": fs, "filename": security.Truncate(part.FileName(), 200), "size": len(data),
-					"declaredType": security.Truncate(part.Header.Get("Content-Type"), 100), "detectedType": http.DetectContentType(data),
-					"spaceId": o.SpaceID, "pageId": o.PageID, "itemId": o.ItemID, "controlId": o.ControlID, "blocked": false}})
-		}
 		var att attachments.Attachment
 		if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) (err error) {
-			svc := a.files()
-			att, err = svc.Create(r.Context(), tx, o, p.User.ID, part.FileName(), part.Header.Get("Content-Type"), data)
-			if err != nil || o.ControlID == "" {
-				return err
-			}
-			// A file attached to a control is evidence: a new interval starts.
-			return controls.EvidenceCollected(r.Context(), tx, controls.Control{ID: o.ControlID, SpaceID: o.SpaceID}, time.Now().UTC())
+			att, err = a.storage.Attach(r.Context(), tx, storage.Upload{Owner: o, UploaderID: p.User.ID,
+				Name: part.FileName(), ContentType: part.Header.Get("Content-Type"), Data: data})
+			return err
 		}); err != nil {
 			a.uploadError(w, r, err)
 			return
@@ -183,24 +172,8 @@ func (a *api) upload(w http.ResponseWriter, r *http.Request, p auth.Principal, o
 	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"attachments": created})
 }
 
-// files is the attachment service with the storage and size limit in
-// effect. With system settings, the backend can change at runtime.
-func (a *api) files() attachments.Service {
-	if a.storage != nil {
-		return a.storage.Service(a.attachmentLimit())
-	}
-	svc := a.attachments
-	svc.MaxSize = a.attachmentLimit()
-	return svc
-}
-
 // attachmentLimit is the largest accepted attachment in bytes.
-func (a *api) attachmentLimit() int64 {
-	if n := a.sys.Current().AttachmentMaxBytes(); n > 0 {
-		return n
-	}
-	return 25 << 20
-}
+func (a *api) attachmentLimit() int64 { return a.storage.MaxSize() }
 
 func (a *api) uploadError(w http.ResponseWriter, r *http.Request, err error) {
 	var maxErr *http.MaxBytesError
@@ -277,7 +250,7 @@ func (a *api) handleDownloadAttachment(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	body, err := a.files().Open(r.Context(), a.pool, att)
+	body, err := a.storage.Open(r.Context(), a.pool, att)
 	if err != nil {
 		a.fail(w, r, err)
 		return
@@ -318,7 +291,7 @@ func (a *api) handleDeleteAttachment(w http.ResponseWriter, r *http.Request) {
 	}
 	var cleanup func(context.Context)
 	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) (err error) {
-		cleanup, err = a.files().Delete(r.Context(), tx, att)
+		cleanup, err = a.storage.Delete(r.Context(), tx, att)
 		return err
 	}); err != nil {
 		a.fail(w, r, err)

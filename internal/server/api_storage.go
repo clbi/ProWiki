@@ -22,14 +22,6 @@ func (a *api) storageRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/admin/system-settings/storage/migrate", a.handleStartMigration)
 }
 
-// storageFiles is the storage helper, also for a static configuration.
-func (a *api) storageFiles() *storage.Files {
-	if a.storage != nil {
-		return a.storage
-	}
-	return &storage.Files{Sys: a.sys, Log: a.log}
-}
-
 // fileCounts counts attachments per backend, with every backend listed.
 func (a *api) fileCounts(ctx context.Context) map[string]int {
 	out := map[string]int{}
@@ -52,29 +44,6 @@ func (a *api) migrationStatus(ctx context.Context) *storage.Migration {
 		a.log.Warn("could not read the storage migration status", "error", err)
 	}
 	return m
-}
-
-var backendNames = map[string]string{
-	attachments.BackendDB:         "the database",
-	attachments.BackendLocal:      "the server folder",
-	attachments.BackendS3:         "the S3 bucket",
-	attachments.BackendSharePoint: "SharePoint",
-}
-
-// storageStillUsed explains why a patch may not remove a backend's
-// settings or point it elsewhere: files in it would no longer open.
-func (a *api) storageStillUsed(ctx context.Context, p sysconfig.Patch) string {
-	off := p.Relocates(a.sys.Current())
-	if len(off) == 0 {
-		return ""
-	}
-	counts := a.fileCounts(ctx)
-	for _, b := range off {
-		if n := counts[b]; n > 0 {
-			return fmt.Sprintf("%d attachments are stored in %s; move them to another storage before removing or moving it, or they would no longer open", n, backendNames[b])
-		}
-	}
-	return ""
 }
 
 func checkResult(w http.ResponseWriter, err error) {
@@ -158,7 +127,7 @@ func (a *api) handleCheckSharePoint(w http.ResponseWriter, r *http.Request) {
 	default:
 		sp.ClientSecret = v.SharePoint.ClientSecret
 	}
-	cfg, err := a.storageFiles().SharePointConfig(v, sp)
+	cfg, err := a.storage.SharePointConfig(v, sp)
 	if err != nil {
 		checkResult(w, err)
 		return
@@ -184,7 +153,7 @@ func (a *api) handleStartMigration(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &body) {
 		return
 	}
-	m, err := a.storageFiles().Start(r.Context(), a.pool, body.From, body.To, p.User.ID)
+	m, err := a.storage.Start(r.Context(), a.pool, body.From, body.To, p.User.ID)
 	if err != nil {
 		a.fail(w, r, err)
 		return

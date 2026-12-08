@@ -22,11 +22,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/clbi/prowiki/internal/attachments"
 	"github.com/clbi/prowiki/internal/audit"
 	"github.com/clbi/prowiki/internal/identity"
 	"github.com/clbi/prowiki/internal/items"
 	"github.com/clbi/prowiki/internal/secretbox"
+	"github.com/clbi/prowiki/internal/storage"
 )
 
 // Kinds of mailboxes.
@@ -116,7 +116,7 @@ type Service struct {
 	// connections (PROWIKI_WEBHOOK_ALLOW_PRIVATE).
 	AllowPrivate bool
 	// Files stores attachments of incoming mail; nil stores them in Postgres.
-	Files func() attachments.Service
+	Files *storage.Files
 	// Connect overrides how mailboxes are reached (tests).
 	Connect func(m Mailbox, s Secrets) Conn
 	// HTTP, LoginURL and GraphURL override Microsoft Graph access (tests).

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"regexp"
 	"strings"
 	"time"
@@ -19,7 +18,8 @@ import (
 	"github.com/clbi/prowiki/internal/items"
 	"github.com/clbi/prowiki/internal/notify"
 	"github.com/clbi/prowiki/internal/pages"
-	"github.com/clbi/prowiki/internal/security"
+	"github.com/clbi/prowiki/internal/storage"
+	"github.com/clbi/prowiki/internal/sysconfig"
 )
 
 // Status names of the Support workflow that mail moves tickets between.
@@ -264,25 +264,18 @@ func (s *Service) saveAttachments(ctx context.Context, db identity.DB, it items.
 	if len(files) == 0 {
 		return nil
 	}
-	svc := attachments.Service{}
-	if s.Files != nil {
-		svc = s.Files()
+	store := s.Files
+	if store == nil {
+		store = &storage.Files{Sys: sysconfig.Static(sysconfig.Values{}), Log: s.Log}
 	}
 	for _, f := range files {
-		if fs := security.InspectUpload(f.Name, f.ContentType, http.DetectContentType(f.Data), f.Data); len(fs) > 0 {
-			name, sev := security.Worst(fs)
-			if err := security.Log(ctx, db, security.Event{Category: security.CategoryUpload, Event: name, Severity: sev,
-				Message: security.Describe(name) + " (support email attachment)", ActorType: "system",
-				Details: map[string]any{"findings": fs, "filename": security.Truncate(f.Name, 200), "size": len(f.Data),
-					"declaredType": security.Truncate(f.ContentType, 100), "item": it.Key, "spaceId": it.SpaceID, "blocked": false}}); err != nil {
-				return err
-			}
+		_, err := store.Attach(ctx, db, storage.Upload{Owner: attachments.Owner{SpaceID: it.SpaceID, ItemID: it.ID},
+			Name: f.Name, ContentType: f.ContentType, Data: f.Data, Via: "support email attachment"})
+		if errors.Is(err, attachments.ErrTooLarge) || errors.Is(err, identity.ErrInvalid) {
+			s.Log.Info("support: attachment skipped", "item", it.Key, "file", f.Name, "error", err)
+			continue
 		}
-		if _, err := svc.Create(ctx, db, attachments.Owner{SpaceID: it.SpaceID, ItemID: it.ID}, "", f.Name, f.ContentType, f.Data); err != nil {
-			if errors.Is(err, attachments.ErrTooLarge) || errors.Is(err, identity.ErrInvalid) {
-				s.Log.Info("support: attachment skipped", "item", it.Key, "file", f.Name, "error", err)
-				continue
-			}
+		if err != nil {
 			return err
 		}
 	}

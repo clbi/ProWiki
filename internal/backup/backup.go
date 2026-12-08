@@ -528,15 +528,7 @@ func (s *Service) write(ctx context.Context, run Run, st attachments.Store, pass
 		return pw, Summary{}, reason(err)
 	}
 	defer conn.Release()
-	svc := s.Files.Service(0)
-	files := func(ctx context.Context, backend, id string) (io.ReadCloser, error) {
-		store := svc.Stores[backend]
-		if store == nil {
-			return nil, fmt.Errorf("%w: %s", attachments.ErrNotConfigured, backend)
-		}
-		return store.Get(ctx, attachments.ObjectKey(id))
-	}
-	sum, err := Write(ctx, conn.Conn(), files, s.Version, passphrase, pw)
+	sum, err := Write(ctx, conn.Conn(), s.Files.Read, s.Version, passphrase, pw)
 	if err == nil {
 		err = pw.flush()
 	}

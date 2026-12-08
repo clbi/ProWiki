@@ -15,7 +15,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/clbi/prowiki/internal/attachments"
 	"github.com/clbi/prowiki/internal/audit"
 	"github.com/clbi/prowiki/internal/auth"
 	"github.com/clbi/prowiki/internal/automation"
@@ -251,7 +250,6 @@ func run() error {
 			Build:    server.Build{Commit: rev, BuiltAt: built, StartedAt: startedAt},
 
 			BaseURL:             cfg.BaseURL,
-			Attachments:         attachments.Service{MaxSize: cfg.AttachmentMaxBytes},
 			Storage:             files,
 			Backups:             backups,
 			LocalAccounts:       cfg.LocalAccounts,

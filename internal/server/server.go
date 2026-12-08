@@ -12,7 +12,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/clbi/prowiki/internal/ai"
-	"github.com/clbi/prowiki/internal/attachments"
 	"github.com/clbi/prowiki/internal/auth"
 	"github.com/clbi/prowiki/internal/backup"
 	"github.com/clbi/prowiki/internal/collab"
@@ -67,8 +66,6 @@ type Deps struct {
 	BaseURL string
 	// EmailEnabled tells users whether notification email can be sent.
 	EmailEnabled bool
-	// Attachments stores files on pages and items.
-	Attachments attachments.Service
 	// AIProvider builds the assistant's model provider; nil uses the
 	// provider in the AI settings.
 	AIProvider ProviderFactory
@@ -97,8 +94,8 @@ type Deps struct {
 	// nil, MembersCanCreateSpaces, EmailEnabled, the attachment size,
 	// AIKeys and DefaultRole are fixed (tests).
 	System *sysconfig.Store
-	// Storage picks the attachment backend from System. Without System,
-	// Attachments is used as given.
+	// Storage stores attachments with the backend chosen in System; nil
+	// builds one.
 	Storage *storage.Files
 	// Backups makes encrypted backups; nil builds one that runs backups
 	// started in the app until they finish.
@@ -110,10 +107,9 @@ type api struct {
 	pool               *pgxpool.Pool
 	sys                *sysconfig.Store
 	baseURL            string
-	emailEnabledStatic bool           // used when sys is static
-	storage            *storage.Files // nil when sys is static
+	emailEnabledStatic bool // used when sys is static
+	storage            *storage.Files
 	backupSvc          *backup.Service
-	attachments        attachments.Service
 	version            string
 	newProvider        ProviderFactory
 	metadataClient     *http.Client
@@ -185,18 +181,18 @@ func New(d Deps) http.Handler {
 		sys := d.System
 		if sys == nil {
 			sys = sysconfig.Static(sysconfig.Values{DefaultRole: d.DefaultRole, MembersCanCreateSpaces: d.MembersCanCreateSpaces,
-				AttachmentMaxMB: int(d.Attachments.MaxSize >> 20), LocalAccounts: d.LocalAccounts, AnthropicAPIKey: d.AIKeys.Anthropic, OpenAIAPIKey: d.AIKeys.OpenAI,
+				LocalAccounts: d.LocalAccounts, AnthropicAPIKey: d.AIKeys.Anthropic, OpenAIAPIKey: d.AIKeys.OpenAI,
 				AzureOpenAIAPIKey: d.AIKeys.AzureOpenAI})
 		}
-		if d.Storage == nil && d.System != nil {
-			d.Storage = &storage.Files{Sys: d.System, Log: d.Log}
+		if d.Storage == nil {
+			d.Storage = &storage.Files{Sys: sys, Log: d.Log}
 		}
 		a := &api{log: d.Log, pool: d.Pool, sys: sys, baseURL: strings.TrimSuffix(d.BaseURL, "/"),
-			emailEnabledStatic: d.EmailEnabled && d.System == nil, storage: d.Storage, backupSvc: d.Backups, attachments: d.Attachments, version: d.Version,
+			emailEnabledStatic: d.EmailEnabled && d.System == nil, storage: d.Storage, backupSvc: d.Backups, version: d.Version,
 			newProvider: d.AIProvider, mux: mux, mailer: d.Mailer, blocks: blocks,
 			graphSync: d.GraphSync, importer: &importer.Service{Pool: d.Pool, Log: d.Log, AllowPrivate: d.WebhookAllowPrivate}}
 		if a.backupSvc == nil {
-			a.backupSvc = &backup.Service{Pool: d.Pool, Files: a.storageFiles(), Sys: sys, Log: d.Log, Version: d.Version}
+			a.backupSvc = &backup.Service{Pool: d.Pool, Files: a.storage, Sys: sys, Log: d.Log, Version: d.Version}
 		}
 		a.identityRoutes(mux)
 		a.trackers = d.Trackers
@@ -209,7 +205,7 @@ func New(d Deps) http.Handler {
 			a.support = &support.Service{Pool: d.Pool, Log: d.Log, AllowPrivate: d.WebhookAllowPrivate}
 		}
 		if a.support.Files == nil {
-			a.support.Files = a.files
+			a.support.Files = a.storage
 		}
 		a.supportRoutes(mux)
 		a.crmRoutes(mux)
