@@ -79,10 +79,10 @@ az deployment group create \
   --resource-group rg-prowiki-prod \
   --template-file deploy/azure/bootstrap.bicep \
   --parameters environmentName=prod \
-               secretsAdminPrincipalId=$(az ad signed-in-user show --query id -o tsv)
+               keyVaultAdminObjectId=$(az ad signed-in-user show --query id -o tsv)
 ```
 
-`secretsAdminPrincipalId` ger dig rollen Key Vault Secrets Officer så att du
+`keyVaultAdminObjectId` ger dig rollen Key Vault Secrets Officer så att du
 kan lägga in hemligheter i nästa steg. Det kan ta någon minut innan rollen
 gäller.
 

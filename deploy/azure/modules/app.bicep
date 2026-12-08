@@ -86,7 +86,7 @@ resource attachmentsStorage 'Microsoft.App/managedEnvironments/storages@2024-03-
   properties: {
     azureFile: {
       accountName: storageAccountName
-      accountKey: storageAccount.listKeys().keys[0].value
+      accountKey: storageAccount!.listKeys().keys[0].value
       shareName: storageShareName
       accessMode: 'ReadWrite'
     }

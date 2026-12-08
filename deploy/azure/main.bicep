@@ -183,8 +183,8 @@ module postgres 'modules/postgres.bicep' = {
     highAvailability: postgresHighAvailability
     administratorLogin: postgresAdministratorLogin
     administratorPassword: keyVault.getSecret('postgres-admin-password')
-    delegatedSubnetId: privateNetworking ? network.outputs.postgresSubnetId : ''
-    privateDnsZoneId: privateNetworking ? network.outputs.postgresDnsZoneId : ''
+    delegatedSubnetId: privateNetworking ? network!.outputs.postgresSubnetId : ''
+    privateDnsZoneId: privateNetworking ? network!.outputs.postgresDnsZoneId : ''
     keyVaultName: keyVaultName
   }
 }
@@ -196,7 +196,7 @@ module storage 'modules/storage.bicep' = if (attachmentsOnAzureFiles) {
     baseName: baseName
     tags: allTags
     shareQuotaGB: attachmentShareQuotaGB
-    appsSubnetId: privateNetworking ? network.outputs.appsSubnetId : ''
+    appsSubnetId: privateNetworking ? network!.outputs.appsSubnetId : ''
   }
 }
 
@@ -207,7 +207,7 @@ module app 'modules/app.bicep' = {
     baseName: baseName
     tags: allTags
     workspaceName: monitoring.outputs.workspaceName
-    appsSubnetId: privateNetworking ? network.outputs.appsSubnetId : ''
+    appsSubnetId: privateNetworking ? network!.outputs.appsSubnetId : ''
     zoneRedundant: privateNetworking && zoneRedundant
     appIdentityName: appIdentityName
     keyVaultName: keyVaultName
@@ -219,8 +219,8 @@ module app 'modules/app.bicep' = {
     maxReplicas: maxReplicas
     bootstrapAdminEmail: bootstrapAdminEmail
     attachmentStorage: attachmentsOnAzureFiles || attachmentStorage != 'local' ? attachmentStorage : ''
-    storageAccountName: attachmentsOnAzureFiles ? storage.outputs.accountName : ''
-    storageShareName: attachmentsOnAzureFiles ? storage.outputs.shareName : ''
+    storageAccountName: attachmentsOnAzureFiles ? storage!.outputs.accountName : ''
+    storageShareName: attachmentsOnAzureFiles ? storage!.outputs.shareName : ''
     entraTenantId: entraTenantId
     entraClientId: entraClientId
     customDomainName: customDomainName

@@ -32,11 +32,11 @@ param githubRepository string = 'clbi/ProWiki'
 param githubEnvironment string = 'azure-${environmentName}'
 
 @description('Object id of a user or group that may manage Key Vault secrets (Key Vault Secrets Officer). Empty to skip.')
-param secretsAdminPrincipalId string = ''
+param keyVaultAdminObjectId string = ''
 
-@description('Principal type of secretsAdminPrincipalId.')
+@description('Principal type of keyVaultAdminObjectId.')
 @allowed(['User', 'Group', 'ServicePrincipal'])
-param secretsAdminPrincipalType string = 'User'
+param keyVaultAdminType string = 'User'
 
 @description('Turn on purge protection for the Key Vault. Recommended for production; it cannot be turned off again.')
 param keyVaultPurgeProtection bool = true
@@ -117,13 +117,13 @@ resource deployIsContributor 'Microsoft.Authorization/roleAssignments@2022-04-01
   }
 }
 
-resource adminManagesSecrets 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(secretsAdminPrincipalId)) {
+resource adminManagesSecrets 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(keyVaultAdminObjectId)) {
   scope: keyVault
-  name: guid(keyVault.id, secretsAdminPrincipalId, roleKeyVaultSecretsOfficer)
+  name: guid(keyVault.id, keyVaultAdminObjectId, roleKeyVaultSecretsOfficer)
   properties: {
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roleKeyVaultSecretsOfficer)
-    principalId: secretsAdminPrincipalId
-    principalType: secretsAdminPrincipalType
+    principalId: keyVaultAdminObjectId
+    principalType: keyVaultAdminType
   }
 }
 
