@@ -1,0 +1,80 @@
+name: Deploy to AWS
+
+# Rolls out a new image to the ECS service from deploy/aws after each new
+# image from main, or on demand. Takes the newest task definition revision
+# (so settings changed with terraform apply come along), swaps in the image,
+# registers it and waits until the service is stable behind the load balancer.
+# Signs in with OIDC (role from deploy/aws/github.tf): no AWS keys in GitHub.
+# Skips when the repository variable AWS_ROLE_ARN is not set.
+#
+# Repository variables (terraform output github_variables):
+#   AWS_ROLE_ARN, AWS_REGION, AWS_ECS_CLUSTER, AWS_ECS_SERVICE
+#   AWS_ENVIRONMENT   optional, default prod (GitHub environment aws-<env>)
+# Guide: docs/aws.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Image tag to deploy (default sha-<commit of this run>)"
+        required: false
+  workflow_run:
+    workflows: ["Release image"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: aws-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      vars.AWS_ROLE_ARN != '' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-latest
+    environment: aws-${{ vars.AWS_ENVIRONMENT || 'prod' }}
+    env:
+      CLUSTER: ${{ vars.AWS_ECS_CLUSTER }}
+      SERVICE: ${{ vars.AWS_ECS_SERVICE }}
+      IMAGE: ghcr.io/clbi/prowiki:${{ inputs.image_tag || format('sha-{0}', github.event.workflow_run.head_sha || github.sha) }}
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Register task definition with the new image
+        id: taskdef
+        run: |
+          echo "Deploying $IMAGE to $CLUSTER/$SERVICE"
+          family=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" \
+            --query 'services[0].taskDefinition' --output text | sed 's#.*/##; s#:[0-9]*$##')
+          aws ecs describe-task-definition --task-definition "$family" --query taskDefinition > current.json
+          jq --arg image "$IMAGE" '
+            .containerDefinitions |= map(if .name == "prowiki" then .image = $image else . end)
+            | del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities,
+                  .registeredAt, .registeredBy, .deregisteredAt)' current.json > next.json
+          arn=$(aws ecs register-task-definition --cli-input-json file://next.json \
+            --query taskDefinition.taskDefinitionArn --output text)
+          echo "arn=$arn" >> "$GITHUB_OUTPUT"
+      - name: Update service
+        env:
+          TASK_DEFINITION: ${{ steps.taskdef.outputs.arn }}
+        run: |
+          aws ecs update-service --cluster "$CLUSTER" --service "$SERVICE" \
+            --task-definition "$TASK_DEFINITION" --output none
+          aws ecs wait services-stable --cluster "$CLUSTER" --services "$SERVICE"
+          # The circuit breaker rolls back a revision that never gets healthy;
+          # the service is then stable, but on the old revision.
+          primary=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" \
+            --query "services[0].deployments[?status=='PRIMARY'].taskDefinition | [0]" --output text)
+          if [ "$primary" != "$TASK_DEFINITION" ]; then
+            echo "::error::The new revision did not become healthy and was rolled back. See the logs in CloudWatch."
+            exit 1
+          fi
+          echo "Deployed $IMAGE ($TASK_DEFINITION)" >> "$GITHUB_STEP_SUMMARY"

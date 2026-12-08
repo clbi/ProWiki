@@ -1,0 +1,11 @@
+[Unit]
+Description=Back up ProWiki (database and attachments)
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+Environment=INSTALL_DIR=/opt/prowiki
+Environment=BACKUP_DIR=/var/backups/prowiki
+Environment=KEEP_DAYS=14
+ExecStart=/opt/prowiki/backup.sh
