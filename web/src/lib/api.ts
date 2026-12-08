@@ -1,6 +1,5 @@
 import type {
   ControlRef,
-  CrmRole,
   Item,
   ItemType,
   PageProperties,
@@ -39,6 +38,7 @@ export type {
   ItemType,
   ItemView,
   Member,
+  DeniedGroup,
   Meta,
   NotificationSettings,
   OutboundSend,
@@ -122,7 +122,7 @@ export function api<T>(path: string, init?: RequestInit): Promise<T> {
   return request<T>(`/api/v1${path}`, init)
 }
 
-export type Me = { user: User; groupIds: string[]; hasPassword?: boolean; localAccounts?: boolean; crmRole?: CrmRole | '' }
+export type Me = { user: User; groupIds: string[]; hasPassword?: boolean; localAccounts?: boolean }
 
 /** Response of /auth/providers (outside the REST API). */
 export type Providers = {

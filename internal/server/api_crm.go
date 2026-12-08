@@ -11,126 +11,86 @@ import (
 	"github.com/clbi/prowiki/internal/crm"
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/httpx"
+	"github.com/clbi/prowiki/internal/spaces"
 )
 
-// The CRM is a separate module with its own access list (see authz/crm.go
-// for the roles and what each may do). Superadmins grant CRM roles.
+// The CRM lives in CRM spaces; the space role decides what a person may
+// do there (see authz/crm.go).
 func (a *api) crmRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/crm/access", a.handleCRMListAccess)
-	mux.HandleFunc("PUT /api/v1/crm/access/{user}", a.handleCRMGrant)
-	mux.HandleFunc("DELETE /api/v1/crm/access/{user}", a.handleCRMRevoke)
-	mux.HandleFunc("GET /api/v1/crm/users", a.handleCRMUsers)
+	mux.HandleFunc("GET /api/v1/spaces/{key}/crm/users", a.handleCRMUsers)
 
-	mux.HandleFunc("GET /api/v1/crm/stages", a.handleCRMStages)
-	mux.HandleFunc("POST /api/v1/crm/stages", a.handleCRMCreateStage)
-	mux.HandleFunc("PATCH /api/v1/crm/stages/{id}", a.handleCRMUpdateStage)
-	mux.HandleFunc("DELETE /api/v1/crm/stages/{id}", a.handleCRMDeleteStage)
+	mux.HandleFunc("GET /api/v1/spaces/{key}/crm/stages", a.handleCRMStages)
+	mux.HandleFunc("POST /api/v1/spaces/{key}/crm/stages", a.handleCRMCreateStage)
+	mux.HandleFunc("PATCH /api/v1/spaces/{key}/crm/stages/{id}", a.handleCRMUpdateStage)
+	mux.HandleFunc("DELETE /api/v1/spaces/{key}/crm/stages/{id}", a.handleCRMDeleteStage)
 
-	mux.HandleFunc("GET /api/v1/crm/organizations", a.handleCRMListOrgs)
-	mux.HandleFunc("POST /api/v1/crm/organizations", a.handleCRMSaveOrg)
-	mux.HandleFunc("GET /api/v1/crm/organizations/{id}", a.handleCRMGetOrg)
-	mux.HandleFunc("PATCH /api/v1/crm/organizations/{id}", a.handleCRMSaveOrg)
-	mux.HandleFunc("DELETE /api/v1/crm/organizations/{id}", a.handleCRMDeleteOrg)
+	mux.HandleFunc("GET /api/v1/spaces/{key}/crm/organizations", a.handleCRMListOrgs)
+	mux.HandleFunc("POST /api/v1/spaces/{key}/crm/organizations", a.handleCRMSaveOrg)
+	mux.HandleFunc("GET /api/v1/spaces/{key}/crm/organizations/{id}", a.handleCRMGetOrg)
+	mux.HandleFunc("PATCH /api/v1/spaces/{key}/crm/organizations/{id}", a.handleCRMSaveOrg)
+	mux.HandleFunc("DELETE /api/v1/spaces/{key}/crm/organizations/{id}", a.handleCRMDeleteOrg)
 
-	mux.HandleFunc("GET /api/v1/crm/contacts", a.handleCRMListContacts)
-	mux.HandleFunc("POST /api/v1/crm/contacts", a.handleCRMSaveContact)
-	mux.HandleFunc("GET /api/v1/crm/contacts/{id}", a.handleCRMGetContact)
-	mux.HandleFunc("PATCH /api/v1/crm/contacts/{id}", a.handleCRMSaveContact)
-	mux.HandleFunc("DELETE /api/v1/crm/contacts/{id}", a.handleCRMDeleteContact)
+	mux.HandleFunc("GET /api/v1/spaces/{key}/crm/contacts", a.handleCRMListContacts)
+	mux.HandleFunc("POST /api/v1/spaces/{key}/crm/contacts", a.handleCRMSaveContact)
+	mux.HandleFunc("GET /api/v1/spaces/{key}/crm/contacts/{id}", a.handleCRMGetContact)
+	mux.HandleFunc("PATCH /api/v1/spaces/{key}/crm/contacts/{id}", a.handleCRMSaveContact)
+	mux.HandleFunc("DELETE /api/v1/spaces/{key}/crm/contacts/{id}", a.handleCRMDeleteContact)
 
-	mux.HandleFunc("GET /api/v1/crm/deals", a.handleCRMListDeals)
-	mux.HandleFunc("POST /api/v1/crm/deals", a.handleCRMSaveDeal)
-	mux.HandleFunc("GET /api/v1/crm/deals/{id}", a.handleCRMGetDeal)
-	mux.HandleFunc("PATCH /api/v1/crm/deals/{id}", a.handleCRMSaveDeal)
-	mux.HandleFunc("DELETE /api/v1/crm/deals/{id}", a.handleCRMDeleteDeal)
+	mux.HandleFunc("GET /api/v1/spaces/{key}/crm/deals", a.handleCRMListDeals)
+	mux.HandleFunc("POST /api/v1/spaces/{key}/crm/deals", a.handleCRMSaveDeal)
+	mux.HandleFunc("GET /api/v1/spaces/{key}/crm/deals/{id}", a.handleCRMGetDeal)
+	mux.HandleFunc("PATCH /api/v1/spaces/{key}/crm/deals/{id}", a.handleCRMSaveDeal)
+	mux.HandleFunc("DELETE /api/v1/spaces/{key}/crm/deals/{id}", a.handleCRMDeleteDeal)
 
-	mux.HandleFunc("GET /api/v1/crm/activities", a.handleCRMListActivities)
-	mux.HandleFunc("POST /api/v1/crm/activities", a.handleCRMSaveActivity)
-	mux.HandleFunc("PATCH /api/v1/crm/activities/{id}", a.handleCRMSaveActivity)
-	mux.HandleFunc("DELETE /api/v1/crm/activities/{id}", a.handleCRMDeleteActivity)
+	mux.HandleFunc("GET /api/v1/spaces/{key}/crm/activities", a.handleCRMListActivities)
+	mux.HandleFunc("POST /api/v1/spaces/{key}/crm/activities", a.handleCRMSaveActivity)
+	mux.HandleFunc("PATCH /api/v1/spaces/{key}/crm/activities/{id}", a.handleCRMSaveActivity)
+	mux.HandleFunc("DELETE /api/v1/spaces/{key}/crm/activities/{id}", a.handleCRMDeleteActivity)
 }
 
-// requireCRM writes 401 or 403 and returns false unless the caller may do
-// the action in the CRM (authz.RequireCRM).
-func (a *api) requireCRM(w http.ResponseWriter, r *http.Request, action authz.CRMAction) (auth.Principal, bool) {
-	p, ok := requireUser(w, r)
+// loadCRM finds the CRM space in the path and writes 401, 403 or 404
+// unless the caller may do the action there (authz.RequireCRM). Spaces of
+// other types have no CRM and answer 404.
+func (a *api) loadCRM(w http.ResponseWriter, r *http.Request, action authz.CRMAction) (auth.Principal, spaces.Space, bool) {
+	p, s, role, ok := a.loadSpace(w, r, authz.ViewSpace)
 	if !ok {
-		return p, false
+		return p, s, false
 	}
-	if err := authz.RequireCRM(r.Context(), a.pool, p, action); err != nil {
+	if s.Type != authz.CRMSpaceType {
+		a.fail(w, r, crm.ErrNotFound)
+		return p, s, false
+	}
+	if err := authz.RequireCRM(role, action); err != nil {
+		if s.ArchivedAt != nil && role.Allows(authz.ViewSpace) {
+			httpx.WriteError(w, http.StatusForbidden, "archived", s.Key+" is archived and read-only; restore it to make changes")
+			return p, s, false
+		}
 		a.fail(w, r, err)
-		return p, false
+		return p, s, false
 	}
-	return p, true
+	return p, s, true
 }
 
-func (a *api) handleCRMListAccess(w http.ResponseWriter, r *http.Request) {
-	if _, ok := requireSuperadmin(w, r); !ok {
-		return
-	}
-	list, err := crm.ListAccess(r.Context(), a.pool)
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"access": nonNil(list)})
-}
-
-func (a *api) handleCRMGrant(w http.ResponseWriter, r *http.Request) {
-	p, ok := requireSuperadmin(w, r)
-	if !ok {
-		return
-	}
-	var body struct {
-		Role string `json:"role"`
-	}
-	if !httpx.DecodeJSON(w, r, &body) {
-		return
-	}
-	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
-		return crm.Grant(r.Context(), tx, r.PathValue("user"), body.Role, p.User.ID)
-	}); err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func (a *api) handleCRMRevoke(w http.ResponseWriter, r *http.Request) {
-	if _, ok := requireSuperadmin(w, r); !ok {
-		return
-	}
-	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
-		return crm.Revoke(r.Context(), tx, r.PathValue("user"))
-	}); err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-// handleCRMUsers lists the people with CRM access, for owner pickers.
+// handleCRMUsers lists the members of the CRM space, for owner pickers.
 func (a *api) handleCRMUsers(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.requireCRM(w, r, authz.CRMView); !ok {
+	_, s, ok := a.loadCRM(w, r, authz.CRMView)
+	if !ok {
 		return
 	}
-	list, err := crm.ListAccess(r.Context(), a.pool)
+	users, err := crm.Users(r.Context(), a.pool, s.ID)
 	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	users := make([]crm.UserRef, 0, len(list))
-	for _, x := range list {
-		users = append(users, x.User)
-	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"users": users})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"users": nonNil(users)})
 }
 
 func (a *api) handleCRMStages(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.requireCRM(w, r, authz.CRMView); !ok {
+	_, sp, ok := a.loadCRM(w, r, authz.CRMView)
+	if !ok {
 		return
 	}
-	list, err := crm.ListStages(r.Context(), a.pool)
+	list, err := crm.ListStages(r.Context(), a.pool, sp.ID)
 	if err != nil {
 		a.fail(w, r, err)
 		return
@@ -139,7 +99,8 @@ func (a *api) handleCRMStages(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) handleCRMCreateStage(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.requireCRM(w, r, authz.CRMPipeline); !ok {
+	_, sp, ok := a.loadCRM(w, r, authz.CRMPipeline)
+	if !ok {
 		return
 	}
 	var in crm.StageInput
@@ -149,7 +110,7 @@ func (a *api) handleCRMCreateStage(w http.ResponseWriter, r *http.Request) {
 	var s crm.Stage
 	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
 		var err error
-		s, err = crm.CreateStage(r.Context(), tx, in)
+		s, err = crm.CreateStage(r.Context(), tx, sp.ID, in)
 		return err
 	}); err != nil {
 		a.fail(w, r, err)
@@ -159,7 +120,8 @@ func (a *api) handleCRMCreateStage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) handleCRMUpdateStage(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.requireCRM(w, r, authz.CRMPipeline); !ok {
+	_, sp, ok := a.loadCRM(w, r, authz.CRMPipeline)
+	if !ok {
 		return
 	}
 	var in crm.StageInput
@@ -169,7 +131,7 @@ func (a *api) handleCRMUpdateStage(w http.ResponseWriter, r *http.Request) {
 	var s crm.Stage
 	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
 		var err error
-		s, err = crm.UpdateStage(r.Context(), tx, r.PathValue("id"), in)
+		s, err = crm.UpdateStage(r.Context(), tx, sp.ID, r.PathValue("id"), in)
 		return err
 	}); err != nil {
 		a.fail(w, r, err)
@@ -183,12 +145,13 @@ func (a *api) handleCRMDeleteStage(w http.ResponseWriter, r *http.Request) {
 }
 
 // crmDelete runs del on the path id for callers who may do the action.
-func (a *api) crmDelete(w http.ResponseWriter, r *http.Request, action authz.CRMAction, del func(ctx context.Context, tx crm.DB, id string) error) {
-	if _, ok := a.requireCRM(w, r, action); !ok {
+func (a *api) crmDelete(w http.ResponseWriter, r *http.Request, action authz.CRMAction, del func(ctx context.Context, tx crm.DB, spaceID, id string) error) {
+	_, sp, ok := a.loadCRM(w, r, action)
+	if !ok {
 		return
 	}
 	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
-		return del(r.Context(), tx, r.PathValue("id"))
+		return del(r.Context(), tx, sp.ID, r.PathValue("id"))
 	}); err != nil {
 		a.fail(w, r, err)
 		return
@@ -198,8 +161,8 @@ func (a *api) crmDelete(w http.ResponseWriter, r *http.Request, action authz.CRM
 
 // crmSave decodes an input, saves it in a transaction and writes the
 // result: 201 for a POST, 200 for a PATCH.
-func crmSave[In, Out any](a *api, w http.ResponseWriter, r *http.Request, save func(ctx context.Context, tx crm.DB, id string, in In, actor string) (Out, error)) {
-	p, ok := a.requireCRM(w, r, authz.CRMEdit)
+func crmSave[In, Out any](a *api, w http.ResponseWriter, r *http.Request, save func(ctx context.Context, tx crm.DB, spaceID, id string, in In, actor string) (Out, error)) {
+	p, sp, ok := a.loadCRM(w, r, authz.CRMEdit)
 	if !ok {
 		return
 	}
@@ -211,7 +174,7 @@ func crmSave[In, Out any](a *api, w http.ResponseWriter, r *http.Request, save f
 	id := r.PathValue("id")
 	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
 		var err error
-		out, err = save(r.Context(), tx, id, in, p.User.ID)
+		out, err = save(r.Context(), tx, sp.ID, id, in, p.User.ID)
 		return err
 	}); err != nil {
 		a.fail(w, r, err)
@@ -225,11 +188,12 @@ func crmSave[In, Out any](a *api, w http.ResponseWriter, r *http.Request, save f
 }
 
 // crmGet writes the record with the path id.
-func crmGet[Out any](a *api, w http.ResponseWriter, r *http.Request, get func(ctx context.Context, db crm.DB, id string) (Out, error)) {
-	if _, ok := a.requireCRM(w, r, authz.CRMView); !ok {
+func crmGet[Out any](a *api, w http.ResponseWriter, r *http.Request, get func(ctx context.Context, db crm.DB, spaceID, id string) (Out, error)) {
+	_, sp, ok := a.loadCRM(w, r, authz.CRMView)
+	if !ok {
 		return
 	}
-	out, err := get(r.Context(), a.pool, r.PathValue("id"))
+	out, err := get(r.Context(), a.pool, sp.ID, r.PathValue("id"))
 	if err != nil {
 		a.fail(w, r, err)
 		return
@@ -238,10 +202,11 @@ func crmGet[Out any](a *api, w http.ResponseWriter, r *http.Request, get func(ct
 }
 
 func (a *api) handleCRMListOrgs(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.requireCRM(w, r, authz.CRMView); !ok {
+	_, sp, ok := a.loadCRM(w, r, authz.CRMView)
+	if !ok {
 		return
 	}
-	list, err := crm.ListOrganizations(r.Context(), a.pool, r.URL.Query().Get("q"))
+	list, err := crm.ListOrganizations(r.Context(), a.pool, sp.ID, r.URL.Query().Get("q"))
 	if err != nil {
 		a.fail(w, r, err)
 		return
@@ -262,11 +227,12 @@ func (a *api) handleCRMDeleteOrg(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) handleCRMListContacts(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.requireCRM(w, r, authz.CRMView); !ok {
+	_, sp, ok := a.loadCRM(w, r, authz.CRMView)
+	if !ok {
 		return
 	}
 	q := r.URL.Query()
-	list, err := crm.ListContacts(r.Context(), a.pool, q.Get("q"), q.Get("organization"))
+	list, err := crm.ListContacts(r.Context(), a.pool, sp.ID, q.Get("q"), q.Get("organization"))
 	if err != nil {
 		a.fail(w, r, err)
 		return
@@ -287,7 +253,7 @@ func (a *api) handleCRMDeleteContact(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) handleCRMListDeals(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.requireCRM(w, r, authz.CRMView)
+	p, sp, ok := a.loadCRM(w, r, authz.CRMView)
 	if !ok {
 		return
 	}
@@ -297,7 +263,7 @@ func (a *api) handleCRMListDeals(w http.ResponseWriter, r *http.Request) {
 	if f.OwnerID == "me" {
 		f.OwnerID = p.User.ID
 	}
-	list, err := crm.ListDeals(r.Context(), a.pool, f)
+	list, err := crm.ListDeals(r.Context(), a.pool, sp.ID, f)
 	if err != nil {
 		a.fail(w, r, err)
 		return
@@ -318,7 +284,7 @@ func (a *api) handleCRMDeleteDeal(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) handleCRMListActivities(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.requireCRM(w, r, authz.CRMView)
+	p, sp, ok := a.loadCRM(w, r, authz.CRMView)
 	if !ok {
 		return
 	}
@@ -328,7 +294,7 @@ func (a *api) handleCRMListActivities(w http.ResponseWriter, r *http.Request) {
 	if f.OwnerID == "me" {
 		f.OwnerID = p.User.ID
 	}
-	list, err := crm.ListActivities(r.Context(), a.pool, f)
+	list, err := crm.ListActivities(r.Context(), a.pool, sp.ID, f)
 	if err != nil {
 		a.fail(w, r, err)
 		return

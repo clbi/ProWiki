@@ -250,12 +250,6 @@ export type Conversation = {
   aiDrafts: boolean
 }
 
-export type CrmAccess = {
-  user: UserRef
-  role: CrmRole
-  grantedAt: string
-}
-
 export type CrmActivity = {
   id: string
   kind: CrmActivityKind
@@ -392,9 +386,6 @@ export type CrmRef = {
   name: string
 }
 
-/** viewer reads; editor also adds and changes records; manager also deletes and changes the pipeline */
-export type CrmRole = 'viewer' | 'editor' | 'manager'
-
 export type CrmStage = {
   id: string
   name: string
@@ -409,6 +400,12 @@ export type CrmStageInput = {
   name?: string
   position?: number
   probability?: number
+}
+
+export type DeniedGroup = {
+  groupId: string
+  name: string
+  createdAt: string
 }
 
 /** Rich text document (TipTap/ProseMirror JSON) with type "doc". At most 1 MiB. */
@@ -1293,7 +1290,7 @@ export type SpaceContents = {
 
 export type SpaceRole = 'viewer' | 'editor' | 'admin'
 
-export type SpaceType = 'product' | 'management-system' | 'team' | 'general' | 'support' | 'contracts' | 'vendors'
+export type SpaceType = 'product' | 'management-system' | 'team' | 'general' | 'support' | 'contracts' | 'vendors' | 'crm'
 
 export type SpaceTypeInfo = {
   key: SpaceType
@@ -1302,7 +1299,7 @@ export type SpaceTypeInfo = {
   /** The type can start from a management system template (/space-templates) */
   templates: boolean
   /** Extra sections in the space's navigation */
-  sections: ('controls' | 'soa' | 'faq' | 'contracts' | 'vendor-risks')[]
+  sections: ('controls' | 'soa' | 'faq' | 'contracts' | 'vendor-risks' | 'crm')[]
 }
 
 export type Status = {

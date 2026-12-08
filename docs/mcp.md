@@ -100,10 +100,13 @@ authorization specification:
 
 ### Sales CRM
 
-Only for users a superadmin has given a CRM role (Administration > CRM access).
-Without a role the tools are not offered at all; a CRM viewer gets the read
-tools, editors and managers also the write tools. Deleting records and changing
-the pipeline stages stay in the web UI.
+The CRM lives in CRM spaces (space type `crm`); each has its own pipeline,
+organizations, contacts, deals and activities, and space membership decides who
+reaches it. Users in no CRM space are not offered the tools at all; someone who
+is only a viewer gets the read tools, editors and admins also the write tools.
+Every tool takes `space`, the CRM space key, which can be left out when the user
+is in only one CRM space. Deleting records and changing the pipeline stages stay
+in the web UI.
 
 | Tool | Writes | What it does |
 |---|---|---|
