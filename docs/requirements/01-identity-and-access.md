@@ -264,6 +264,14 @@ Feature: Groups
   Scenario: SCIM changes are audited
     When SCIM changes a user or group
     Then the audit log records it with source "scim"
+
+  @AUTH-104
+  Scenario: SCIM cannot take over a superadmin
+    When SCIM tries to change a superadmin's email address, set them inactive or remove them
+    Then the request is refused with 403 "mutability" and the superadmin is unchanged
+    And another superadmin can still make that change in ProWiki
+    When SCIM changes another user's email address
+    Then that user is signed out and their unused invite and reset links stop working
 ```
 
 ## API tokens
