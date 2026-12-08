@@ -1,4 +1,16 @@
-import type { CrmActivity, CrmActivityKind, CrmDeal, CrmRole, CrmStage } from './api.gen'
+import type { CrmActivity, CrmActivityKind, CrmDeal, CrmStage, SpaceRole } from './api.gen'
+
+/** What a person may do in a CRM space: viewer reads, editor also adds
+ * and changes records, manager (a space admin) also deletes records and
+ * shapes the pipeline. */
+export type CrmRole = 'viewer' | 'editor' | 'manager'
+
+/** The CRM role for a space role; '' without access. */
+export function crmRoleOf(role: SpaceRole | 'none' | undefined): CrmRole | '' {
+  if (role === 'admin') return 'manager'
+  if (role === 'editor' || role === 'viewer') return role
+  return ''
+}
 
 /** Whether a CRM role allows at least min. An empty role is no access. */
 export function crmAllows(role: CrmRole | '' | undefined, min: CrmRole): boolean {

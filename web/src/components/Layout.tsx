@@ -1,4 +1,4 @@
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, Outlet, useRouterState } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import {
@@ -28,6 +28,7 @@ import { Assistant } from './Assistant'
 import { NotificationBell } from './Notifications'
 import { QuickSearch } from './SearchBits'
 import { useMe } from '../lib/session'
+import { spacesQuery } from '../lib/spaces'
 
 type NavItem = { label: string; icon: LucideIcon; to?: string; superadmin?: boolean }
 
@@ -35,7 +36,6 @@ const adminNav: NavItem[] = [
   { label: 'Users', icon: Users, to: '/settings/users' },
   { label: 'System settings', icon: Settings2, to: '/settings/system', superadmin: true },
   { label: 'AI settings', icon: Sparkles, to: '/settings/ai', superadmin: true },
-  { label: 'CRM access', icon: Handshake, to: '/settings/crm', superadmin: true },
   { label: 'Import', icon: Import, to: '/settings/import' },
 ]
 
@@ -52,6 +52,8 @@ const nav: NavItem[] = [
 
 export function Layout() {
   const me = useMe()
+  // CRM spaces get their own entries under Sales.
+  const crmSpaces = useQuery({ ...spacesQuery, select: (r) => r.spaces.filter((s) => s.type === 'crm') }).data ?? []
   const qc = useQueryClient()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   // The mobile drawer remembers the path it was opened on, so it closes when the user navigates.
@@ -121,16 +123,20 @@ export function Layout() {
             ),
           )}
         </nav>
-        {me.crmRole && (
-          <nav className="border-t border-slate-200 px-2 py-2" aria-label="Sales">
-            <Link
-              to="/crm"
-              className="flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm text-slate-700 hover:bg-teal-50"
-              activeProps={{ className: 'bg-teal-50 text-teal-800 font-medium' }}
-            >
-              <Handshake className="size-4" aria-hidden />
-              Sales CRM
-            </Link>
+        {crmSpaces.length > 0 && (
+          <nav className="space-y-0.5 border-t border-slate-200 px-2 py-2" aria-label="Sales">
+            {crmSpaces.map((s) => (
+              <Link
+                key={s.key}
+                to="/spaces/$key/crm"
+                params={{ key: s.key }}
+                className="flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm text-slate-700 hover:bg-teal-50"
+                activeProps={{ className: 'bg-teal-50 text-teal-800 font-medium' }}
+              >
+                <Handshake className="size-4" aria-hidden />
+                <span className="truncate">{s.name}</span>
+              </Link>
+            ))}
           </nav>
         )}
         {me.user.globalRole !== 'guest' && (
