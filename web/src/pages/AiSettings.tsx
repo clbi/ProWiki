@@ -4,6 +4,7 @@ import { Button, ErrorText, Input } from '../components/ui'
 import { api } from '../lib/api'
 import type { AISettings } from '../lib/api.gen'
 import { useSaveSystemSettings, useSystemSettings } from '../lib/systemSettings'
+import { groupsQuery } from '../lib/groups'
 
 export type AiSettingsData = Omit<AISettings, 'keys'>
 type Provider = AISettings['provider']
@@ -134,11 +135,9 @@ function SettingsForm({ initial }: { initial: SettingsView }) {
   )
 }
 
-type Group = { id: string; name: string }
-
 /** Who may change data through MCP: everyone, or members of chosen groups. */
 function McpWriteAccess({ s, setS }: { s: AiSettingsData; setS: (s: AiSettingsData) => void }) {
-  const groups = useQuery({ queryKey: ['groups'], queryFn: () => api<{ groups: Group[] }>('/groups') })
+  const groups = useQuery(groupsQuery)
   const off = !s.mcpEnabled || !s.mcpWrite
   const access = s.mcpWriteAccess || 'everyone'
   const selected = s.mcpWriteGroups ?? []

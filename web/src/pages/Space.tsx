@@ -7,9 +7,11 @@ import { ActivityFeed } from '../components/ActivityFeed'
 import { PageTree } from '../components/PageTree'
 import { ArchivedBanner } from '../components/SpaceArchive'
 import { Button, ErrorText, Input, Select } from '../components/ui'
-import { api, type Group, type Member, type SpaceRole, type SpaceTypeInfo, type User } from '../lib/api'
+import { api, type Member, type SpaceRole, type SpaceTypeInfo } from '../lib/api'
 import { spaceQuery, useSpaceType } from '../lib/spaces'
 import { SpaceTypeName } from '../components/SpaceTypeName'
+import { userSearchQuery } from '../lib/users'
+import { groupsQuery } from '../lib/groups'
 
 const roles: SpaceRole[] = ['viewer', 'editor', 'admin']
 
@@ -197,12 +199,8 @@ function AddMember({ onAdd }: { onAdd: (m: { principalType: string; principalId:
   const [q, setQ] = useState('')
   const [selected, setSelected] = useState('')
   const [role, setRole] = useState<SpaceRole>('viewer')
-  const users = useQuery({
-    queryKey: ['users', q],
-    queryFn: () => api<{ users: User[] }>(`/users?q=${encodeURIComponent(q)}`),
-    enabled: kind === 'user' && q.length >= 2,
-  })
-  const groups = useQuery({ queryKey: ['groups'], queryFn: () => api<{ groups: Group[] }>('/groups'), enabled: kind === 'group' })
+  const users = useQuery({ ...userSearchQuery(q), enabled: kind === 'user' && q.length >= 2 })
+  const groups = useQuery({ ...groupsQuery, enabled: kind === 'group' })
 
   async function submit(e: FormEvent) {
     e.preventDefault()

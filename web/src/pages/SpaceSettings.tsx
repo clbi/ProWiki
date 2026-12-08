@@ -11,9 +11,10 @@ import { MailboxSettings } from './MailboxSettings'
 import { TrackerSettings } from './TrackerSettings'
 import { WebhookSettings } from './WebhookSettings'
 import { Button, ErrorText, Input, Select } from '../components/ui'
-import { api, type FieldDef, type FieldType, type Group, type ItemType, type RestrictionPrincipal, type Scoring, type ScoringModel, type Space, type Status, type StatusCategory, type Transition, type Workflow } from '../lib/api'
+import { api, type FieldDef, type FieldType, type ItemType, type RestrictionPrincipal, type Scoring, type ScoringModel, type Space, type Status, type StatusCategory, type Transition, type Workflow } from '../lib/api'
 import { categoryLabel, itemTypesQuery, typeColors, workflowsQuery } from '../lib/items'
 import { spaceQuery } from '../lib/spaces'
+import { groupsQuery } from '../lib/groups'
 
 const categories: StatusCategory[] = ['todo', 'in_progress', 'done']
 const fieldTypes: FieldType[] = ['text', 'number', 'select', 'multi_select', 'user', 'date', 'url', 'rating', 'yes_no']
@@ -212,7 +213,7 @@ function TypeForm({
   const isNew = initial.id === ''
   const set = (patch: Partial<ItemType>) => setT({ ...t, ...patch })
   const setField = (i: number, patch: Partial<FieldDef>) => set({ fields: t.fields.map((f, j) => (j === i ? { ...f, ...patch } : f)) })
-  const groups = useQuery({ queryKey: ['groups'], queryFn: () => api<{ groups: Group[] }>('/groups') })
+  const groups = useQuery(groupsQuery)
   const invalidate = () => qc.invalidateQueries({ queryKey: ['spaces', spaceKey] })
   const save = useMutation({
     mutationFn: () =>

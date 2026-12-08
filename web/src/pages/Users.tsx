@@ -6,6 +6,7 @@ import { Button, ErrorText, Input, Select } from '../components/ui'
 import { type AdminUser, api, type Group, type PasswordLink, type User } from '../lib/api'
 import type { GraphSync, SCIMToken } from '../lib/api.gen'
 import { useMe } from '../lib/session'
+import { groupsQuery } from '../lib/groups'
 
 type UsersView = { users: AdminUser[]; localAccounts: boolean; emailEnabled: boolean }
 
@@ -135,7 +136,7 @@ function GraphSyncPanel() {
     mutationFn: () => api<GraphSync>('/admin/graph-sync', { method: 'POST' }),
     onSuccess: (r) => {
       qc.setQueryData(['graph-sync'], r)
-      qc.invalidateQueries({ queryKey: ['groups'] })
+      qc.invalidateQueries({ queryKey: groupsQuery.queryKey })
     },
   })
   if (!data.data?.enabled) return null
@@ -170,7 +171,7 @@ type GroupMember = { userId: string; displayName: string; email: string; source:
 /** Groups and their members. Members from the identity provider are synced at sign-in. */
 function Groups() {
   const qc = useQueryClient()
-  const groups = useQuery({ queryKey: ['groups'], queryFn: () => api<{ groups: Group[] }>('/groups') })
+  const groups = useQuery(groupsQuery)
   const [name, setName] = useState('')
   const [open, setOpen] = useState<string | null>(null)
   const create = useMutation({
@@ -178,7 +179,7 @@ function Groups() {
     onSuccess: (g) => {
       setName('')
       setOpen(g.id)
-      qc.invalidateQueries({ queryKey: ['groups'] })
+      qc.invalidateQueries({ queryKey: groupsQuery.queryKey })
     },
   })
   function submit(e: FormEvent) {

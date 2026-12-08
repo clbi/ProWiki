@@ -3,9 +3,10 @@ import { useNavigate } from '@tanstack/react-router'
 import clsx from 'clsx'
 import { ChevronDown, ChevronsDown, ChevronsUp, ChevronUp, Equal, X } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
-import { api, type Item, type Priority, type StatusCategory, type User, type UserRef } from '../lib/api'
-import { categoryClass, itemTypesQuery, typeColorClass } from '../lib/items'
+import { api, type Item, type Priority, type StatusCategory, type UserRef } from '../lib/api'
+import { categoryClass, itemsChanged, itemTypesQuery, typeColorClass } from '../lib/items'
 import { Button, ErrorText, Input, Select } from './ui'
+import { userSearchQuery } from '../lib/users'
 
 export function TypeIcon({ color, name }: { color: string; name: string }) {
   return (
@@ -61,11 +62,7 @@ export function Avatar({ user, size = 'sm' }: { user: UserRef | null; size?: 'sm
 export function UserPicker({ value, onChange, label, emptyText = 'Unassigned' }: { value: UserRef | null; onChange: (u: UserRef | null) => void; label: string; emptyText?: string }) {
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
-  const users = useQuery({
-    queryKey: ['users', q],
-    queryFn: () => api<{ users: User[] }>(`/users?q=${encodeURIComponent(q)}`),
-    enabled: open && q.length >= 2,
-  })
+  const users = useQuery({ ...userSearchQuery(q), enabled: open && q.length >= 2 })
   if (value && !open) {
     return (
       <div className="flex items-center gap-2">
@@ -154,8 +151,7 @@ export function CreateItem({
         body: JSON.stringify({ type: chosen, title, status, parent }),
       }),
     onSuccess: (it) => {
-      qc.invalidateQueries({ queryKey: ['spaces', spaceKey, 'items'] })
-      if (parent) qc.invalidateQueries({ queryKey: ['items', parent] })
+      itemsChanged(qc)
       setTitle('')
       if (onCreated) onCreated(it)
       else navigate({ to: '/spaces/$key/items/$itemKey', params: { key: spaceKey, itemKey: it.key } })

@@ -6,7 +6,7 @@ import { type KeyboardEvent, type PointerEvent as ReactPointerEvent, useLayoutEf
 import { TypeIcon } from '../components/ItemBits'
 import { Button, ErrorText, Input, Select } from '../components/ui'
 import { api, type Item } from '../lib/api'
-import { typeColorClass } from '../lib/items'
+import { itemsChanged, typeColorClass } from '../lib/items'
 import { spacesQuery } from '../lib/spaces'
 import {
   addDays,
@@ -69,7 +69,7 @@ export function Timeline({ space, q, group, zoom, all, inSpace }: Props) {
     mutationFn: ({ item, span }: { item: Item; span: Span }) =>
       api(`/items/${item.key}`, { method: 'PATCH', body: JSON.stringify(spanPatch(item, span, milestones.has(item.typeId))) }),
     onSettled: async (_d, _e, { item }) => {
-      await qc.invalidateQueries({ queryKey: ['timeline'] })
+      await itemsChanged(qc)
       setOverrides((o) => Object.fromEntries(Object.entries(o).filter(([id]) => id !== item.id)))
     },
   })
@@ -437,7 +437,7 @@ function Unscheduled({ items, editable, milestones, today }: { items: Item[]; ed
         method: 'PATCH',
         body: JSON.stringify(milestones.has(it.typeId) ? { dueDate: today, baseVersion: it.version } : { startDate: today, dueDate: addDays(today, 6), baseVersion: it.version }),
       }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['timeline'] }),
+    onSuccess: () => itemsChanged(qc),
   })
   return (
     <section className="mt-6">
