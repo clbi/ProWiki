@@ -11,9 +11,11 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/clbi/prowiki/internal/auth"
+	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/identity"
 	"github.com/clbi/prowiki/internal/items"
 	"github.com/clbi/prowiki/internal/pages"
+	"github.com/clbi/prowiki/internal/risks"
 	fulltext "github.com/clbi/prowiki/internal/search"
 	"github.com/clbi/prowiki/internal/spaces"
 	"github.com/clbi/prowiki/internal/views"
@@ -211,17 +213,34 @@ var coreTools = []Tool{
 }
 
 func listSpaces(ctx context.Context, env Env, args json.RawMessage) (any, error) {
-	var out struct {
-		Spaces []map[string]any `json:"spaces"`
-	}
-	if err := env.call(ctx, http.MethodGet, "/spaces", nil, &out); err != nil {
+	all, err := visibleSpaces(ctx, env)
+	if err != nil {
 		return nil, err
 	}
-	list := make([]map[string]any, 0, len(out.Spaces))
-	for _, s := range out.Spaces {
-		list = append(list, pick(s, "key", "name", "description", "type"))
+	list := make([]map[string]any, 0, len(all))
+	for _, s := range all {
+		m, err := asMap(s)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, pick(m, "key", "name", "description", "type"))
 	}
 	return map[string]any{"spaces": list}, nil
+}
+
+// visibleSpaces lists the active spaces the caller may see.
+func visibleSpaces(ctx context.Context, env Env) ([]spaces.Space, error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var list []spaces.Space
+	err = env.read(func(db identity.DB) (err error) {
+		filter, args := authz.SpaceFilter(p, "s", 0)
+		list, err = spaces.List(ctx, db, filter, args)
+		return err
+	})
+	return list, err
 }
 
 func search(ctx context.Context, env Env, args json.RawMessage) (any, error) {
@@ -487,18 +506,37 @@ func listRisks(ctx context.Context, env Env, args json.RawMessage) (any, error) 
 	if err := decode(args, &a); err != nil {
 		return nil, err
 	}
-	v := url.Values{}
-	if a.Space != "" {
-		v.Set("space", a.Space)
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, err
 	}
-	if a.IncludeClosed {
-		v.Set("open", "false")
+	var rows any
+	if err := env.read(func(db identity.DB) error {
+		f := risks.Filter{Open: !a.IncludeClosed}
+		if strings.TrimSpace(a.Space) != "" {
+			s, err := spaces.As(p).Open(ctx, db, strings.TrimSpace(a.Space))
+			if err != nil {
+				return err
+			}
+			f.SpaceID = s.ID
+		}
+		m, err := risks.GetMatrix(ctx, db)
+		if err != nil {
+			return err
+		}
+		rows, err = risks.Register(ctx, db, m, p, f)
+		return err
+	}); err != nil {
+		return nil, err
 	}
 	var out struct {
 		Risks []map[string]any `json:"risks"`
 	}
-	if err := env.call(ctx, http.MethodGet, "/risks?"+v.Encode(), nil, &out); err != nil {
+	if err := json.Unmarshal(mustJSON(map[string]any{"risks": rows}), &out); err != nil {
 		return nil, err
+	}
+	if out.Risks == nil {
+		out.Risks = []map[string]any{}
 	}
 	for _, r := range out.Risks {
 		delete(r, "itemId")
@@ -519,16 +557,20 @@ func listControls(ctx context.Context, env Env, args json.RawMessage) (any, erro
 	if err := required("space", a.Space); err != nil {
 		return nil, err
 	}
-	var out struct {
-		Controls []map[string]any `json:"controls"`
-	}
-	if err := env.call(ctx, http.MethodGet, "/spaces/"+esc(a.Space)+"/controls", nil, &out); err != nil {
+	list, _, err := spaceControls(ctx, env, a.Space)
+	if err != nil {
 		return nil, err
 	}
-	for _, c := range out.Controls {
-		delete(c, "spaceId")
+	out := make([]map[string]any, 0, len(list))
+	for _, c := range list {
+		m, err := asMap(c)
+		if err != nil {
+			return nil, err
+		}
+		delete(m, "spaceId")
+		out = append(out, m)
 	}
-	return map[string]any{"controls": prune(out.Controls)}, nil
+	return map[string]any{"controls": prune(out)}, nil
 }
 
 type itemArgs struct {

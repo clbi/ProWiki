@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/clbi/prowiki/internal/authz"
+	"github.com/clbi/prowiki/internal/spaces"
 )
 
 // Caller performs a REST API request as the user in ctx and returns the
@@ -51,9 +52,8 @@ type Env struct {
 	// BaseURL is the public URL of ProWiki, used for links in results. It may be empty.
 	BaseURL string
 
-	// crmBase is the API path of the CRM space a CRM tool works in
-	// (inCRMSpace sets it).
-	crmBase string
+	// crm is the CRM space a CRM tool works in (inCRMSpace opens it).
+	crm spaces.Opened
 }
 
 func (e Env) call(ctx context.Context, method, path string, body any, out any) error {
