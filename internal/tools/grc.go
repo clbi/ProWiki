@@ -269,7 +269,7 @@ func getRiskMatrix(ctx context.Context, env Env, args json.RawMessage) (any, err
 	}); err != nil {
 		return nil, err
 	}
-	return asMap(m), nil
+	return asMap(m)
 }
 
 func assessRisk(ctx context.Context, env Env, args json.RawMessage) (any, error) {
@@ -329,7 +329,11 @@ func assessRisk(ctx context.Context, env Env, args json.RawMessage) (any, error)
 	if err != nil {
 		return nil, err
 	}
-	return riskResult(env, a.Key, asMap(v)), nil
+	m, err := asMap(v)
+	if err != nil {
+		return nil, err
+	}
+	return riskResult(env, a.Key, m), nil
 }
 
 func decideRiskAcceptance(ctx context.Context, env Env, args json.RawMessage) (any, error) {
@@ -353,7 +357,11 @@ func decideRiskAcceptance(ctx context.Context, env Env, args json.RawMessage) (a
 	if err != nil {
 		return nil, err
 	}
-	return riskResult(env, a.Key, asMap(v)), nil
+	m, err := asMap(v)
+	if err != nil {
+		return nil, err
+	}
+	return riskResult(env, a.Key, m), nil
 }
 
 func riskResult(env Env, key string, r map[string]any) map[string]any {
@@ -378,7 +386,11 @@ func listFrameworks(ctx context.Context, env Env, args json.RawMessage) (any, er
 	}
 	list := make([]map[string]any, 0, len(fws))
 	for _, f := range fws {
-		list = append(list, pick(asMap(f), "key", "name", "version", "description", "requirementCount"))
+		m, err := asMap(f)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, pick(m, "key", "name", "version", "description", "requirementCount"))
 	}
 	return map[string]any{"frameworks": prune(list)}, nil
 }
@@ -515,7 +527,11 @@ func getControl(ctx context.Context, env Env, args json.RawMessage) (any, error)
 	if err != nil {
 		return nil, err
 	}
-	return controlResult(env, asMap(c)), nil
+	m, err := asMap(c)
+	if err != nil {
+		return nil, err
+	}
+	return controlResult(env, m), nil
 }
 
 type controlArgs struct {
@@ -779,7 +795,11 @@ func complianceOverview(ctx context.Context, env Env, args json.RawMessage) (any
 	}); err != nil {
 		return nil, err
 	}
-	return prune(asMap(map[string]any{"postures": list})), nil
+	out, err := asMap(map[string]any{"postures": list})
+	if err != nil {
+		return nil, err
+	}
+	return prune(out), nil
 }
 
 func listPendingApprovals(ctx context.Context, env Env, args json.RawMessage) (any, error) {
@@ -897,7 +917,10 @@ func listRecurrences(ctx context.Context, env Env, args json.RawMessage) (any, e
 	}); err != nil {
 		return nil, err
 	}
-	out := asMap(map[string]any{"recurrences": list})
+	out, err := asMap(map[string]any{"recurrences": list})
+	if err != nil {
+		return nil, err
+	}
 	if out["recurrences"] == nil {
 		out["recurrences"] = []any{}
 	}
@@ -971,7 +994,11 @@ func (e Env) saveControl(ctx context.Context, p auth.Principal, write func(tx pg
 	if err != nil {
 		return nil, apiError(err)
 	}
-	return controlResult(e, asMap(c)), nil
+	m, err := asMap(c)
+	if err != nil {
+		return nil, err
+	}
+	return controlResult(e, m), nil
 }
 
 // spaceControls lists the controls in the space with key, with links the

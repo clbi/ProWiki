@@ -113,7 +113,9 @@ func LogAdmin(ctx context.Context, db Execer, c AdminChange) error {
 
 // promotesToAdmin reports whether a user change gives someone the admin or
 // superadmin role, whatever else the same change did (such as reactivating
-// the user), so the security log never files a promotion as routine.
+// the user), so the security log never files a promotion as routine. The
+// role names are identity.RoleAdmin and RoleSuperadmin, written out
+// because identity depends on this package through audit.
 func promotesToAdmin(before, after []byte) bool {
 	var b, a struct {
 		GlobalRole string `json:"globalRole"`

@@ -1,10 +1,10 @@
 /** Turns the accent colour from the system settings into the brand palette. */
 
 // Lightness and chroma of each brand shade for the default petrol accent,
-// as in index.css. A custom accent keeps the lightness, so text on and
-// next to brand colours stays as readable, and takes its hue and
-// saturation from the picked colour.
-const shades: [number, number, number][] = [
+// copied from index.css (accent.test.ts checks they match). A custom
+// accent keeps the lightness, so text on and next to brand colours stays
+// as readable, and takes its hue and saturation from the picked colour.
+export const shades: [number, number, number][] = [
   [50, 0.97, 0.012],
   [100, 0.94, 0.022],
   [200, 0.88, 0.035],
@@ -18,8 +18,8 @@ const shades: [number, number, number][] = [
   [950, 0.17, 0.024],
 ]
 
-// Neutrals lean towards the brand hue with these chromas.
-const neutrals: [number, number, number][] = [
+// Neutrals lean towards the brand hue with these chromas (index.css too).
+export const neutrals: [number, number, number][] = [
   [50, 0.977, 0.005],
   [100, 0.953, 0.008],
   [200, 0.912, 0.011],
