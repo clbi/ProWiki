@@ -18,6 +18,7 @@ import (
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/pages"
+	"github.com/clbi/prowiki/internal/security"
 	"github.com/clbi/prowiki/internal/sysconfig"
 )
 
@@ -118,6 +119,13 @@ func (a *api) upload(w http.ResponseWriter, r *http.Request, p auth.Principal, o
 		if int64(len(data)) > limit {
 			a.uploadError(w, r, attachments.ErrTooLarge)
 			return
+		}
+		if fs := security.InspectUpload(part.FileName(), part.Header.Get("Content-Type"), http.DetectContentType(data), data); len(fs) > 0 {
+			name, sev := security.Worst(fs)
+			a.logSecurity(r, security.Event{Category: security.CategoryUpload, Event: name, Severity: sev, Message: security.Describe(name),
+				Details: map[string]any{"findings": fs, "filename": security.Truncate(part.FileName(), 200), "size": len(data),
+					"declaredType": security.Truncate(part.Header.Get("Content-Type"), 100), "detectedType": http.DetectContentType(data),
+					"spaceId": o.SpaceID, "pageId": o.PageID, "itemId": o.ItemID, "blocked": false}})
 		}
 		var att attachments.Attachment
 		if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) (err error) {
