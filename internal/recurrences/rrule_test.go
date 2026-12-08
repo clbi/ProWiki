@@ -62,3 +62,16 @@ func TestRules(t *testing.T) {
 		}
 	}
 }
+
+func TestAddMonthsClampsLikePostgres(t *testing.T) {
+	d := func(s string) time.Time { v, _ := time.Parse(time.DateOnly, s); return v }
+	for _, c := range []struct {
+		from string
+		n    int
+		want string
+	}{{"2026-01-31", 1, "2026-02-28"}, {"2028-01-31", 1, "2028-02-29"}, {"2026-03-15", 3, "2026-06-15"}, {"2026-11-30", 3, "2027-02-28"}, {"2026-05-31", 12, "2027-05-31"}} {
+		if got := addMonths(d(c.from), c.n).Format(time.DateOnly); got != c.want {
+			t.Errorf("addMonths(%s, %d) = %s, want %s", c.from, c.n, got, c.want)
+		}
+	}
+}

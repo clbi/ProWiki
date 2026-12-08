@@ -172,7 +172,7 @@ export function ringSegment(cx: number, cy: number, r0: number, r1: number, f0: 
 /** Categories in a stable order: recurring categories by name, then reviews. */
 export function categoriesOf(events: WheelEvent[]): string[] {
   const set = new Set(events.map((e) => e.category || 'Other'))
-  const tail = ['Page reviews', 'Risk reviews']
+  const tail = ['Page reviews', 'Risk reviews', 'Control evidence']
   return [...[...set].filter((c) => !tail.includes(c)).sort(), ...tail.filter((c) => set.has(c))]
 }
 
@@ -180,7 +180,8 @@ export type EventState = 'done' | 'overdue' | 'open' | 'planned'
 
 export function eventState(e: WheelEvent, today: string): EventState {
   if (e.done) return 'done'
-  if (e.date < today && ((e.itemKey && !e.kind.startsWith('contract_')) || e.kind === 'page_review')) return 'overdue'
+  if (e.kind === 'control_evidence' && e.status === 'overdue') return 'overdue'
+  if (e.date < today && ((e.itemKey && !e.kind.startsWith('contract_')) || e.kind === 'page_review' || e.kind === 'control_evidence')) return 'overdue'
   return e.planned ? 'planned' : 'open'
 }
 

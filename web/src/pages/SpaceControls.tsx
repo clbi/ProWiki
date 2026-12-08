@@ -9,11 +9,12 @@ import { Button, ErrorText, Input, Select } from '../components/ui'
 import { api, type Control, type ControlInput, type ControlLinkKind, type ControlStatus, type Effectiveness, type RequirementRef, type UserRef } from '../lib/api'
 import { controlStatuses, controlsQuery, effectivenessLabels, emptyControl, filterControls, inputOfControl, nextRef } from '../lib/controls'
 import { ExportLinks } from '../components/ExportLinks'
+import { Attachments } from '../components/Attachments'
 
 /** Control catalog of a space (spec 5.3). */
-export function SpaceControls({ spaceKey }: { spaceKey: string }) {
+export function SpaceControls({ spaceKey, initial }: { spaceKey: string; initial?: string }) {
   const data = useQuery(controlsQuery(spaceKey))
-  const [selected, setSelected] = useState<string | 'new' | null>(null)
+  const [selected, setSelected] = useState<string | 'new' | null>(initial ?? null)
   const [q, setQ] = useState('')
   const [status, setStatus] = useState<ControlStatus | ''>('')
   const [overdue, setOverdue] = useState(false)
@@ -50,7 +51,7 @@ export function SpaceControls({ spaceKey }: { spaceKey: string }) {
           ))}
         </Select>
         <label className="flex items-center gap-2 text-sm text-slate-600">
-          <input type="checkbox" checked={overdue} onChange={(e) => setOverdue(e.target.checked)} /> Test overdue
+          <input type="checkbox" checked={overdue} onChange={(e) => setOverdue(e.target.checked)} /> Test or evidence overdue
         </label>
       </div>
 
@@ -67,6 +68,7 @@ export function SpaceControls({ spaceKey }: { spaceKey: string }) {
                   <th className="px-3 py-2 font-medium">Status</th>
                   <th className="px-3 py-2 font-medium">Requirements</th>
                   <th className="px-3 py-2 font-medium">Next test</th>
+                  <th className="px-3 py-2 font-medium">Evidence due</th>
                 </tr>
               </thead>
               <tbody>
@@ -96,6 +98,10 @@ export function SpaceControls({ spaceKey }: { spaceKey: string }) {
                     <td className={clsx('px-3 py-2 whitespace-nowrap', c.testOverdue && 'font-medium text-red-700')}>
                       {c.testOverdue && <CircleAlert className="mr-1 inline size-3.5" aria-label="Overdue" />}
                       {c.nextTestDue ?? (c.testFrequencyMonths ? 'Not tested' : '—')}
+                    </td>
+                    <td className={clsx('px-3 py-2 whitespace-nowrap', c.evidenceOverdue && 'font-medium text-red-700')}>
+                      {c.evidenceOverdue && <CircleAlert className="mr-1 inline size-3.5" aria-label="Evidence overdue" />}
+                      {c.nextEvidenceDue ?? (c.evidenceFrequencyMonths ? 'No evidence' : '—')}
                     </td>
                   </tr>
                 ))}
@@ -172,7 +178,11 @@ function ControlEditor({
   const link = useMutation({
     mutationFn: ({ kind, target }: { kind: ControlLinkKind; target: { item?: string; pageId?: string } }) =>
       api<Control>(`/controls/${control?.id}/links`, { method: 'POST', body: JSON.stringify({ kind, ...target }) }),
-    onSuccess: refresh,
+    onSuccess: (c) => {
+      refresh()
+      // Linking evidence starts a new interval; keep the form in step so saving does not undo it.
+      if (c?.lastEvidenceAt) setForm((f) => ({ ...f, lastEvidenceAt: c.lastEvidenceAt }))
+    },
   })
   const unlink = useMutation({
     mutationFn: (id: string) => api<Control>(`/controls/${control?.id}/links/${id}`, { method: 'DELETE' }),
@@ -273,10 +283,39 @@ function ControlEditor({
               {control.testOverdue && ' (overdue)'}
             </p>
           )}
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2">
+            <label>
+              <span className="text-xs font-medium text-slate-500">Evidence every (months)</span>
+              <Input
+                aria-label="Evidence every (months)"
+                type="number"
+                min={1}
+                max={60}
+                value={form.evidenceFrequencyMonths ?? ''}
+                onChange={(e) => set({ evidenceFrequencyMonths: e.target.value ? Number(e.target.value) : null })}
+                className="w-full min-w-0 py-1"
+              />
+            </label>
+            <label>
+              <span className="text-xs font-medium text-slate-500">Last evidence</span>
+              <Input aria-label="Last evidence" type="date" value={form.lastEvidenceAt ?? ''} onChange={(e) => set({ lastEvidenceAt: e.target.value || null })} className="w-full min-w-0 py-1" />
+            </label>
+          </div>
+          {form.evidenceFrequencyMonths && (
+            <div className="space-y-0.5 text-xs">
+              {(control?.nextEvidenceDue || control?.evidenceOverdue) && (
+                <p className={control.evidenceOverdue ? 'font-medium text-red-700' : 'text-slate-500'}>
+                  {control.nextEvidenceDue ? `Next evidence due ${control.nextEvidenceDue}` : 'No evidence yet'}
+                  {control.evidenceOverdue && ' (overdue)'}
+                </p>
+              )}
+              <p className="text-slate-500">The owner is reminded two weeks ahead and when it is due. Attaching a file or linking evidence starts a new interval.</p>
+            </div>
+          )}
           <label className="block">
-            <span className="text-xs font-medium text-slate-500">Evidence</span>
+            <span className="text-xs font-medium text-slate-500">Evidence notes</span>
             <textarea
-              aria-label="Evidence"
+              aria-label="Evidence notes"
               rows={2}
               placeholder="Where the evidence lives, such as reports, tickets or links"
               value={form.evidence}
@@ -354,6 +393,18 @@ function ControlEditor({
           {canEdit && <LinkAdder pending={link.isPending} onAdd={(kind, target) => link.mutate({ kind, target })} />}
           <ErrorText error={link.error ?? unlink.error} />
         </section>
+      )}
+      {control && (
+        <Attachments
+          owner={`/controls/${control.id}`}
+          canEdit={canEdit}
+          title="Evidence files"
+          className="mt-4 border-0 p-0"
+          onUploaded={() => {
+            refresh()
+            setForm((f) => ({ ...f, lastEvidenceAt: new Date().toISOString().slice(0, 10) }))
+          }}
+        />
       )}
     </aside>
   )

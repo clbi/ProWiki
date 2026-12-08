@@ -115,6 +115,12 @@ function EventLink({ e, className }: { e: WheelEvent; className?: string }) {
         {e.title}
       </Link>
     )
+  if (e.controlId)
+    return (
+      <Link to="/spaces/$key/controls" params={{ key: e.spaceKey }} search={{ control: e.controlId }} className={clsx('hover:underline', className)}>
+        {e.title}
+      </Link>
+    )
   if (e.recurrenceId)
     return (
       <Link to="/spaces/$key/recurring" params={{ key: e.spaceKey }} className={clsx('hover:underline', className)}>

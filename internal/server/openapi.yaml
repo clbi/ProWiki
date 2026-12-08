@@ -980,6 +980,26 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "413": { $ref: "#/components/responses/Error" }
 
+  /controls/{id}/attachments:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: listControlAttachments
+      summary: Evidence files attached to a control
+      responses:
+        "200": { $ref: "#/components/responses/AttachmentList" }
+    post:
+      operationId: uploadControlAttachments
+      summary: |
+        Upload evidence files to a control (editors). Send multipart/form-data with one or more parts named file.
+        Uploading sets the control's lastEvidenceAt to today, which starts a new evidence interval.
+      requestBody: { $ref: "#/components/requestBodies/AttachmentUpload" }
+      responses:
+        "201": { $ref: "#/components/responses/AttachmentList" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+
   /attachments/{id}:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -4734,6 +4754,8 @@ components:
         testFrequencyMonths: { type: integer, nullable: true }
         lastTestedAt: { type: string, format: date, nullable: true }
         evidence: { type: string }
+        evidenceFrequencyMonths: { type: integer, nullable: true, description: Months between evidence collections; the owner is reminded when evidence is due }
+        lastEvidenceAt: { type: string, format: date, nullable: true, description: When evidence was last collected. Attaching a file or linking an evidence item sets it to today }
         requirementIds: { type: array, items: { type: string, format: uuid } }
         scheduleTests: { type: boolean, description: Create recurring test items every testFrequencyMonths }
     ControlPatch:
@@ -4799,6 +4821,10 @@ components:
         testOverdue: { type: boolean }
         testsScheduled: { type: boolean, description: Recurring test items are scheduled }
         evidence: { type: string }
+        evidenceFrequencyMonths: { type: [integer, "null"] }
+        lastEvidenceAt: { type: [string, "null"], format: date }
+        nextEvidenceDue: { type: [string, "null"], format: date }
+        evidenceOverdue: { type: boolean, description: The due date has passed, or the control is implemented and has no evidence yet }
         requirements: { type: array, items: { $ref: "#/components/schemas/RequirementRef" } }
         links: { type: array, items: { $ref: "#/components/schemas/ControlLink" } }
         updatedAt: { type: string, format: date-time }
@@ -5559,6 +5585,7 @@ components:
         spaceId: { type: string, format: uuid }
         pageId: { type: string, format: uuid, nullable: true }
         itemId: { type: string, format: uuid, nullable: true }
+        controlId: { type: string, format: uuid, x-optional: true }
         filename: { type: string }
         contentType: { type: string, description: Detected from the content, not trusted from the upload }
         size: { type: integer, format: int64 }

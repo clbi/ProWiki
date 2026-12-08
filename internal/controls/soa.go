@@ -213,6 +213,8 @@ type Posture struct {
 	Summary       Summary `json:"summary"`
 	Controls      int     `json:"controls"`
 	TestsOverdue  int     `json:"testsOverdue"`
+	// EvidenceOverdue counts controls whose evidence is overdue.
+	EvidenceOverdue int `json:"evidenceOverdue"`
 }
 
 // Overview lists, for each space matching cond (an authz.SpaceFilter on
@@ -249,9 +251,10 @@ func Overview(ctx context.Context, db identity.DB, cond string, args []any) ([]P
 			return nil, err
 		}
 		if err := db.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE last_tested_at + make_interval(months => test_frequency_months) < current_date
-				OR (test_frequency_months IS NOT NULL AND last_tested_at IS NULL AND status = 'implemented'))
+				OR (test_frequency_months IS NOT NULL AND last_tested_at IS NULL AND status = 'implemented')),
+				count(*) FILTER (WHERE `+EvidenceOverdueSQL+`)
 			FROM controls c WHERE c.space_id = $1 AND EXISTS (SELECT 1 FROM control_requirements cr JOIN requirements r ON r.id = cr.requirement_id
-				WHERE cr.control_id = c.id AND r.framework_id = $2)`, p.spaceID, p.frameworkID).Scan(&out[i].Controls, &out[i].TestsOverdue); err != nil {
+				WHERE cr.control_id = c.id AND r.framework_id = $2)`, p.spaceID, p.frameworkID).Scan(&out[i].Controls, &out[i].TestsOverdue, &out[i].EvidenceOverdue); err != nil {
 			return nil, err
 		}
 	}
