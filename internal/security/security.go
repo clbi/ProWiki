@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -131,11 +132,28 @@ func NewRequest(r *http.Request, requestID string) Request {
 // ignored, so nobody can pick the address that gets logged or blocked.
 var OnFly = os.Getenv("FLY_APP_NAME") != ""
 
+// ProxyHops is how many proxies with public addresses append to
+// X-Forwarded-For in front of the private proxy ProWiki sees, plus one: 1
+// (the default) for a single proxy such as Caddy, an AWS ALB or Azure
+// Container Apps, 2 when a CDN such as Azure Front Door sits in front of
+// it. Set with PROWIKI_TRUSTED_PROXY_HOPS.
+var ProxyHops = proxyHops(os.Getenv("PROWIKI_TRUSTED_PROXY_HOPS"))
+
+func proxyHops(v string) int {
+	if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n >= 1 && n <= 10 {
+		return n
+	}
+	return 1
+}
+
 // ClientIP returns the address of the client. Behind a reverse proxy on a
-// private or loopback address it trusts the last X-Forwarded-For entry,
-// which the proxy itself appends (Caddy, AWS ALB, Azure Container Apps),
-// and on Fly.io the proxy's Fly-Client-IP. A client connecting directly
-// cannot spoof its address with these headers.
+// private or loopback address it reads X-Forwarded-For from the right,
+// where the proxies append: it skips entries on private or loopback
+// addresses (proxies inside the same network), then ProxyHops-1 public
+// proxies, and trusts the entry after that. On Fly.io it trusts the
+// proxy's Fly-Client-IP. A client connecting directly cannot spoof its
+// address with these headers, and entries the client wrote itself are left
+// of the ones the proxies added, so they are never reached.
 func ClientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
@@ -150,13 +168,38 @@ func ClientIP(r *http.Request) string {
 			return v
 		}
 	}
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		parts := strings.Split(xff, ",")
-		if v := strings.TrimSpace(parts[len(parts)-1]); net.ParseIP(v) != nil {
-			return v
-		}
+	if v := forwardedFor(r.Header.Values("X-Forwarded-For"), ProxyHops); v != "" {
+		return v
 	}
 	return host
+}
+
+// forwardedFor picks the client from X-Forwarded-For as ClientIP
+// describes, or "" when the header does not name one.
+func forwardedFor(headers []string, hops int) string {
+	var parts []string
+	for _, h := range headers {
+		parts = append(parts, strings.Split(h, ",")...)
+	}
+	skip := hops - 1
+	for i := len(parts) - 1; i >= 0; i-- {
+		ip := net.ParseIP(strings.TrimSpace(parts[i]))
+		if ip == nil {
+			return ""
+		}
+		if ip.IsPrivate() || ip.IsLoopback() {
+			if i == 0 {
+				return ip.String() // only internal addresses: a client on the private network
+			}
+			continue
+		}
+		if skip > 0 {
+			skip--
+			continue
+		}
+		return ip.String()
+	}
+	return ""
 }
 
 // LogRequest writes an event about the request r. It never fails the

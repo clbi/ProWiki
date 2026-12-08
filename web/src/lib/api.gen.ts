@@ -415,6 +415,7 @@ export type CrmErasure = {
   activitiesDeleted: number
   linksRemoved: number
   textsScrubbed: number
+  assistantRunsScrubbed: number
   auditEntriesRedacted: number
 }
 
@@ -423,8 +424,10 @@ export type CrmErasureCounts = {
   activitiesDeleted: number
   /** Deals and shared activities unlinked from the contact */
   linksRemoved: number
-  /** Records whose text had the name, email or phone replaced */
+  /** CRM records whose text had the name, email or phone replaced */
   textsScrubbed: number
+  /** Assistant runs whose prompt or tool calls had the name, email or phone replaced */
+  assistantRunsScrubbed: number
   /** Audit entries redacted */
   auditEntriesRedacted: number
 }

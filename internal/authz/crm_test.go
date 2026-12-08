@@ -81,6 +81,36 @@ func TestBestCRMRole(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(authz.RoleViewer)
+
+	// A group grant counts, a denied group wins over it, and a read-only
+	// token stays at viewer.
+	var group string
+	if err := pool.QueryRow(ctx, `INSERT INTO groups (name) VALUES ('Sellers') RETURNING id`).Scan(&group); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO group_members (group_id, user_id, source) VALUES ($1, $2, 'local')`, group, p.User.ID); err != nil {
+		t.Fatal(err)
+	}
+	south := space("SOUTH", "crm", "viewer")
+	if _, err := pool.Exec(ctx, `INSERT INTO space_members (space_id, principal_type, principal_id, role) VALUES ($1, 'group', $2, 'editor')`, south, group); err != nil {
+		t.Fatal(err)
+	}
+	p.GroupIDs = []string{group}
+	check(authz.RoleEditor)
+	p.ReadOnly = true
+	check(authz.RoleViewer)
+	p.ReadOnly = false
+	if _, err := pool.Exec(ctx, `INSERT INTO space_denied_groups (space_id, group_id) VALUES ($1, $2)`, south, group); err != nil {
+		t.Fatal(err)
+	}
+	check(authz.RoleViewer)
+
+	// Global admins are admins of every active CRM space, member or not.
+	admin := user("boss")
+	admin.User.GlobalRole = identity.RoleAdmin
+	if got, err := authz.BestCRMRole(ctx, pool, admin); err != nil || got != authz.RoleAdmin {
+		t.Fatalf("global admin: %v %v", got, err)
+	}
 	if got, err := authz.BestCRMRole(ctx, pool, auth.Principal{}); err != nil || got != authz.RoleNone {
 		t.Fatalf("without a user: %v %v", got, err)
 	}
