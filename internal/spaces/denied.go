@@ -9,7 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/clbi/prowiki/internal/audit"
-	"github.com/clbi/prowiki/internal/auth"
+	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/identity"
 )
 
@@ -40,13 +40,17 @@ func DeniedGroups(ctx context.Context, db identity.DB, spaceID string) ([]Denied
 	})
 }
 
-// DenyGroup denies a group access to the space. The deny wins over every
-// grant. A space admin who is not a global admin cannot deny a group they
-// are in. Denying a group twice does nothing.
-func DenyGroup(ctx context.Context, db identity.DB, actor auth.Principal, spaceID, groupID string) error {
+// DenyGroup denies a group access to the space. Only space admins may; the
+// deny wins over every grant. A space admin who is not a global admin cannot
+// deny a group they are in. Denying a group twice does nothing.
+func (o Opened) DenyGroup(ctx context.Context, db identity.DB, groupID string) error {
+	if err := o.Require(authz.AdminSpace); err != nil {
+		return err
+	}
 	if err := checkPrincipal(ctx, db, "group", groupID); err != nil {
 		return err
 	}
+	spaceID, actor := o.ID, o.p
 	if !actor.User.IsAdmin() && slices.Contains(actor.GroupIDs, groupID) {
 		return ErrDenySelf
 	}
@@ -63,7 +67,15 @@ func DenyGroup(ctx context.Context, db identity.DB, actor auth.Principal, spaceI
 }
 
 // AllowGroup removes a group's deny, so its members' grants apply again.
-func AllowGroup(ctx context.Context, db identity.DB, spaceID, groupID string) error {
+// Only space admins may. A group that is not denied is not found.
+func (o Opened) AllowGroup(ctx context.Context, db identity.DB, groupID string) error {
+	if err := o.Require(authz.AdminSpace); err != nil {
+		return err
+	}
+	if err := checkPrincipal(ctx, db, "group", groupID); err != nil {
+		return err
+	}
+	spaceID := o.ID
 	tag, err := db.Exec(ctx, `DELETE FROM space_denied_groups WHERE space_id = $1 AND group_id::text = $2`, spaceID, groupID)
 	if err != nil {
 		return err

@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"github.com/clbi/prowiki/internal/auth"
 	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/controls"
@@ -617,19 +618,14 @@ func createControl(ctx context.Context, env Env, args json.RawMessage) (any, err
 	if err != nil {
 		return nil, err
 	}
-	var c controls.Control
-	err = env.tx(ctx, func(tx pgx.Tx) error {
+	return env.saveControl(ctx, p, func(tx pgx.Tx) (string, error) {
 		s, err := spaces.GetByKey(ctx, tx, strings.TrimSpace(a.Space))
 		if err != nil {
-			return err
+			return "", err
 		}
-		c, err = controls.As(p).Create(ctx, tx, s.ID, ci, today())
-		return err
+		c, err := controls.As(p).Create(ctx, tx, s.ID, ci, today())
+		return c.ID, err
 	})
-	if err != nil {
-		return nil, err
-	}
-	return env.controlAfterWrite(ctx, p, c.ID, ci.ScheduleTests)
 }
 
 func updateControl(ctx context.Context, env Env, args json.RawMessage) (any, error) {
@@ -664,19 +660,14 @@ func updateControl(ctx context.Context, env Env, args json.RawMessage) (any, err
 	if err != nil {
 		return nil, err
 	}
-	var ci controls.Input
-	err = env.tx(ctx, func(tx pgx.Tx) error {
+	return env.saveControl(ctx, p, func(tx pgx.Tx) (string, error) {
 		o, err := controls.As(p).Open(ctx, tx, id)
 		if err != nil {
-			return err
+			return "", err
 		}
-		_, ci, err = o.Patch(ctx, tx, controls.Patch(raw(in)), today())
-		return err
+		_, _, err = o.Patch(ctx, tx, controls.Patch(raw(in)), today())
+		return id, err
 	})
-	if err != nil {
-		return nil, err
-	}
-	return env.controlAfterWrite(ctx, p, id, ci.ScheduleTests)
 }
 
 func linkControl(ctx context.Context, env Env, args json.RawMessage) (any, error) {
@@ -695,17 +686,13 @@ func linkControl(ctx context.Context, env Env, args json.RawMessage) (any, error
 	if err != nil {
 		return nil, err
 	}
-	err = env.tx(ctx, func(tx pgx.Tx) error {
+	return env.saveControl(ctx, p, func(tx pgx.Tx) (string, error) {
 		o, err := controls.As(p).Open(ctx, tx, id)
 		if err != nil {
-			return err
+			return "", err
 		}
-		return o.Link(ctx, tx, a.Kind, strings.TrimSpace(a.Item), strings.TrimSpace(a.PageID))
+		return id, o.Link(ctx, tx, a.Kind, strings.TrimSpace(a.Item), strings.TrimSpace(a.PageID))
 	})
-	if err != nil {
-		return nil, err
-	}
-	return env.controlAfterWrite(ctx, p, id, false)
 }
 
 type soaRow struct {
@@ -992,27 +979,15 @@ func withRisk[T any](ctx context.Context, env Env, key string, f func(pgx.Tx, ri
 	return out, err
 }
 
-// controlAfterWrite runs due control tests once a change has committed and
-// returns the control as the caller sees it.
-func (e Env) controlAfterWrite(ctx context.Context, p auth.Principal, id string, scheduled bool) (any, error) {
-	if scheduled {
-		// Like the REST API, a failed run is not the tool's failure: the
-		// hourly run creates the tests later.
-		_ = controls.RunDueTests(ctx, e.DB, id, today())
+// saveControl runs a control change through controls.Save, which also
+// creates due test items, and returns the control as the model sees it.
+func (e Env) saveControl(ctx context.Context, p auth.Principal, write func(tx pgx.Tx) (string, error)) (any, error) {
+	if e.DB == nil {
+		return nil, errors.New("tools: Env.DB is not set")
 	}
-	var c controls.Control
-	err := e.read(func(db identity.DB) error {
-		var err error
-		if c, err = controls.Get(ctx, db, id); err != nil {
-			return err
-		}
-		list := []controls.Control{c}
-		err = controls.As(p).VisibleLinks(ctx, db, list)
-		c = list[0]
-		return err
-	})
+	c, err := controls.As(p).Save(ctx, e.DB, today(), write)
 	if err != nil {
-		return nil, err
+		return nil, apiError(err)
 	}
 	m, err := asMap(c)
 	if err != nil {

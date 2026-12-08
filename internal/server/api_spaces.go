@@ -230,12 +230,12 @@ func (a *api) handleListDeniedGroups(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) handleDenyGroup(w http.ResponseWriter, r *http.Request) {
-	p, s, _, ok := a.loadSpace(w, r, authz.AdminSpace)
+	_, o, ok := a.openSpace(w, r)
 	if !ok {
 		return
 	}
 	err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
-		return spaces.DenyGroup(r.Context(), tx, p, s.ID, r.PathValue("id"))
+		return o.DenyGroup(r.Context(), tx, r.PathValue("id"))
 	})
 	if err != nil {
 		a.fail(w, r, err)
@@ -245,12 +245,12 @@ func (a *api) handleDenyGroup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) handleAllowGroup(w http.ResponseWriter, r *http.Request) {
-	_, s, _, ok := a.loadSpace(w, r, authz.AdminSpace)
+	_, o, ok := a.openSpace(w, r)
 	if !ok {
 		return
 	}
 	err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
-		return spaces.AllowGroup(r.Context(), tx, s.ID, r.PathValue("id"))
+		return o.AllowGroup(r.Context(), tx, r.PathValue("id"))
 	})
 	if err != nil {
 		a.fail(w, r, err)

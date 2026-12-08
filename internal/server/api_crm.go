@@ -2,11 +2,7 @@ package server
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
-	"fmt"
 	"net/http"
-	"strings"
 
 	"github.com/jackc/pgx/v5"
 
@@ -15,8 +11,6 @@ import (
 	"github.com/clbi/prowiki/internal/crm"
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/httpx"
-	"github.com/clbi/prowiki/internal/identity"
-	"github.com/clbi/prowiki/internal/items"
 	"github.com/clbi/prowiki/internal/spaces"
 )
 
@@ -268,9 +262,7 @@ func (a *api) handleCRMPreviewErasure(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleCRMEraseContact erases a contact's personal data under a case
-// reference. When the request is tracked as an item, such as a data
-// subject request in a PIMS space, the caller must be able to edit it, and
-// it gets a comment saying what was erased (without naming the person).
+// reference; crm.Erase owns the request item rules.
 func (a *api) handleCRMEraseContact(w http.ResponseWriter, r *http.Request) {
 	p, sp, ok := a.loadCRM(w, r, authz.CRMErase)
 	if !ok {
@@ -284,56 +276,14 @@ func (a *api) handleCRMEraseContact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var e crm.Erasure
-	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
-		var req *items.Opened
-		if key := strings.ToUpper(strings.TrimSpace(in.RequestItem)); key != "" {
-			o, err := items.As(p).Open(r.Context(), tx, key)
-			if errors.Is(err, identity.ErrNotFound) {
-				return fmt.Errorf("%w: request item %s not found", identity.ErrInvalid, key)
-			}
-			if err != nil {
-				return err
-			}
-			if !o.CanEdit() {
-				return fmt.Errorf("%w: you cannot edit %s", authz.ErrDenied, key)
-			}
-			req = &o
-		}
-		input := crm.ErasureInput{CaseReference: in.CaseReference}
-		if req != nil {
-			input.RequestItemID = req.Item.ID
-		}
-		var err error
-		if e, err = crm.EraseContact(r.Context(), tx, sp.ID, r.PathValue("id"), input, p.User.ID); err != nil {
-			return err
-		}
-		if req == nil {
-			return nil
-		}
-		_, err = req.Comment(r.Context(), tx, erasureComment(sp.Key, e))
+	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) (err error) {
+		e, err = crm.Erase(r.Context(), tx, p, sp.ID, sp.Key, r.PathValue("id"), in.CaseReference, in.RequestItem)
 		return err
 	}); err != nil {
 		a.fail(w, r, err)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusCreated, e)
-}
-
-// erasureComment is the note left on the request item. It names the case
-// and the counts, never the person.
-func erasureComment(spaceKey string, e crm.Erasure) json.RawMessage {
-	lines := []string{
-		fmt.Sprintf("Personal data erased from the CRM in %s (case %s).", spaceKey, e.CaseReference),
-		fmt.Sprintf("The contact was deleted with %d activities only about them. %d links from deals and shared activities were removed, "+
-			"%d texts had the name, email or phone blanked and %d audit entries were redacted.",
-			e.ActivitiesDeleted, e.LinksRemoved, e.TextsScrubbed, e.AuditEntriesRedacted),
-	}
-	var paras []any
-	for _, l := range lines {
-		paras = append(paras, map[string]any{"type": "paragraph", "content": []any{map[string]any{"type": "text", "text": l}}})
-	}
-	b, _ := json.Marshal(map[string]any{"type": "doc", "content": paras})
-	return b
 }
 
 // handleCRMListErasures lists the space's erasures for its admins.
