@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/clbi/prowiki/internal/audit"
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/notify"
 	"github.com/clbi/prowiki/internal/security"
@@ -95,7 +96,7 @@ func raise(ctx context.Context, tx pgx.Tx, v sysconfig.Values, window time.Durat
 	summary := fmt.Sprintf("%d suspicious events from %s in %d minutes (%s)", a.Count, a.IP, v.SecurityAlertWindowMinutes, strings.Join(a.Events, ", "))
 	if v.SecurityAutoBlock && security.Blockable(a.IP) {
 		until := time.Now().Add(time.Duration(v.SecurityBlockMinutes) * time.Minute)
-		if _, err := security.SetBlock(ctx, tx, a.IP, summary, until, true, nil); err != nil {
+		if _, err := Block(audit.WithActor(ctx, audit.SystemActor), tx, a.IP, summary, until, nil); err != nil {
 			return false, err
 		}
 		a.Blocked = true

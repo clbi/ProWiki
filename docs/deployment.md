@@ -233,6 +233,14 @@ co-editing of pages) and allow long-lived connections; with nginx, set
 `proxy_http_version 1.1` and the `Upgrade` and `Connection` headers. If
 WebSockets are blocked, pages are still edited one person at a time.
 
+The security log and IP blocking use the client address from
+`X-Forwarded-For`, read from the right: entries from proxies on private
+addresses are skipped, and the next one is taken. If a CDN or another proxy
+on a public address sits in front of the one ProWiki sees (for example
+Azure Front Door in front of Container Apps), set
+`PROWIKI_TRUSTED_PROXY_HOPS=2`, so the CDN's own address is skipped too.
+The default, 1, fits a single proxy.
+
 ### Docker
 
 ```sh

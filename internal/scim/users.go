@@ -357,6 +357,9 @@ func (h *Handler) updateUser(r *http.Request, id string) (user, error) {
 				return err
 			}
 		}
+		if err := guardSuperadmin(ctx, tx, before, next); err != nil {
+			return err
+		}
 		status := "active"
 		if !next.Active {
 			status = "disabled"
@@ -366,8 +369,10 @@ func (h *Handler) updateUser(r *http.Request, id string) (user, error) {
 		if err != nil {
 			return err
 		}
-		if before.Active && !u.Active {
-			if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE user_id = $1`, u.ID); err != nil {
+		if (before.Active && !u.Active) || !strings.EqualFold(before.Email, u.Email) {
+			// Losing access, or a new address, ends what the old one
+			// could do: sessions, and invite or reset links sent to it.
+			if err := endAccess(ctx, tx, u.ID); err != nil {
 				return err
 			}
 		}
@@ -377,10 +382,8 @@ func (h *Handler) updateUser(r *http.Request, id string) (user, error) {
 		// Deprovisioning usually arrives as active:false, not DELETE; name it
 		// so the security log records who lost access.
 		action := "user.update"
-		if before.Active && !u.Active {
-			action = "user.disable"
-		} else if !before.Active && u.Active {
-			action = "user.enable"
+		if a := identity.StatusAction(before.Active, u.Active); a != "" {
+			action = a
 		}
 		return audit.Record(ctx, tx, audit.Entry{Action: action, ObjectType: "user", ObjectID: u.ID, Before: before, After: u,
 			Metadata: map[string]any{"provisioning": tokenName(ctx)}})
@@ -395,16 +398,54 @@ func (h *Handler) deleteUser(ctx context.Context, id string) error {
 		if err != nil {
 			return err
 		}
+		next := before
+		next.Active = false
+		if err := guardSuperadmin(ctx, tx, before, next); err != nil {
+			return err
+		}
 		for _, q := range []string{
 			`UPDATE users SET status = 'disabled', scim_external_id = NULL, updated_at = now() WHERE id = $1`,
-			`DELETE FROM sessions WHERE user_id = $1`,
 			`DELETE FROM group_members WHERE user_id = $1 AND source = 'scim'`,
 		} {
 			if _, err := tx.Exec(ctx, q, before.ID); err != nil {
 				return err
 			}
 		}
+		if err := endAccess(ctx, tx, before.ID); err != nil {
+			return err
+		}
 		return audit.Record(ctx, tx, audit.Entry{Action: "user.disable", ObjectType: "user", ObjectID: before.ID, Before: before,
 			Metadata: map[string]any{"provisioning": tokenName(ctx), "reason": "scim_delete"}})
 	})
+}
+
+// guardSuperadmin refuses SCIM changes that would take a superadmin's
+// account away from them: a new email address (which a password reset
+// would then go to) or deactivation. Whoever controls provisioning in the
+// identity provider is not necessarily a ProWiki superadmin, so these
+// changes are made by a superadmin in ProWiki instead. Names and external
+// ids still sync.
+func guardSuperadmin(ctx context.Context, tx pgx.Tx, before, next user) error {
+	if strings.EqualFold(before.Email, next.Email) && (next.Active || !before.Active) {
+		return nil
+	}
+	var role string
+	if err := tx.QueryRow(ctx, `SELECT global_role FROM users WHERE id = $1`, before.ID).Scan(&role); err != nil {
+		return err
+	}
+	if role != identity.RoleSuperadmin {
+		return nil
+	}
+	return errf(http.StatusForbidden, "mutability",
+		"the email address and active state of a superadmin can only be changed in ProWiki by another superadmin")
+}
+
+// endAccess signs the user out everywhere and expires their unused invite
+// and reset links.
+func endAccess(ctx context.Context, tx pgx.Tx, userID string) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE user_id = $1`, userID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE password_tokens SET expires_at = now() WHERE user_id = $1 AND used_at IS NULL AND expires_at > now()`, userID)
+	return err
 }

@@ -11,7 +11,6 @@ import (
 	"net/smtp"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/clbi/prowiki/internal/httpx"
@@ -22,17 +21,7 @@ import (
 func (s *Service) dial(ctx context.Context, host string, port int, implicitTLS bool) (net.Conn, error) {
 	d := &net.Dialer{Timeout: 15 * time.Second}
 	if !s.AllowPrivate {
-		d.Control = func(_, address string, _ syscall.RawConn) error {
-			h, _, err := net.SplitHostPort(address)
-			if err != nil {
-				return err
-			}
-			ip := net.ParseIP(h)
-			if ip == nil || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
-				return httpx.ErrPrivateAddress
-			}
-			return nil
-		}
+		d.Control = httpx.RefuseNonPublic
 	}
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
 	conn, err := d.DialContext(ctx, "tcp", addr)

@@ -32,10 +32,13 @@ const Erased = "[erased]"
 
 // ErasureCounts says how much an erasure removes or changed.
 type ErasureCounts struct {
-	ActivitiesDeleted    int `json:"activitiesDeleted"`
-	LinksRemoved         int `json:"linksRemoved"`
-	TextsScrubbed        int `json:"textsScrubbed"`
-	AuditEntriesRedacted int `json:"auditEntriesRedacted"`
+	ActivitiesDeleted int `json:"activitiesDeleted"`
+	LinksRemoved      int `json:"linksRemoved"`
+	TextsScrubbed     int `json:"textsScrubbed"`
+	// AssistantRunsScrubbed counts assistant runs whose prompt or tool
+	// calls named the person; TextsScrubbed counts CRM records.
+	AssistantRunsScrubbed int `json:"assistantRunsScrubbed"`
+	AuditEntriesRedacted  int `json:"auditEntriesRedacted"`
 }
 
 // ErasureInput says why a contact is erased.
@@ -97,8 +100,8 @@ func EraseContact(ctx context.Context, tx DB, spaceID, id string, in ErasureInpu
 		return e, err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE crm_erasures SET activities_deleted = $2, links_removed = $3, texts_scrubbed = $4,
-		audit_entries_redacted = $5 WHERE id = $1`, e.ID, counts.ActivitiesDeleted, counts.LinksRemoved, counts.TextsScrubbed,
-		counts.AuditEntriesRedacted); err != nil {
+		assistant_runs_scrubbed = $5, audit_entries_redacted = $6 WHERE id = $1`, e.ID, counts.ActivitiesDeleted, counts.LinksRemoved,
+		counts.TextsScrubbed, counts.AssistantRunsScrubbed, counts.AuditEntriesRedacted); err != nil {
 		return e, err
 	}
 	if e, err = getErasure(ctx, tx, spaceID, e.ID); err != nil {
@@ -113,7 +116,7 @@ func EraseContact(ctx context.Context, tx DB, spaceID, id string, in ErasureInpu
 
 const erasureSelect = `SELECT e.id, e.case_reference, e.request_item_id, s.key || '-' || i.number,
 	e.erased_by, u.display_name, u.email, e.erased_at,
-	e.activities_deleted, e.links_removed, e.texts_scrubbed, e.audit_entries_redacted
+	e.activities_deleted, e.links_removed, e.texts_scrubbed, e.assistant_runs_scrubbed, e.audit_entries_redacted
 	FROM crm_erasures e
 	LEFT JOIN items i ON i.id = e.request_item_id LEFT JOIN spaces s ON s.id = i.space_id
 	LEFT JOIN users u ON u.id = e.erased_by`
@@ -122,7 +125,7 @@ func scanErasure(r pgx.Row) (Erasure, error) {
 	var e Erasure
 	var itemID, itemKey, uid, uname, uemail *string
 	err := r.Scan(&e.ID, &e.CaseReference, &itemID, &itemKey, &uid, &uname, &uemail, &e.ErasedAt,
-		&e.ActivitiesDeleted, &e.LinksRemoved, &e.TextsScrubbed, &e.AuditEntriesRedacted)
+		&e.ActivitiesDeleted, &e.LinksRemoved, &e.TextsScrubbed, &e.AssistantRunsScrubbed, &e.AuditEntriesRedacted)
 	if itemID != nil && itemKey != nil {
 		e.RequestItem = &ItemRef{ID: *itemID, Key: *itemKey}
 	}
@@ -201,11 +204,11 @@ func erase(ctx context.Context, db DB, spaceID, id, erasureID string, apply bool
 
 	// Assistant runs that used the CRM keep prompts and tool arguments,
 	// which can name the person.
-	changed, err := scrubAssistantRuns(ctx, db, s, c, apply)
+	runs, err := scrubAssistantRuns(ctx, db, s, spaceID, c, apply)
 	if err != nil {
 		return n, err
 	}
-	n.TextsScrubbed += changed
+	n.AssistantRunsScrubbed = runs
 
 	// The audit history.
 	if n.AuditEntriesRedacted, err = redactAudit(ctx, db, s, spaceID, c, theirs, erasureID, apply); err != nil {
@@ -280,10 +283,10 @@ func scrubTable(ctx context.Context, db DB, s scrubber, table, cols, where, cont
 // expressions that find text which may hold the person. They match more
 // than the scrubber does (any separators in phone numbers and names), so
 // nothing it would blank is missed.
-func candidates(c Contact) (likes, res []string) {
-	likes = []string{like(c.ID)}
+func candidates(c Contact) (patterns, regexps []string) {
+	patterns = []string{like(c.ID)}
 	if e := strings.TrimSpace(c.Email); e != "" {
-		likes = append(likes, like(e))
+		patterns = append(patterns, like(e))
 	}
 	var digits []string
 	for _, r := range c.Phone {
@@ -292,19 +295,19 @@ func candidates(c Contact) (likes, res []string) {
 		}
 	}
 	if len(digits) >= 6 {
-		res = append(res, strings.Join(digits, `[^0-9]{0,4}`))
+		regexps = append(regexps, strings.Join(digits, `[^0-9]{0,4}`))
 	}
 	if parts := strings.Fields(c.Name); len(parts) > 0 && len([]rune(strings.Join(parts, ""))) >= 2 {
 		quoted := make([]string, len(parts))
 		for i, p := range parts {
 			quoted[i] = quoteARE(p)
 		}
-		res = append(res, strings.Join(quoted, `[^[:alnum:]]{1,8}`))
+		regexps = append(regexps, strings.Join(quoted, `[^[:alnum:]]{1,8}`))
 	}
-	if res == nil {
-		res = []string{}
+	if regexps == nil {
+		regexps = []string{}
 	}
-	return likes, res
+	return patterns, regexps
 }
 
 // quoteARE escapes s for a Postgres regular expression.
@@ -320,12 +323,19 @@ func quoteARE(s string) string {
 }
 
 // scrubAssistantRuns blanks the person in the prompts and tool calls of
-// assistant runs that used the CRM. It returns how many runs change.
-func scrubAssistantRuns(ctx context.Context, db DB, s scrubber, c Contact, apply bool) (int, error) {
-	likes, res := candidates(c)
-	rows, err := db.Query(ctx, `SELECT id::text, prompt, tool_calls FROM ai_runs
-		WHERE tool_calls::text LIKE '%crm\_%'
-		  AND (prompt ILIKE ANY ($1) OR tool_calls::text ILIKE ANY ($1) OR prompt ~* ANY ($2) OR tool_calls::text ~* ANY ($2))`, likes, res)
+// assistant runs that used the CRM and could have reached this space: runs
+// by global admins, by members of the space (directly or through a group)
+// and by users since deleted. Runs about a namesake in another CRM space
+// stay as they are. It returns how many runs change.
+func scrubAssistantRuns(ctx context.Context, db DB, s scrubber, spaceID string, c Contact, apply bool) (int, error) {
+	patterns, regexps := candidates(c)
+	rows, err := db.Query(ctx, `SELECT r.id::text, r.prompt, r.tool_calls FROM ai_runs r
+		WHERE r.tool_calls::text LIKE '%crm\_%'
+		  AND (r.prompt ILIKE ANY ($1) OR r.tool_calls::text ILIKE ANY ($1) OR r.prompt ~* ANY ($2) OR r.tool_calls::text ~* ANY ($2))
+		  AND (r.user_id IS NULL OR EXISTS (SELECT 1 FROM users u WHERE u.id = r.user_id AND u.global_role IN ('admin', 'superadmin'))
+		       OR EXISTS (SELECT 1 FROM space_members m LEFT JOIN group_members g ON m.principal_type = 'group' AND g.group_id = m.principal_id
+		                  WHERE m.space_id = $3 AND r.user_id = CASE WHEN m.principal_type = 'user' THEN m.principal_id ELSE g.user_id END))`,
+		patterns, regexps, spaceID)
 	if err != nil {
 		return 0, err
 	}
@@ -370,7 +380,7 @@ func redactAudit(ctx context.Context, db DB, s scrubber, spaceID string, c Conta
 		own[a] = "crm_activity"
 		ids = append(ids, a)
 	}
-	likes, res := candidates(c)
+	patterns, regexps := candidates(c)
 	// CRM entries written before CRM spaces existed have no space. They all
 	// belong to the space the CRM was moved into, which is the one that
 	// holds objects they are about.
@@ -386,7 +396,7 @@ func redactAudit(ctx context.Context, db DB, s scrubber, spaceID string, c Conta
 	rows, err := db.Query(ctx, `SELECT id, occurred_at, object_type, object_id, before, after FROM audit_log
 		WHERE (space_id = $1 OR ($5 AND space_id IS NULL)) AND action LIKE 'crm.%' AND action <> 'crm.contact.erase'
 		  AND (object_id = ANY ($2) OR before::text ILIKE ANY ($3) OR after::text ILIKE ANY ($3)
-		       OR before::text ~* ANY ($4) OR after::text ~* ANY ($4))`, spaceID, ids, likes, res, legacy)
+		       OR before::text ~* ANY ($4) OR after::text ~* ANY ($4))`, spaceID, ids, patterns, regexps, legacy)
 	if err != nil {
 		return 0, err
 	}

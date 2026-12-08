@@ -8,7 +8,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/clbi/prowiki/internal/audit"
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/security"
@@ -114,10 +113,8 @@ func (a *api) handleBlockAddress(w http.ResponseWriter, r *http.Request) {
 	var b security.Block
 	err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
 		var err error
-		if b, err = security.SetBlock(r.Context(), tx, ip, body.Reason, time.Now().Add(time.Duration(body.Minutes)*time.Minute), false, &p.User.ID); err != nil {
-			return err
-		}
-		return audit.Record(r.Context(), tx, audit.Entry{Action: "ip.block", ObjectType: "ip_block", ObjectID: b.IP, After: b})
+		b, err = securityalert.Block(r.Context(), tx, ip, body.Reason, time.Now().Add(time.Duration(body.Minutes)*time.Minute), &p.User.ID)
+		return err
 	})
 	if errors.Is(err, security.ErrInvalidIP) {
 		httpx.WriteError(w, http.StatusBadRequest, "invalid", "enter a public IPv4 or IPv6 address; private and loopback addresses cannot be blocked")
@@ -140,10 +137,8 @@ func (a *api) handleUnblockAddress(w http.ResponseWriter, r *http.Request) {
 	var found bool
 	err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
 		var err error
-		if found, err = security.RemoveBlock(r.Context(), tx, ip, &p.User.ID); err != nil || !found {
-			return err
-		}
-		return audit.Record(r.Context(), tx, audit.Entry{Action: "ip.unblock", ObjectType: "ip_block", ObjectID: ip})
+		found, err = securityalert.Unblock(r.Context(), tx, ip, &p.User.ID)
+		return err
 	})
 	if err != nil {
 		a.fail(w, r, err)
