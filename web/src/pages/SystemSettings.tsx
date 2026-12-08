@@ -1,11 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { Button, ErrorText, Input, Select } from '../components/ui'
 import { BackupSettings } from './BackupSettings'
 import { ScheduledTasks } from './ScheduledTasks'
 import { defaultAccent, applyAccent } from '../lib/accent'
-import { api } from '../lib/api'
 import { defaultAppName, defaultLogo, logoTypes, maxLogoBytes, readAsDataURL } from '../lib/branding'
 import { spaceTypesQuery } from '../lib/spaces'
 import type {
@@ -14,10 +13,18 @@ import type {
   S3Settings,
   SharePointSettings,
   StorageBackend,
-  StorageMigration,
   SystemSettings as Settings,
 } from '../lib/api.gen'
-import { type SystemSettingsPatchInput as Patch, useSaveSystemSettings, useSystemSettings } from '../lib/systemSettings'
+import {
+  type CheckResult,
+  type SystemSettingsPatchInput as Patch,
+  useIdentityProviders,
+  useMoveFiles,
+  useSaveSystemSettings,
+  useStorageCheck,
+  useSystemSettings,
+  useTestEmail,
+} from '../lib/systemSettings'
 
 /** Superadmin page for settings that otherwise need environment variables and a restart. */
 export function SystemSettings() {
@@ -213,7 +220,6 @@ function Appearance({ s }: { s: Settings }) {
 
 function General({ s }: { s: Settings }) {
   const save = useSaveSystemSettings()
-  const qc = useQueryClient()
   const types = useQuery(spaceTypesQuery)
   const [defaultRole, setRole] = useState(s.defaultRole)
   const [members, setMembers] = useState(s.membersCanCreateSpaces)
@@ -235,10 +241,7 @@ function General({ s }: { s: Settings }) {
     if (!lock('digestHour')) patch.digestHour = Number(digest)
     setSaved(false)
     save.mutate(patch, {
-      onSuccess: () => {
-        setSaved(true)
-        qc.invalidateQueries({ queryKey: spaceTypesQuery.queryKey })
-      },
+      onSuccess: () => setSaved(true),
     })
   }
 
@@ -310,9 +313,7 @@ function Email({ s }: { s: Settings }) {
   const [clearPassword, setClearPassword] = useState(false)
   const [saved, setSaved] = useState(false)
   const [to, setTo] = useState('')
-  const test = useMutation({
-    mutationFn: () => api<{ to: string }>('/admin/system-settings/test-email', { method: 'POST', body: JSON.stringify({ to }) }),
-  })
+  const test = useTestEmail()
 
   function submit(e: FormEvent) {
     e.preventDefault()
@@ -409,7 +410,7 @@ function Email({ s }: { s: Settings }) {
           <p className="text-sm font-medium">Send a test email</p>
           <div className="mt-2 flex flex-wrap items-center gap-3">
             <Input type="email" value={to} onChange={(e) => setTo(e.target.value)} placeholder="Your own address" className="w-72" aria-label="Test email address" />
-            <Button type="button" variant="secondary" disabled={test.isPending} onClick={() => test.mutate()}>
+            <Button type="button" variant="secondary" disabled={test.isPending} onClick={() => test.mutate(to)}>
               Send test
             </Button>
             {test.data && <span className="text-sm text-green-700">Sent to {test.data.to}.</span>}
@@ -423,12 +424,8 @@ function Email({ s }: { s: Settings }) {
 
 function SignIn({ s }: { s: Settings }) {
   const save = useSaveSystemSettings()
-  const qc = useQueryClient()
   const [editing, setEditing] = useState<IdentityProvider | 'new'>()
-  const remove = useMutation({
-    mutationFn: (id: string) => api<Settings>(`/admin/system-settings/providers/${id}`, { method: 'DELETE' }),
-    onSuccess: (r) => qc.setQueryData(['system-settings'], r),
-  })
+  const { remove } = useIdentityProviders()
   const locked = Boolean(s.locked.localAccounts)
   return (
     <section className="mt-6 rounded-lg border border-slate-200 bg-white p-5" aria-label="Sign-in settings">
@@ -518,7 +515,6 @@ function ProviderForm({
   taken: string[]
   onDone: () => void
 }) {
-  const qc = useQueryClient()
   const [type, setType] = useState<IdentityProvider['type']>(initial?.type ?? 'entra')
   const freeId = (base: string) => {
     let n = 1
@@ -540,31 +536,20 @@ function ProviderForm({
   })
   const trustEmail = f.trustEmail ?? type === 'entra'
   const [secret, setSecret] = useState('')
-  const save = useMutation({
-    mutationFn: () => {
-      const body: IdentityProviderInput = {
-        type,
-        name: f.name,
-        issuer: type === 'entra' && f.tenantId ? '' : f.issuer,
-        tenantId: type === 'entra' ? f.tenantId : '',
-        clientId: f.clientId,
-        clientSecret: secret || (initial ? null : ''),
-        groupsClaim: f.groupsClaim,
-        scopes: f.scopes.split(/[\s,]+/).filter(Boolean),
-        graphSync: type === 'entra' && f.graphSync,
-        trustEmail,
-      }
-      return api<Settings>(`/admin/system-settings/providers/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) })
-    },
-    onSuccess: (r) => {
-      qc.setQueryData(['system-settings'], r)
-      onDone()
-    },
+  const { save, check } = useIdentityProviders()
+  const providerInput = (): IdentityProviderInput => ({
+    type,
+    name: f.name,
+    issuer: type === 'entra' && f.tenantId ? '' : f.issuer,
+    tenantId: type === 'entra' ? f.tenantId : '',
+    clientId: f.clientId,
+    clientSecret: secret || (initial ? null : ''),
+    groupsClaim: f.groupsClaim,
+    scopes: f.scopes.split(/[\s,]+/).filter(Boolean),
+    graphSync: type === 'entra' && f.graphSync,
+    trustEmail,
   })
   const issuer = type === 'entra' && f.tenantId ? `https://login.microsoftonline.com/${f.tenantId}/v2.0` : f.issuer
-  const check = useMutation({
-    mutationFn: () => api<{ ok: boolean; error?: string }>('/admin/system-settings/providers/check', { method: 'POST', body: JSON.stringify({ issuer }) }),
-  })
   const idTaken = !initial && taken.includes(id)
 
   function changeType(t: IdentityProvider['type']) {
@@ -574,7 +559,7 @@ function ProviderForm({
 
   function submit(e: FormEvent) {
     e.preventDefault()
-    save.mutate()
+    save.mutate({ id, body: providerInput() }, { onSuccess: () => onDone() })
   }
 
   return (
@@ -656,7 +641,7 @@ function ProviderForm({
         <Button type="submit" disabled={save.isPending || idTaken}>
           Save provider
         </Button>
-        <Button type="button" variant="secondary" disabled={!issuer || check.isPending} onClick={() => check.mutate()}>
+        <Button type="button" variant="secondary" disabled={!issuer || check.isPending} onClick={() => check.mutate(issuer)}>
           Check issuer
         </Button>
         <Button type="button" variant="secondary" onClick={onDone}>
@@ -714,16 +699,11 @@ function plural(n: number, word: string) {
 
 function Storage({ s }: { s: Settings }) {
   const save = useSaveSystemSettings()
-  const qc = useQueryClient()
   const locked = Boolean(s.locked.attachmentStorage)
   const target = s.storage.target
   const migration = s.storage.migration
   const running = migration?.state === 'running'
-  const move = useMutation({
-    mutationFn: (from: StorageBackend) =>
-      api<StorageMigration>('/admin/system-settings/storage/migrate', { method: 'POST', body: JSON.stringify({ from, to: target }) }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['system-settings'] }),
-  })
+  const move = useMoveFiles()
   const elsewhere = backends.filter((b) => b !== target && s.storage.files[b] > 0)
 
   return (
@@ -766,7 +746,7 @@ function Storage({ s }: { s: Settings }) {
               <span>
                 {plural(s.storage.files[b], 'file')} in {backendShort[b]}
               </span>
-              <Button type="button" variant="secondary" disabled={running || move.isPending} onClick={() => move.mutate(b)}>
+              <Button type="button" variant="secondary" disabled={running || move.isPending} onClick={() => move.mutate({ from: b, to: target })}>
                 Move to {backendShort[target]}
               </Button>
             </div>
@@ -795,8 +775,6 @@ function Storage({ s }: { s: Settings }) {
     </section>
   )
 }
-
-type CheckResult = { ok: boolean; error?: string }
 
 /** Test and save buttons with their results, shared by the storage forms. */
 function StorageActions({
@@ -856,9 +834,8 @@ function LocalStorageForm({ s }: { s: Settings }) {
   const locked = Boolean(s.locked.localStorage)
   const [dir, setDir] = useState(s.localStorage.dir)
   const [saved, setSaved] = useState(false)
-  const check = useMutation({
-    mutationFn: () => api<CheckResult>('/admin/system-settings/local-storage/check', { method: 'POST', body: JSON.stringify({ dir }) }),
-  })
+  const localCheck = useStorageCheck('local-storage')
+  const check = { ...localCheck, mutate: () => localCheck.mutate({ dir }) }
   function submit(e: FormEvent) {
     e.preventDefault()
     setSaved(false)
@@ -892,9 +869,8 @@ function S3Form({ s }: { s: Settings }) {
   const [secret, setSecret] = useState('')
   const [saved, setSaved] = useState(false)
   const body = (): S3Settings => ({ ...m, secretAccessKey: secret || null })
-  const check = useMutation({
-    mutationFn: () => api<CheckResult>('/admin/system-settings/s3/check', { method: 'POST', body: JSON.stringify(body()) }),
-  })
+  const s3Check = useStorageCheck('s3')
+  const check = { ...s3Check, mutate: () => s3Check.mutate(body()) }
 
   function submit(e: FormEvent) {
     e.preventDefault()
@@ -967,9 +943,8 @@ function SharePointForm({ s }: { s: Settings }) {
   const [secret, setSecret] = useState('')
   const [saved, setSaved] = useState(false)
   const body = (): SharePointSettings => ({ ...m, clientSecret: m.providerId ? null : secret || null })
-  const check = useMutation({
-    mutationFn: () => api<CheckResult>('/admin/system-settings/sharepoint/check', { method: 'POST', body: JSON.stringify(body()) }),
-  })
+  const spCheck = useStorageCheck('sharepoint')
+  const check = { ...spCheck, mutate: () => spCheck.mutate(body()) }
 
   function submit(e: FormEvent) {
     e.preventDefault()

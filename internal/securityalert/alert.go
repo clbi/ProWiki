@@ -20,10 +20,8 @@ import (
 	"github.com/clbi/prowiki/internal/sysconfig"
 )
 
-// Suspicious is the SQL condition for events that count toward an alert:
-// attacks, odd uploads and failed or refused sign-ins and tokens. Denied
-// requests of signed-in users, admin changes and successful sign-ins do not.
-const Suspicious = `(category IN ('attack', 'upload') OR (category = 'auth' AND severity <> 'info')) AND event NOT IN ('security.alert')`
+// Suspicious is the SQL condition for events that count toward an alert.
+const Suspicious = security.Suspicious
 
 // Alert is one address that crossed the threshold.
 type Alert struct {

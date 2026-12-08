@@ -8,6 +8,7 @@ import (
 	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/controls"
 	"github.com/clbi/prowiki/internal/identity"
+	"github.com/clbi/prowiki/internal/pages"
 	"github.com/clbi/prowiki/internal/recurrences"
 	"github.com/clbi/prowiki/internal/risks"
 	"github.com/clbi/prowiki/internal/spaces"
@@ -802,20 +803,27 @@ func complianceOverview(ctx context.Context, env Env, args json.RawMessage) (any
 }
 
 func listPendingApprovals(ctx context.Context, env Env, args json.RawMessage) (any, error) {
-	var out struct {
-		Approvals []map[string]any `json:"approvals"`
-	}
-	if err := env.call(ctx, http.MethodGet, "/approvals", nil, &out); err != nil {
+	p, err := principal(ctx)
+	if err != nil {
 		return nil, err
 	}
-	for _, ap := range out.Approvals {
-		id, _ := ap["pageId"].(string)
-		space, _ := ap["spaceKey"].(string)
-		if id != "" {
-			ap["url"] = env.link(pagePath(space, id))
-		}
+	var list []pages.PendingApproval
+	if err := env.read(func(db identity.DB) (err error) {
+		list, err = pages.PendingApprovals(ctx, db, p)
+		return err
+	}); err != nil {
+		return nil, apiError(err)
 	}
-	return map[string]any{"approvals": prune(out.Approvals)}, nil
+	out := make([]map[string]any, 0, len(list))
+	for _, ap := range list {
+		m, err := asMap(ap)
+		if err != nil {
+			return nil, err
+		}
+		m["url"] = env.link(pagePath(ap.SpaceKey, ap.PageID))
+		out = append(out, m)
+	}
+	return map[string]any{"approvals": prune(out)}, nil
 }
 
 func decidePageApproval(ctx context.Context, env Env, args json.RawMessage) (any, error) {
