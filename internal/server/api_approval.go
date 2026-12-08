@@ -176,28 +176,7 @@ func (a *api) handleMyApprovals(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rows, err := a.pool.Query(r.Context(), `SELECT page_id::text FROM page_drafts WHERE state = 'pending'`)
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	visible, err := authz.VisiblePages(r.Context(), a.pool, p, ids)
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	var seen []string
-	for _, id := range ids {
-		if visible[id] {
-			seen = append(seen, id)
-		}
-	}
-	list, err := pages.PendingFor(r.Context(), a.pool, seen, p.User.ID, p.User.IsAdmin())
+	list, err := pages.PendingApprovals(r.Context(), a.pool, p)
 	if err != nil {
 		a.fail(w, r, err)
 		return

@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/clbi/prowiki/internal/audit"
+	"github.com/clbi/prowiki/internal/auth"
 	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/identity"
 	"github.com/clbi/prowiki/internal/notify"
@@ -320,6 +321,31 @@ type PendingApproval struct {
 	SpaceKey    string    `json:"spaceKey"`
 	AuthorName  string    `json:"authorName"`
 	SubmittedAt time.Time `json:"submittedAt"`
+}
+
+// PendingApprovals lists the changes waiting for p's approval: pending
+// drafts on pages p can see, written by someone else, that p may approve,
+// oldest first.
+func PendingApprovals(ctx context.Context, db identity.DB, p auth.Principal) ([]PendingApproval, error) {
+	rows, err := db.Query(ctx, `SELECT page_id::text FROM page_drafts WHERE state = 'pending'`)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	visible, err := authz.VisiblePages(ctx, db, p, ids)
+	if err != nil {
+		return nil, err
+	}
+	var seen []string
+	for _, id := range ids {
+		if visible[id] {
+			seen = append(seen, id)
+		}
+	}
+	return PendingFor(ctx, db, seen, p.User.ID, p.User.IsAdmin())
 }
 
 // PendingFor lists pending drafts on the given pages that the user did not
