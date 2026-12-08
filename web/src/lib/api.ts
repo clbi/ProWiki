@@ -194,7 +194,7 @@ export type SearchResult = {
   author?: string
 }
 
-export type NotificationKind = 'assigned' | 'comment' | 'status' | 'mention' | 'created' | 'updated' | 'reminder'
+export type NotificationKind = 'assigned' | 'comment' | 'status' | 'mention' | 'created' | 'updated' | 'reminder' | 'security'
 
 export type AppNotification = {
   id: string
@@ -241,6 +241,7 @@ export type Posture = {
   summary: SoASummary
   controls: number
   testsOverdue: number
+  evidenceOverdue: number
 }
 
 export type Occurrence = { dueDate: string; itemKey: string | null; status: string; done: boolean }
@@ -272,11 +273,12 @@ export type WheelEvent = {
   date: string
   title: string
   category: string
-  kind: 'recurrence' | 'page_review' | 'risk_review' | 'contract_notice' | 'contract_end'
+  kind: 'recurrence' | 'page_review' | 'risk_review' | 'contract_notice' | 'contract_end' | 'control_evidence'
   spaceKey: string
   itemKey?: string
   pageId?: string
   recurrenceId?: string
+  controlId?: string
   status?: string
   done: boolean
   planned: boolean

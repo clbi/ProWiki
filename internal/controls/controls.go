@@ -29,24 +29,31 @@ type Person struct {
 
 // Control is one of the organization's own security or privacy measures.
 type Control struct {
-	ID                  string           `json:"id"`
-	SpaceID             string           `json:"spaceId"`
-	SpaceKey            string           `json:"spaceKey"`
-	Ref                 string           `json:"ref"`
-	Title               string           `json:"title"`
-	Description         string           `json:"description"`
-	Owner               *Person          `json:"owner"`
-	Status              string           `json:"status"`
-	Effectiveness       string           `json:"effectiveness"`
-	TestFrequencyMonths *int             `json:"testFrequencyMonths"`
-	LastTestedAt        *string          `json:"lastTestedAt"`
-	NextTestDue         *string          `json:"nextTestDue"`
-	TestOverdue         bool             `json:"testOverdue"`
-	TestsScheduled      bool             `json:"testsScheduled"`
-	Evidence            string           `json:"evidence"`
-	Requirements        []RequirementRef `json:"requirements"`
-	Links               []Link           `json:"links"`
-	UpdatedAt           time.Time        `json:"updatedAt"`
+	ID                  string  `json:"id"`
+	SpaceID             string  `json:"spaceId"`
+	SpaceKey            string  `json:"spaceKey"`
+	Ref                 string  `json:"ref"`
+	Title               string  `json:"title"`
+	Description         string  `json:"description"`
+	Owner               *Person `json:"owner"`
+	Status              string  `json:"status"`
+	Effectiveness       string  `json:"effectiveness"`
+	TestFrequencyMonths *int    `json:"testFrequencyMonths"`
+	LastTestedAt        *string `json:"lastTestedAt"`
+	NextTestDue         *string `json:"nextTestDue"`
+	TestOverdue         bool    `json:"testOverdue"`
+	TestsScheduled      bool    `json:"testsScheduled"`
+	Evidence            string  `json:"evidence"`
+	// EvidenceFrequencyMonths is how often evidence must be collected.
+	EvidenceFrequencyMonths *int    `json:"evidenceFrequencyMonths"`
+	LastEvidenceAt          *string `json:"lastEvidenceAt"`
+	NextEvidenceDue         *string `json:"nextEvidenceDue"`
+	// EvidenceOverdue is set when the due date has passed, or when an
+	// implemented control with an evidence interval has no evidence yet.
+	EvidenceOverdue bool             `json:"evidenceOverdue"`
+	Requirements    []RequirementRef `json:"requirements"`
+	Links           []Link           `json:"links"`
+	UpdatedAt       time.Time        `json:"updatedAt"`
 }
 
 // Link ties a control to a risk or evidence item, or to a policy page.
@@ -64,16 +71,21 @@ type Link struct {
 
 // Input sets a control's attributes. RequirementIDs replaces the mapping.
 type Input struct {
-	Ref                 string   `json:"ref"`
-	Title               string   `json:"title"`
-	Description         string   `json:"description"`
-	OwnerID             *string  `json:"ownerId"`
-	Status              string   `json:"status"`
-	Effectiveness       string   `json:"effectiveness"`
-	TestFrequencyMonths *int     `json:"testFrequencyMonths"`
-	LastTestedAt        *string  `json:"lastTestedAt"`
-	Evidence            string   `json:"evidence"`
-	RequirementIDs      []string `json:"requirementIds"`
+	Ref                 string  `json:"ref"`
+	Title               string  `json:"title"`
+	Description         string  `json:"description"`
+	OwnerID             *string `json:"ownerId"`
+	Status              string  `json:"status"`
+	Effectiveness       string  `json:"effectiveness"`
+	TestFrequencyMonths *int    `json:"testFrequencyMonths"`
+	LastTestedAt        *string `json:"lastTestedAt"`
+	Evidence            string  `json:"evidence"`
+	// EvidenceFrequencyMonths makes the owner collect evidence this often.
+	EvidenceFrequencyMonths *int `json:"evidenceFrequencyMonths"`
+	// LastEvidenceAt is when evidence was last collected. Attaching a
+	// file or linking an evidence item sets it to the day.
+	LastEvidenceAt *string  `json:"lastEvidenceAt"`
+	RequirementIDs []string `json:"requirementIds"`
 	// ScheduleTests creates recurring test items every TestFrequencyMonths.
 	ScheduleTests bool `json:"scheduleTests"`
 }
@@ -107,11 +119,20 @@ func (in *Input) validate() error {
 	if f := in.TestFrequencyMonths; f != nil && (*f < 1 || *f > 60) {
 		return invalid("test frequency must be 1 to 60 months")
 	}
-	if d := in.LastTestedAt; d != nil {
-		if *d == "" {
-			in.LastTestedAt = nil
-		} else if _, err := time.Parse(time.DateOnly, *d); err != nil {
-			return invalid("last tested must be a date like 2026-03-01")
+	if f := in.EvidenceFrequencyMonths; f != nil && (*f < 1 || *f > 60) {
+		return invalid("evidence interval must be 1 to 60 months")
+	}
+	for _, d := range []struct {
+		v    **string
+		name string
+	}{{&in.LastTestedAt, "last tested"}, {&in.LastEvidenceAt, "last evidence"}} {
+		if *d.v == nil {
+			continue
+		}
+		if **d.v == "" {
+			*d.v = nil
+		} else if _, err := time.Parse(time.DateOnly, **d.v); err != nil {
+			return invalid("%s must be a date like 2026-03-01", d.name)
 		}
 	}
 	if len(in.Description) > 20000 || len(in.Evidence) > 20000 {
@@ -129,7 +150,19 @@ const controlColumns = `c.id, c.space_id, s.key, c.ref, c.title, c.description, 
 	coalesce(c.last_tested_at + make_interval(months => c.test_frequency_months) < current_date, false)
 		OR (c.test_frequency_months IS NOT NULL AND c.last_tested_at IS NULL AND c.status = 'implemented'),
 	EXISTS (SELECT 1 FROM recurrences tr WHERE tr.control_id = c.id AND tr.active),
-	c.evidence, c.updated_at, o.id, o.display_name, o.email`
+	c.evidence, c.evidence_frequency_months, to_char(c.last_evidence_at, 'YYYY-MM-DD'),
+	to_char(` + EvidenceDueSQL + `, 'YYYY-MM-DD'), ` + EvidenceOverdueSQL + `,
+	c.updated_at, o.id, o.display_name, o.email`
+
+// EvidenceDueSQL is the date the next evidence of control c is due, or
+// NULL when there is no interval or no evidence yet.
+const EvidenceDueSQL = `(c.last_evidence_at + make_interval(months => c.evidence_frequency_months))::date`
+
+// EvidenceOverdueSQL is true when control c's evidence is overdue: the due
+// date has passed, or the control is implemented and has none yet.
+// Controls that do not apply are never overdue.
+const EvidenceOverdueSQL = `(c.status <> 'not_applicable' AND (coalesce(` + EvidenceDueSQL + ` < current_date, false)
+	OR (c.evidence_frequency_months IS NOT NULL AND c.last_evidence_at IS NULL AND c.status = 'implemented')))`
 
 const controlFrom = ` FROM controls c JOIN spaces s ON s.id = c.space_id LEFT JOIN users o ON o.id = c.owner_id`
 
@@ -137,7 +170,8 @@ func scanControl(row pgx.Row) (Control, error) {
 	var c Control
 	var oid, oname, oemail *string
 	err := row.Scan(&c.ID, &c.SpaceID, &c.SpaceKey, &c.Ref, &c.Title, &c.Description, &c.Status, &c.Effectiveness,
-		&c.TestFrequencyMonths, &c.LastTestedAt, &c.NextTestDue, &c.TestOverdue, &c.TestsScheduled, &c.Evidence, &c.UpdatedAt, &oid, &oname, &oemail)
+		&c.TestFrequencyMonths, &c.LastTestedAt, &c.NextTestDue, &c.TestOverdue, &c.TestsScheduled, &c.Evidence,
+		&c.EvidenceFrequencyMonths, &c.LastEvidenceAt, &c.NextEvidenceDue, &c.EvidenceOverdue, &c.UpdatedAt, &oid, &oname, &oemail)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, identity.ErrNotFound
 	}
@@ -293,9 +327,10 @@ func Create(ctx context.Context, tx pgx.Tx, spaceID, userID string, in Input) (C
 	}
 	var id string
 	err := tx.QueryRow(ctx, `INSERT INTO controls (space_id, ref, title, description, owner_id, status, effectiveness,
-			test_frequency_months, last_tested_at, evidence, created_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::date, $10, $11) RETURNING id`,
-		spaceID, in.Ref, in.Title, in.Description, in.OwnerID, in.Status, in.Effectiveness, in.TestFrequencyMonths, in.LastTestedAt, in.Evidence, userID).Scan(&id)
+			test_frequency_months, last_tested_at, evidence, evidence_frequency_months, last_evidence_at, created_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::date, $10, $11, $12::date, $13) RETURNING id`,
+		spaceID, in.Ref, in.Title, in.Description, in.OwnerID, in.Status, in.Effectiveness, in.TestFrequencyMonths, in.LastTestedAt, in.Evidence,
+		in.EvidenceFrequencyMonths, in.LastEvidenceAt, userID).Scan(&id)
 	if err != nil {
 		return Control{}, conflictOnRef(err, in.Ref)
 	}
@@ -317,8 +352,10 @@ func Update(ctx context.Context, tx pgx.Tx, c Control, in Input) (Control, error
 		return Control{}, err
 	}
 	_, err := tx.Exec(ctx, `UPDATE controls SET ref = $2, title = $3, description = $4, owner_id = $5, status = $6, effectiveness = $7,
-			test_frequency_months = $8, last_tested_at = $9::date, evidence = $10, updated_at = now() WHERE id = $1`,
-		c.ID, in.Ref, in.Title, in.Description, in.OwnerID, in.Status, in.Effectiveness, in.TestFrequencyMonths, in.LastTestedAt, in.Evidence)
+			test_frequency_months = $8, last_tested_at = $9::date, evidence = $10,
+			evidence_frequency_months = $11, last_evidence_at = $12::date, updated_at = now() WHERE id = $1`,
+		c.ID, in.Ref, in.Title, in.Description, in.OwnerID, in.Status, in.Effectiveness, in.TestFrequencyMonths, in.LastTestedAt, in.Evidence,
+		in.EvidenceFrequencyMonths, in.LastEvidenceAt)
 	if err != nil {
 		return Control{}, conflictOnRef(err, in.Ref)
 	}
@@ -361,6 +398,11 @@ func AddLink(ctx context.Context, tx pgx.Tx, c Control, kind string, itemID, pag
 	}
 	if err != nil {
 		return err
+	}
+	if kind == "evidence" {
+		if err := EvidenceCollected(ctx, tx, c, time.Now().UTC()); err != nil {
+			return err
+		}
 	}
 	return audit.Record(ctx, tx, audit.Entry{Action: "control.link", ObjectType: "control", ObjectID: c.ID, SpaceID: &c.SpaceID,
 		After: map[string]any{"kind": kind, "itemId": itemID, "pageId": pageID}})
@@ -409,4 +451,17 @@ func ForItem(ctx context.Context, db identity.DB, itemID, cond string, args []an
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+// EvidenceCollected records that evidence for the control was collected on
+// day, which starts a new evidence interval. An earlier day than the one
+// recorded is ignored.
+func EvidenceCollected(ctx context.Context, db identity.DB, c Control, day time.Time) error {
+	tag, err := db.Exec(ctx, `UPDATE controls SET last_evidence_at = $2::date, updated_at = now()
+		WHERE id = $1 AND (last_evidence_at IS NULL OR last_evidence_at < $2::date)`, c.ID, day.Format(time.DateOnly))
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	return audit.Record(ctx, db, audit.Entry{Action: "control.evidence", ObjectType: "control", ObjectID: c.ID, SpaceID: &c.SpaceID,
+		After: map[string]any{"lastEvidenceAt": day.Format(time.DateOnly)}})
 }

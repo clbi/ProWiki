@@ -7,6 +7,7 @@ import { api } from '../lib/api'
 import type { SecurityEvent, SecuritySeverity } from '../lib/api.gen'
 import { securityCategories, securityQuery, severities } from '../lib/security'
 import { useMe } from '../lib/session'
+import { SecurityOverview } from '../components/SecurityOverview'
 
 type Page = { events: SecurityEvent[]; nextBefore: number | null; last24h: Record<string, Record<string, number>> }
 
@@ -19,15 +20,16 @@ const severityStyle: Record<SecuritySeverity, string> = {
 
 /** Superadmins browse suspicious requests, uploads, sign-in failures and
  * security-relevant admin changes. */
-export function SecurityLog() {
+export function SecurityLog({ initialIp = '' }: { initialIp?: string }) {
   const me = useMe()
   const [category, setCategory] = useState('')
   const [severity, setSeverity] = useState('')
   const [text, setText] = useState('')
   const [q, setQ] = useState('')
-  const [ip, setIp] = useState('')
+  const [ip, setIp] = useState(initialIp)
+  const [time, setTime] = useState<{ from: string; to: string } | null>(null)
   const [open, setOpen] = useState<number | null>(null)
-  const filters = { category, severity, q, ip }
+  const filters = { category, severity, q, ip, from: time?.from, to: time?.to }
   const log = useInfiniteQuery({
     queryKey: ['security-events', filters],
     queryFn: ({ pageParam }) => api<Page>(`/security/events?${securityQuery(filters, pageParam || undefined)}`),
@@ -44,11 +46,12 @@ export function SecurityLog() {
   return (
     <div className="max-w-6xl">
       <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
-        <ShieldAlert className="size-6 text-brand-600" aria-hidden /> Security log
+        <ShieldAlert className="size-6 text-brand-600" aria-hidden /> Security
       </h1>
       <p className="mt-1 max-w-3xl text-sm text-slate-600">
         Suspicious requests and uploads, failed sign-ins, denied access and changes to users, roles and permissions. Suspicious input is
-        logged, not blocked. Passwords, tokens and other secrets are never logged. Entries are kept for a year.
+        logged, not blocked; addresses with many suspicious events raise alerts and can be blocked. Passwords, tokens and other secrets
+        are never logged. Entries are kept for a year.
       </p>
 
       <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-5" aria-label="Last 24 hours">
@@ -70,8 +73,19 @@ export function SecurityLog() {
         ))}
       </div>
 
+      <SecurityOverview
+        onTime={(from, to) => setTime({ from, to })}
+        onIp={(v) => {
+          setIp(v)
+          document.getElementById('security-log')?.scrollIntoView({ behavior: 'smooth' })
+        }}
+      />
+
+      <h2 id="security-log" className="mt-6 text-lg font-semibold tracking-tight">
+        Security log
+      </h2>
       <form
-        className="mt-4 flex flex-wrap items-center gap-2"
+        className="mt-2 flex flex-wrap items-center gap-2"
         onSubmit={(e) => {
           e.preventDefault()
           setQ(text)
@@ -95,6 +109,11 @@ export function SecurityLog() {
         {ip && (
           <button type="button" onClick={() => setIp('')} className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-700 hover:bg-slate-200">
             Address {ip} ✕
+          </button>
+        )}
+        {time && (
+          <button type="button" onClick={() => setTime(null)} className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-700 hover:bg-slate-200">
+            {new Date(time.from).toLocaleString()} – {new Date(time.to).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} ✕
           </button>
         )}
       </form>

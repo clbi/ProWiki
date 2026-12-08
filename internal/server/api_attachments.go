@@ -15,6 +15,7 @@ import (
 	"github.com/clbi/prowiki/internal/attachments"
 	"github.com/clbi/prowiki/internal/auth"
 	"github.com/clbi/prowiki/internal/authz"
+	"github.com/clbi/prowiki/internal/controls"
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/pages"
@@ -28,6 +29,8 @@ func (a *api) attachmentRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/pages/{id}/attachments", a.handleUploadPageAttachments)
 	mux.HandleFunc("GET /api/v1/items/{item}/attachments", a.handleListItemAttachments)
 	mux.HandleFunc("POST /api/v1/items/{item}/attachments", a.handleUploadItemAttachments)
+	mux.HandleFunc("GET /api/v1/controls/{id}/attachments", a.handleListControlAttachments)
+	mux.HandleFunc("POST /api/v1/controls/{id}/attachments", a.handleUploadControlAttachments)
 	mux.HandleFunc("GET /api/v1/attachments/{id}", a.handleDownloadAttachment)
 	mux.HandleFunc("DELETE /api/v1/attachments/{id}", a.handleDeleteAttachment)
 }
@@ -51,6 +54,37 @@ func (a *api) itemOwner(w http.ResponseWriter, r *http.Request, action authz.Act
 		return p, attachments.Owner{}, false
 	}
 	return p, attachments.Owner{SpaceID: it.SpaceID, ItemID: it.ID}, true
+}
+
+// controlOwner opens the control for its evidence files: seeing the control
+// lets you list them, editing it lets you upload.
+func (a *api) controlOwner(w http.ResponseWriter, r *http.Request, needEdit bool) (auth.Principal, attachments.Owner, bool) {
+	p, ok := requireUser(w, r)
+	if !ok {
+		return p, attachments.Owner{}, false
+	}
+	o, err := controls.As(p).Open(r.Context(), a.pool, r.PathValue("id"))
+	if err != nil {
+		a.fail(w, r, err)
+		return p, attachments.Owner{}, false
+	}
+	if needEdit && !o.CanEdit() {
+		httpx.WriteError(w, http.StatusForbidden, "forbidden", "you cannot change the attachments here")
+		return p, attachments.Owner{}, false
+	}
+	return p, attachments.Owner{SpaceID: o.SpaceID, ControlID: o.ID}, true
+}
+
+func (a *api) handleListControlAttachments(w http.ResponseWriter, r *http.Request) {
+	if _, o, ok := a.controlOwner(w, r, false); ok {
+		a.listAttachments(w, r, o)
+	}
+}
+
+func (a *api) handleUploadControlAttachments(w http.ResponseWriter, r *http.Request) {
+	if p, o, ok := a.controlOwner(w, r, true); ok {
+		a.upload(w, r, p, o)
+	}
 }
 
 func (a *api) handleListPageAttachments(w http.ResponseWriter, r *http.Request) {
@@ -124,13 +158,17 @@ func (a *api) upload(w http.ResponseWriter, r *http.Request, p auth.Principal, o
 			a.logSecurity(r, security.Event{Category: security.CategoryUpload, Event: name, Severity: sev, Message: security.Describe(name),
 				Details: map[string]any{"findings": fs, "filename": security.Truncate(part.FileName(), 200), "size": len(data),
 					"declaredType": security.Truncate(part.Header.Get("Content-Type"), 100), "detectedType": http.DetectContentType(data),
-					"spaceId": o.SpaceID, "pageId": o.PageID, "itemId": o.ItemID, "blocked": false}})
+					"spaceId": o.SpaceID, "pageId": o.PageID, "itemId": o.ItemID, "controlId": o.ControlID, "blocked": false}})
 		}
 		var att attachments.Attachment
 		if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) (err error) {
 			svc := a.files()
 			att, err = svc.Create(r.Context(), tx, o, p.User.ID, part.FileName(), part.Header.Get("Content-Type"), data)
-			return err
+			if err != nil || o.ControlID == "" {
+				return err
+			}
+			// A file attached to a control is evidence: a new interval starts.
+			return controls.EvidenceCollected(r.Context(), tx, controls.Control{ID: o.ControlID, SpaceID: o.SpaceID}, time.Now().UTC())
 		}); err != nil {
 			a.uploadError(w, r, err)
 			return

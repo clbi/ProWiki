@@ -34,6 +34,7 @@ type Attachment struct {
 	SpaceID     string    `json:"spaceId"`
 	PageID      *string   `json:"pageId"`
 	ItemID      *string   `json:"itemId"`
+	ControlID   *string   `json:"controlId,omitempty"`
 	Filename    string    `json:"filename"`
 	ContentType string    `json:"contentType"`
 	Size        int64     `json:"size"`
@@ -51,12 +52,13 @@ type Person struct {
 	Email       string `json:"email"`
 }
 
-// Owner is the page or item an attachment belongs to. Exactly one of
-// PageID and ItemID is set.
+// Owner is the page, item or control an attachment belongs to. Exactly one
+// of PageID, ItemID and ControlID is set.
 type Owner struct {
-	SpaceID string
-	PageID  string
-	ItemID  string
+	SpaceID   string
+	PageID    string
+	ItemID    string
+	ControlID string
 }
 
 // Store keeps attachment content outside Postgres.
@@ -115,14 +117,14 @@ func objectKey(id string) string { return "attachments/" + id }
 // ErrTooLarge is returned for files over MaxSize.
 var ErrTooLarge = errors.New("attachment too large")
 
-const selectSQL = `SELECT a.id, a.space_id, a.page_id, a.item_id, a.filename, a.content_type, a.size, a.sha256, a.storage, a.created_at,
+const selectSQL = `SELECT a.id, a.space_id, a.page_id, a.item_id, a.control_id, a.filename, a.content_type, a.size, a.sha256, a.storage, a.created_at,
 	u.id, u.display_name, u.email
 	FROM attachments a LEFT JOIN users u ON u.id = a.uploaded_by`
 
 func scan(row pgx.CollectableRow) (Attachment, error) {
 	var a Attachment
 	var uid, uname, uemail *string
-	if err := row.Scan(&a.ID, &a.SpaceID, &a.PageID, &a.ItemID, &a.Filename, &a.ContentType, &a.Size, &a.SHA256, &a.storage, &a.CreatedAt,
+	if err := row.Scan(&a.ID, &a.SpaceID, &a.PageID, &a.ItemID, &a.ControlID, &a.Filename, &a.ContentType, &a.Size, &a.SHA256, &a.storage, &a.CreatedAt,
 		&uid, &uname, &uemail); err != nil {
 		return a, err
 	}
@@ -133,7 +135,7 @@ func scan(row pgx.CollectableRow) (Attachment, error) {
 	return a, nil
 }
 
-// List returns the attachments of a page or item, oldest first.
+// List returns the attachments of a page, item or control, oldest first.
 func List(ctx context.Context, db identity.DB, o Owner) ([]Attachment, error) {
 	col, id := o.column()
 	rows, err := db.Query(ctx, selectSQL+` WHERE a.`+col+` = $1 ORDER BY a.created_at, a.id`, id)
@@ -159,6 +161,9 @@ func Get(ctx context.Context, db identity.DB, id string) (Attachment, error) {
 func (o Owner) column() (string, string) {
 	if o.PageID != "" {
 		return "page_id", o.PageID
+	}
+	if o.ControlID != "" {
+		return "control_id", o.ControlID
 	}
 	return "item_id", o.ItemID
 }
@@ -200,9 +205,9 @@ func (s Service) Create(ctx context.Context, db identity.DB, o Owner, uploaderID
 		}
 		content = nil
 	}
-	if _, err := db.Exec(ctx, `INSERT INTO attachments (id, space_id, page_id, item_id, filename, content_type, size, sha256, storage, data, uploaded_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-		id, o.SpaceID, nullable(o.PageID), nullable(o.ItemID), filename, ctype, len(data), hex.EncodeToString(sum[:]), storage, content, nullable(uploaderID)); err != nil {
+	if _, err := db.Exec(ctx, `INSERT INTO attachments (id, space_id, page_id, item_id, control_id, filename, content_type, size, sha256, storage, data, uploaded_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+		id, o.SpaceID, nullable(o.PageID), nullable(o.ItemID), nullable(o.ControlID), filename, ctype, len(data), hex.EncodeToString(sum[:]), storage, content, nullable(uploaderID)); err != nil {
 		return Attachment{}, err
 	}
 	a, err := Get(ctx, db, id)
@@ -210,7 +215,7 @@ func (s Service) Create(ctx context.Context, db identity.DB, o Owner, uploaderID
 		return a, err
 	}
 	err = audit.Record(ctx, db, audit.Entry{Action: "attachment.create", ObjectType: "attachment", ObjectID: id, SpaceID: &o.SpaceID,
-		After: map[string]any{"filename": a.Filename, "size": a.Size, "contentType": a.ContentType, "pageId": a.PageID, "itemId": a.ItemID}})
+		After: map[string]any{"filename": a.Filename, "size": a.Size, "contentType": a.ContentType, "pageId": a.PageID, "itemId": a.ItemID, "controlId": a.ControlID}})
 	return a, err
 }
 
@@ -241,7 +246,7 @@ func (s Service) Delete(ctx context.Context, db identity.DB, a Attachment) (clea
 		return nil, err
 	}
 	if err := audit.Record(ctx, db, audit.Entry{Action: "attachment.delete", ObjectType: "attachment", ObjectID: a.ID, SpaceID: &a.SpaceID,
-		Before: map[string]any{"filename": a.Filename, "size": a.Size, "pageId": a.PageID, "itemId": a.ItemID}}); err != nil {
+		Before: map[string]any{"filename": a.Filename, "size": a.Size, "pageId": a.PageID, "itemId": a.ItemID, "controlId": a.ControlID}}); err != nil {
 		return nil, err
 	}
 	cleanup = func(context.Context) {}
