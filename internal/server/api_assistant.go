@@ -167,7 +167,8 @@ func (a *api) handleAssistantChat(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return "unknown tool", true
 			}
-			out, err := t.Run(auth.WithPrincipal(audit.WithActor(ctx, actor), p), env, input)
+			ctx = auth.WithPrincipal(audit.WithActor(ctx, actor), p)
+			out, err := t.Run(ctx, env, input)
 			if err != nil {
 				return a.toolErrorText(ctx, name, err), true
 			}

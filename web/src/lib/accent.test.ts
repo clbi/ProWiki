@@ -1,7 +1,21 @@
 import { describe, expect, it } from 'vitest'
-import { accentPalette, applyAccent, hexToOklch } from './accent'
+import css from '../index.css?raw'
+import { accentPalette, applyAccent, hexToOklch, neutrals, shades } from './accent'
 
 describe('accent colour', () => {
+  it('uses the lightness and chroma of the default palette in index.css', () => {
+    for (const [name, table] of [
+      ['brand', shades],
+      ['slate', neutrals],
+    ] as const) {
+      for (const [n, l, c] of table) {
+        const m = css.match(new RegExp(`--color-${name}-${n}: oklch\\(([0-9.]+) ([0-9.]+) `))
+        expect(m, `--color-${name}-${n} in index.css`).not.toBeNull()
+        expect([Number(m![1]), Number(m![2])]).toEqual([l, c])
+      }
+    }
+  })
+
   it('reads the default petrol as about the default brand colour', () => {
     const { l, c, h } = hexToOklch('#183e4f')
     expect(l).toBeCloseTo(0.34, 1)
