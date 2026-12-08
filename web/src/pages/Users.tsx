@@ -1,21 +1,31 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { type FormEvent, useState } from 'react'
 import { X } from 'lucide-react'
 import { UserPicker } from '../components/ItemBits'
 import { Button, ErrorText, Input, Select } from '../components/ui'
-import { type AdminUser, api, type Group, type PasswordLink, type User } from '../lib/api'
-import type { GraphSync, SCIMToken } from '../lib/api.gen'
+import type { AdminUser, Group, PasswordLink, User } from '../lib/api'
+import {
+  graphSyncQuery,
+  groupMembersQuery,
+  scimQuery,
+  useAdminUsers,
+  useCreateGroup,
+  useGroupMembership,
+  useInviteUser,
+  usePasswordLink,
+  useRunGraphSync,
+  useScimTokens,
+  useUpdateUser,
+} from '../lib/directory'
 import { useMe } from '../lib/session'
 import { groupsQuery } from '../lib/groups'
-
-type UsersView = { users: AdminUser[]; localAccounts: boolean; emailEnabled: boolean }
 
 const providerName: Record<string, string> = { dev: 'Dev sign-in' }
 
 /** Admin page: list users, change role and status, invite local accounts. */
 export function Users() {
   const [q, setQ] = useState('')
-  const users = useQuery({ queryKey: ['admin-users', q], queryFn: () => api<UsersView>(`/admin/users?q=${encodeURIComponent(q)}`) })
+  const users = useAdminUsers(q)
   const [link, setLink] = useState<{ email: string } & PasswordLink>()
   const superadmin = useMe().user.globalRole === 'superadmin'
 
@@ -63,25 +73,18 @@ export function Users() {
 
 /** SCIM provisioning: the endpoint URL and the tokens an identity provider uses to create users and groups. */
 function Provisioning() {
-  const qc = useQueryClient()
-  const data = useQuery({ queryKey: ['scim'], queryFn: () => api<{ url: string; tokens: SCIMToken[] }>('/admin/scim') })
+  const data = useQuery(scimQuery)
   const [name, setName] = useState('')
   const [secret, setSecret] = useState('')
-  const create = useMutation({
-    mutationFn: () => api<{ secret: string }>('/admin/scim/tokens', { method: 'POST', body: JSON.stringify({ name }) }),
-    onSuccess: (r) => {
-      setSecret(r.secret)
-      setName('')
-      qc.invalidateQueries({ queryKey: ['scim'] })
-    },
-  })
-  const revoke = useMutation({
-    mutationFn: (id: string) => api(`/admin/scim/tokens/${id}`, { method: 'DELETE' }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['scim'] }),
-  })
+  const { create, revoke } = useScimTokens()
   function submit(e: FormEvent) {
     e.preventDefault()
-    create.mutate()
+    create.mutate(name, {
+      onSuccess: (r) => {
+        setSecret(r.secret)
+        setName('')
+      },
+    })
   }
   if (!data.data) return null
   const active = data.data.tokens.filter((t) => !t.revokedAt)
@@ -130,15 +133,8 @@ function Provisioning() {
 
 /** Group sync from Microsoft Graph, shown only when an Entra provider has it turned on. */
 function GraphSyncPanel() {
-  const qc = useQueryClient()
-  const data = useQuery({ queryKey: ['graph-sync'], queryFn: () => api<GraphSync>('/admin/graph-sync') })
-  const run = useMutation({
-    mutationFn: () => api<GraphSync>('/admin/graph-sync', { method: 'POST' }),
-    onSuccess: (r) => {
-      qc.setQueryData(['graph-sync'], r)
-      qc.invalidateQueries({ queryKey: groupsQuery.queryKey })
-    },
-  })
+  const data = useQuery(graphSyncQuery)
+  const run = useRunGraphSync()
   if (!data.data?.enabled) return null
   const st = data.data.status
   return (
@@ -166,25 +162,20 @@ function GraphSyncPanel() {
   )
 }
 
-type GroupMember = { userId: string; displayName: string; email: string; source: string }
-
 /** Groups and their members. Members from the identity provider are synced at sign-in. */
 function Groups() {
-  const qc = useQueryClient()
   const groups = useQuery(groupsQuery)
   const [name, setName] = useState('')
   const [open, setOpen] = useState<string | null>(null)
-  const create = useMutation({
-    mutationFn: () => api<Group>('/groups', { method: 'POST', body: JSON.stringify({ name, description: '' }) }),
-    onSuccess: (g) => {
-      setName('')
-      setOpen(g.id)
-      qc.invalidateQueries({ queryKey: groupsQuery.queryKey })
-    },
-  })
+  const create = useCreateGroup()
   function submit(e: FormEvent) {
     e.preventDefault()
-    create.mutate()
+    create.mutate(name, {
+      onSuccess: (g) => {
+        setName('')
+        setOpen(g.id)
+      },
+    })
   }
   return (
     <section className="mt-10" aria-label="Groups">
@@ -215,17 +206,8 @@ function Groups() {
 }
 
 function GroupMembers({ group }: { group: Group }) {
-  const qc = useQueryClient()
-  const key = ['groups', group.id, 'members']
-  const members = useQuery({ queryKey: key, queryFn: () => api<{ members: GroupMember[] }>(`/groups/${group.id}/members`) })
-  const add = useMutation({
-    mutationFn: (userId: string) => api(`/groups/${group.id}/members`, { method: 'POST', body: JSON.stringify({ userId }) }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: key }),
-  })
-  const remove = useMutation({
-    mutationFn: (userId: string) => api(`/groups/${group.id}/members/${userId}`, { method: 'DELETE' }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: key }),
-  })
+  const members = useQuery(groupMembersQuery(group.id))
+  const { add, remove } = useGroupMembership(group.id)
   return (
     <div className="border-t border-slate-100 px-4 py-3 text-sm">
       <ul className="space-y-1">
@@ -275,19 +257,11 @@ function UserRow({
   onLink: (l: { email: string } & PasswordLink) => void
 }) {
   const me = useMe()
-  const qc = useQueryClient()
   const self = me.user.id === user.id
   const superadmin = me.user.globalRole === 'superadmin'
   const locked = self || (user.globalRole === 'superadmin' && !superadmin)
-  const update = useMutation({
-    mutationFn: (patch: Partial<Pick<User, 'globalRole' | 'status'>>) =>
-      api<{ user: User }>(`/admin/users/${user.id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-users'] }),
-  })
-  const reset = useMutation({
-    mutationFn: () => api<PasswordLink>(`/admin/users/${user.id}/password-link`, { method: 'POST', body: JSON.stringify({ sendEmail: emailEnabled }) }),
-    onSuccess: (l) => onLink({ ...l, email: user.email }),
-  })
+  const update = useUpdateUser(user.id)
+  const reset = usePasswordLink(user.id)
   const canHavePassword = user.hasPassword || user.providers.length === 0
   return (
     <tr className={user.status === 'disabled' ? 'border-t border-slate-100 text-slate-400' : 'border-t border-slate-100'}>
@@ -324,7 +298,7 @@ function UserRow({
       {localAccounts && (
         <td className="px-3 py-2 text-right">
           {canHavePassword && user.status === 'active' && !(user.globalRole === 'superadmin' && !superadmin) && (
-            <Button type="button" variant="secondary" disabled={reset.isPending} onClick={() => reset.mutate()}>
+            <Button type="button" variant="secondary" disabled={reset.isPending} onClick={() => reset.mutate(emailEnabled, { onSuccess: (l) => onLink({ ...l, email: user.email }) })}>
               {user.hasPassword ? 'Reset password' : 'New invite link'}
             </Button>
           )}
@@ -335,24 +309,23 @@ function UserRow({
 }
 
 function InviteForm({ emailEnabled, onLink }: { emailEnabled: boolean; onLink: (l: { email: string } & PasswordLink) => void }) {
-  const qc = useQueryClient()
   const [email, setEmail] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [globalRole, setRole] = useState<User['globalRole']>('member')
   const superadmin = useMe().user.globalRole === 'superadmin'
-  const invite = useMutation({
-    mutationFn: () =>
-      api<{ user: User; invite: PasswordLink }>('/admin/users', { method: 'POST', body: JSON.stringify({ email, displayName, globalRole, sendEmail: emailEnabled }) }),
-    onSuccess: (r) => {
-      onLink({ ...r.invite, email: r.user.email })
-      setEmail('')
-      setDisplayName('')
-      qc.invalidateQueries({ queryKey: ['admin-users'] })
-    },
-  })
+  const invite = useInviteUser()
   function submit(e: FormEvent) {
     e.preventDefault()
-    invite.mutate()
+    invite.mutate(
+      { email, displayName, globalRole, sendEmail: emailEnabled },
+      {
+        onSuccess: (r) => {
+          onLink({ ...r.invite, email: r.user.email })
+          setEmail('')
+          setDisplayName('')
+        },
+      },
+    )
   }
   return (
     <form onSubmit={submit} className="mt-6 rounded-lg border border-slate-200 bg-white p-4 text-sm">
