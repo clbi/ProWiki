@@ -79,6 +79,9 @@ func (p *provider) claims(tok *oidc.IDToken) (l identity.Login, groupOverage boo
 		EmailVerified: emailVerified(raw["email_verified"], p.cfg.TrustEmail),
 		Name:          str("name"),
 	}
+	if p.cfg.Type == "entra" && raw["email_verified"] == nil {
+		l.EmailVerified = entraEmailVerified(raw, p.cfg.TrustEmail)
+	}
 	// Entra uses the stable object id (oid) rather than the pairwise sub.
 	if p.cfg.Type == "entra" && str("oid") != "" {
 		l.Subject = str("oid")
@@ -108,6 +111,38 @@ func emailVerified(claim any, trust bool) bool {
 		return trust
 	}
 	return false
+}
+
+// entraEmailVerified decides whether an Entra token's email can be trusted;
+// Entra sends no email_verified. The optional xms_edov claim (email domain
+// owner verified) decides when present. Without it, guest accounts
+// (an idp claim, acct 1 or #EXT# in the user principal name) are not trusted: their email comes
+// from their home organization or a personal account, and linking it to an
+// existing ProWiki user by address could hand that account to someone else.
+// Members of the tenant are trusted as configured (TrustEmail).
+func entraEmailVerified(raw map[string]any, trust bool) bool {
+	switch v := raw["xms_edov"].(type) {
+	case bool:
+		return v
+	case string:
+		return strings.EqualFold(v, "true") || v == "1"
+	case float64:
+		return v == 1
+	}
+	if guest, _ := raw["acct"].(float64); guest == 1 {
+		return false
+	}
+	// Entra adds idp only when another identity provider (the guest's home
+	// tenant or a Microsoft account) signed the user in.
+	if idp, _ := raw["idp"].(string); idp != "" && idp != raw["iss"] {
+		return false
+	}
+	for _, k := range []string{"upn", "preferred_username"} {
+		if s, _ := raw[k].(string); strings.Contains(strings.ToUpper(s), "#EXT#") {
+			return false
+		}
+	}
+	return trust
 }
 
 // errGroupOverage means Entra left out the groups claim because the user is

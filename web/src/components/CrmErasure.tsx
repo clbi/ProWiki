@@ -71,7 +71,8 @@ export function EraseContactDialog({ contact, onClose, onErased }: { contact: Cr
                 values, stages and outcomes stay.
               </li>
               <li>
-                Their name, email and phone are replaced with [erased] in {p ? plural(p.textsScrubbed, 'other record', 'other records') : 'other records'}.
+                Their name, email and phone are replaced with [erased] in {p ? plural(p.textsScrubbed, 'other record', 'other records') : 'other records'}
+                {p && p.assistantRunsScrubbed > 0 ? ` and ${plural(p.assistantRunsScrubbed, 'assistant conversation', 'assistant conversations')}` : ''}.
               </li>
               <li>{p ? plural(p.auditEntriesRedacted, 'audit entry is', 'audit entries are') : 'Audit entries are'} redacted. Who changed what, and when, stays.</li>
             </ul>
@@ -134,7 +135,7 @@ export function CrmErasures() {
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-left text-xs text-slate-500">
               <tr>
-                {['Erased', 'Case', 'Request', 'By', 'Activities deleted', 'Links removed', 'Texts blanked', 'Audit entries redacted'].map((h) => (
+                {['Erased', 'Case', 'Request', 'By', 'Activities deleted', 'Links removed', 'Texts blanked', 'Assistant runs', 'Audit entries redacted'].map((h) => (
                   <th key={h} className="px-3 py-2 font-medium">
                     {h}
                   </th>
@@ -162,6 +163,7 @@ export function CrmErasures() {
                   <td className="px-3 py-2 text-right">{e.activitiesDeleted}</td>
                   <td className="px-3 py-2 text-right">{e.linksRemoved}</td>
                   <td className="px-3 py-2 text-right">{e.textsScrubbed}</td>
+                  <td className="px-3 py-2 text-right">{e.assistantRunsScrubbed}</td>
                   <td className="px-3 py-2 text-right">{e.auditEntriesRedacted}</td>
                 </tr>
               ))}
