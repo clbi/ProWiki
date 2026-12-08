@@ -68,6 +68,15 @@ Feature: Sign in through an OIDC identity provider
     When a superadmin opens System settings > Sign-in
     Then that provider is shown as read-only
     And the superadmin can add other providers beside it, with the client secret stored encrypted
+
+  @AUTH-009
+  Scenario: Entra guests are not trusted by email
+    Given an Entra ID provider that trusts emails
+    And I sign in as a guest of the tenant (an idp claim, acct 1 or #EXT# in my user principal name)
+    And the token has no xms_edov claim
+    When I sign in for the first time
+    Then my email counts as unverified, so I am not linked to an existing user with that address
+    And with xms_edov true my email counts as verified, and with xms_edov false it never does
 ```
 
 ## Local accounts
@@ -264,6 +273,14 @@ Feature: Groups
   Scenario: SCIM changes are audited
     When SCIM changes a user or group
     Then the audit log records it with source "scim"
+
+  @AUTH-104
+  Scenario: SCIM cannot take over a superadmin
+    When SCIM tries to change a superadmin's email address, set them inactive or remove them
+    Then the request is refused with 403 "mutability" and the superadmin is unchanged
+    And another superadmin can still make that change in ProWiki
+    When SCIM changes another user's email address
+    Then that user is signed out and their unused invite and reset links stop working
 ```
 
 ## API tokens

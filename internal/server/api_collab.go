@@ -1,12 +1,19 @@
 package server
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/coder/websocket"
 
+	"github.com/clbi/prowiki/internal/auth"
+	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/collab"
+	"github.com/clbi/prowiki/internal/identity"
+	"github.com/clbi/prowiki/internal/views"
 )
 
 func (a *api) collabRoutes(mux *http.ServeMux) {
@@ -28,5 +35,48 @@ func (a *api) handlePageCollab(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return // Accept has written the response
 	}
-	a.collab.Serve(r.Context(), ws, r.PathValue("id"), collab.Peer{UserID: p.User.ID, Name: p.User.DisplayName})
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	go a.watchCollab(ctx, cancel, r, p)
+	a.collab.Serve(ctx, ws, r.PathValue("id"), collab.Peer{UserID: p.User.ID, Name: p.User.DisplayName})
+}
+
+// collabRecheck is how often an open co-editing connection checks that
+// its user may still edit the page.
+var collabRecheck = 30 * time.Second
+
+// watchCollab ends a co-editing connection (by cancelling it) once its
+// session or token ends, the user is disabled, or they lose edit access
+// to the page.
+func (a *api) watchCollab(ctx context.Context, cancel context.CancelFunc, r *http.Request, p auth.Principal) {
+	t := time.NewTicker(collabRecheck)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		if !a.mayStillCoEdit(ctx, r, p) {
+			cancel()
+			return
+		}
+	}
+}
+
+func (a *api) mayStillCoEdit(ctx context.Context, r *http.Request, p auth.Principal) bool {
+	u, err := auth.StillValid(ctx, a.pool, r, p)
+	if err != nil {
+		return ctx.Err() == nil && !errors.Is(err, auth.ErrUnauthenticated) // keep going through a database hiccup
+	}
+	groups, err := identity.GroupIDs(ctx, a.pool, u.ID)
+	if err != nil {
+		return true
+	}
+	p.User, p.GroupIDs = u, groups
+	acc, err := views.OpenPage(ctx, a.pool, p, r.PathValue("id"))
+	if err != nil {
+		return ctx.Err() == nil && !errors.Is(err, authz.ErrForbidden) && !errors.Is(err, identity.ErrNotFound)
+	}
+	return acc.CanEdit
 }

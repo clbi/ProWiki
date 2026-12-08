@@ -148,7 +148,7 @@ For each id in `PROWIKI_OIDC_PROVIDERS`, set `PROWIKI_OIDC_<ID>_...`:
 | `CLIENT_ID`, `CLIENT_SECRET` | Client registered at the IdP. |
 | `GROUPS_CLAIM` | Claim holding groups, default `groups`. Dotted paths work, e.g. `realm_access.roles`. |
 | `GRAPH_SYNC` | Entra only: `true` syncs mapped group members from Microsoft Graph hourly and on group overage. Needs the `GroupMember.Read.All` application permission. |
-| `TRUST_EMAIL` | `true` treats the email in a token without an `email_verified` claim as verified. Defaults to `true` for Entra (which leaves the claim out but only issues addresses its admins manage) and `false` otherwise. Leave it off when users can change their own email at the provider, as in Keycloak by default. |
+| `TRUST_EMAIL` | `true` treats the email in a token without an `email_verified` claim as verified. Defaults to `true` for Entra (which leaves the claim out but only issues addresses its admins manage) and `false` otherwise. For Entra, the optional `xms_edov` claim decides when the token carries it, and guest accounts without it never count as verified, so add `xms_edov` to the app's token configuration if guests must link to existing users. Leave it off when users can change their own email at the provider, as in Keycloak by default. |
 | `NAME` | Button label on the sign-in page. |
 | `SCOPES` | Override requested scopes (default `openid profile email`). |
 
