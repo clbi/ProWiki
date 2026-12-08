@@ -622,6 +622,46 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
 
+  /spaces/{key}/denied-groups:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+    get:
+      operationId: listDeniedGroups
+      summary: Groups denied access to the space (space admin)
+      description: >
+        Members of a denied group cannot see or use the space, whatever they
+        are granted directly or through other groups. Global admins and
+        superadmins are not affected.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [groups]
+                properties:
+                  groups: { type: array, items: { $ref: "#/components/schemas/DeniedGroup" } }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /spaces/{key}/denied-groups/{id}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      operationId: denyGroup
+      summary: Deny a group access to the space (space admin). You cannot deny a group you belong to.
+      responses:
+        "204": { description: Saved }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: allowGroup
+      summary: Remove a group's deny (space admin)
+      responses:
+        "204": { description: Removed }
+        "404": { $ref: "#/components/responses/Error" }
+
   /spaces/{key}/pages:
     parameters:
       - $ref: "#/components/parameters/SpaceKey"
@@ -4983,6 +5023,14 @@ components:
         name: { type: string }
         email: { type: string, x-optional: true }
         role: { $ref: "#/components/schemas/SpaceRole" }
+
+    DeniedGroup:
+      type: object
+      required: [groupId, name, createdAt]
+      properties:
+        groupId: { type: string, format: uuid }
+        name: { type: string }
+        createdAt: { type: string, format: date-time }
 
     Document:
       type: object

@@ -1,13 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, Outlet, useLocation, useParams } from '@tanstack/react-router'
 import clsx from 'clsx'
-import { BookOpen, ChartGantt, FileSignature, ChevronDown, ClipboardCheck, FileCheck2, KanbanSquare, LayoutDashboard, ListTodo, Repeat, Settings, ShieldAlert, ShieldCheck, Trash2, Users } from 'lucide-react'
+import { BookOpen, ChartGantt, FileSignature, ChevronDown, ClipboardCheck, FileCheck2, KanbanSquare, LayoutDashboard, ListTodo, Repeat, Settings, ShieldAlert, ShieldCheck, ShieldOff, Trash2, Users } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { ActivityFeed } from '../components/ActivityFeed'
 import { PageTree } from '../components/PageTree'
 import { ArchivedBanner } from '../components/SpaceArchive'
 import { Button, ErrorText, Input, Select } from '../components/ui'
-import { api, type Member, type SpaceRole, type SpaceTypeInfo } from '../lib/api'
+import { api, type DeniedGroup, type Member, type SpaceRole, type SpaceTypeInfo } from '../lib/api'
 import { spaceQuery, useSpaceType } from '../lib/spaces'
 import { SpaceTypeName } from '../components/SpaceTypeName'
 import { userSearchQuery } from '../lib/users'
@@ -124,6 +124,7 @@ export function SpaceOverview({ spaceKey }: { spaceKey: string }) {
         <ActivityFeed spaceKey={s.key} />
       </div>
       <Members spaceKey={s.key} canManage={s.myRole === 'admin'} />
+      {s.myRole === 'admin' && <DeniedGroups spaceKey={s.key} />}
     </div>
   )
 }
@@ -190,6 +191,73 @@ function Members({ spaceKey, canManage }: { spaceKey: string; canManage: boolean
       </table>
       </div>
       {canManage && <AddMember onAdd={(m) => setRole.mutateAsync(m)} />}
+    </section>
+  )
+}
+
+/** Groups denied the space: their members lose access whatever they are granted. Space admins only. */
+function DeniedGroups({ spaceKey }: { spaceKey: string }) {
+  const qc = useQueryClient()
+  const key = ['spaces', spaceKey, 'denied-groups']
+  const denied = useQuery({ queryKey: key, queryFn: () => api<{ groups: DeniedGroup[] }>(`/spaces/${spaceKey}/denied-groups`) })
+  const groups = useQuery(groupsQuery)
+  const [selected, setSelected] = useState('')
+  const invalidate = () => qc.invalidateQueries({ queryKey: key })
+  const deny = useMutation({
+    mutationFn: (id: string) => api(`/spaces/${spaceKey}/denied-groups/${id}`, { method: 'PUT' }),
+    onSuccess: () => {
+      setSelected('')
+      return invalidate()
+    },
+  })
+  const allow = useMutation({
+    mutationFn: (id: string) => api(`/spaces/${spaceKey}/denied-groups/${id}`, { method: 'DELETE' }),
+    onSuccess: invalidate,
+  })
+  const deniedIds = new Set(denied.data?.groups.map((g) => g.groupId))
+
+  return (
+    <section className="mt-8">
+      <h2 className="flex items-center gap-2 text-lg font-semibold">
+        <ShieldOff className="size-5" aria-hidden /> Denied groups
+      </h2>
+      <p className="mt-1 text-sm text-slate-500">
+        Members of these groups cannot see or use this space, even if they are members directly or through another group. Global admins are not affected.
+      </p>
+      <ErrorText error={deny.error ?? allow.error} />
+      {denied.data && denied.data.groups.length > 0 && (
+        <ul className="mt-3 divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white text-sm">
+          {denied.data.groups.map((g) => (
+            <li key={g.groupId} className="flex items-center justify-between px-4 py-2">
+              <span className="font-medium">{g.name}</span>
+              <Button variant="danger" aria-label={`Allow ${g.name} again`} onClick={() => allow.mutate(g.groupId)}>
+                <Trash2 className="size-4" aria-hidden />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form
+        className="mt-3 flex flex-wrap items-end gap-2 rounded-lg border border-slate-200 bg-white p-3"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (selected) deny.mutate(selected)
+        }}
+      >
+        <Select aria-label="Group to deny" value={selected} onChange={(e) => setSelected(e.target.value)} className="min-w-56 flex-1">
+          <option value="">Choose a group…</option>
+          {groups.data?.groups
+            .filter((g) => !deniedIds.has(g.id))
+            .map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.name}
+              </option>
+            ))}
+        </Select>
+        <Button type="submit" variant="danger" disabled={!selected}>
+          Deny access
+        </Button>
+      </form>
     </section>
   )
 }

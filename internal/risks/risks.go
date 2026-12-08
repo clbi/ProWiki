@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/clbi/prowiki/internal/audit"
+	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/identity"
 	"github.com/clbi/prowiki/internal/items"
 	"github.com/clbi/prowiki/internal/notify"
@@ -327,7 +328,8 @@ func Approvers(ctx context.Context, db identity.DB, m Matrix, spaceID string, r 
 		q += ` UNION SELECT u.id::text FROM users u WHERE u.status = 'active' AND (
 			EXISTS (SELECT 1 FROM space_members sm WHERE sm.space_id = $1 AND sm.role = 'admin' AND sm.principal_type = 'user' AND sm.principal_id = u.id)
 			OR EXISTS (SELECT 1 FROM space_members sm JOIN group_members gm ON gm.group_id = sm.principal_id
-				WHERE sm.space_id = $1 AND sm.role = 'admin' AND sm.principal_type = 'group' AND gm.user_id = u.id))`
+				WHERE sm.space_id = $1 AND sm.role = 'admin' AND sm.principal_type = 'group' AND gm.user_id = u.id))
+			AND NOT ` + authz.UserDeniedSQL("$1", "u.id")
 	} else {
 		q += ` AND $1::uuid IS NOT NULL`
 	}
