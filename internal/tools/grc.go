@@ -816,7 +816,10 @@ func listPendingApprovals(ctx context.Context, env Env, args json.RawMessage) (a
 	}
 	out := make([]map[string]any, 0, len(list))
 	for _, ap := range list {
-		m := asMap(ap)
+		m, err := asMap(ap)
+		if err != nil {
+			return nil, err
+		}
 		m["url"] = env.link(pagePath(ap.SpaceKey, ap.PageID))
 		out = append(out, m)
 	}
