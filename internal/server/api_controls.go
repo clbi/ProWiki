@@ -324,7 +324,7 @@ func (a *api) handleDeleteControl(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	a.purge(r.Context(), "control delete", stored)
+	a.storage.Purge(r.Context(), "control delete", stored)
 	w.WriteHeader(http.StatusNoContent)
 }
 

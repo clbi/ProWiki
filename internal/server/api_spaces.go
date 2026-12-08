@@ -373,19 +373,6 @@ func (a *api) handleDeleteSpace(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	a.purge(r.Context(), "space delete", stored)
+	a.storage.Purge(r.Context(), "space delete", stored)
 	w.WriteHeader(http.StatusNoContent)
-}
-
-// purge removes files kept outside Postgres whose rows a committed delete
-// removed. Failures leave unreferenced objects behind and are logged.
-func (a *api) purge(ctx context.Context, what string, stored []attachments.Object) {
-	if len(stored) == 0 {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
-	defer cancel()
-	if failed := a.files().Purge(ctx, stored); failed > 0 {
-		a.log.Warn(what+": some stored attachments were not removed", "failed", failed, "total", len(stored))
-	}
 }
