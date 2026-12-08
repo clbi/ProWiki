@@ -185,14 +185,18 @@ func erase(ctx context.Context, db DB, spaceID, id, erasureID string, apply bool
 	}
 
 	// Free text in the rest of the space.
-	texts := []struct{ table, cols, where string }{
-		{"crm_deals", "title, notes, lost_reason", ""},
-		{"crm_activities", "subject, notes", ` AND NOT (` + onlyTheirs + `)`},
-		{"crm_organizations", "notes", ""},
-		{"crm_contacts", "notes", ` AND id <> $1`},
+	// The space is $1 in each condition; args continue from $2.
+	texts := []struct {
+		table, cols, where string
+		args               []any
+	}{
+		{"crm_deals", "title, notes, lost_reason", "", nil},
+		{"crm_activities", "subject, notes", ` AND NOT (contact_id = $2 AND deal_id IS NULL AND organization_id IS NULL)`, []any{id}},
+		{"crm_organizations", "notes", "", nil},
+		{"crm_contacts", "notes", ` AND id <> $2`, []any{id}},
 	}
 	for _, t := range texts {
-		changed, err := scrubTable(ctx, db, s, t.table, t.cols, t.where, id, spaceID, apply)
+		changed, err := scrubTable(ctx, db, s, t.table, t.cols, spaceID, t.where, t.args, apply)
 		if err != nil {
 			return n, err
 		}
@@ -220,12 +224,11 @@ func erase(ctx context.Context, db DB, spaceID, id, erasureID string, apply bool
 }
 
 // scrubTable blanks the person in the text columns of a table's rows in the
-// space and returns how many rows change.
-func scrubTable(ctx context.Context, db DB, s scrubber, table, cols, where, contactID, spaceID string, apply bool) (int, error) {
+// space and returns how many rows change. where narrows the rows further;
+// the space is $1 in it and args are $2 onwards.
+func scrubTable(ctx context.Context, db DB, s scrubber, table, cols, spaceID, where string, args []any, apply bool) (int, error) {
 	names := strings.Split(cols, ", ")
-	// The contact is always $1, typed here, so each table's extra condition
-	// may use it or not.
-	rows, err := db.Query(ctx, `SELECT id, `+cols+` FROM `+table+` WHERE space_id = $2 AND $1::uuid IS NOT NULL`+where, contactID, spaceID)
+	rows, err := db.Query(ctx, `SELECT id, `+cols+` FROM `+table+` WHERE space_id = $1`+where, append([]any{spaceID}, args...)...)
 	if err != nil {
 		return 0, err
 	}
