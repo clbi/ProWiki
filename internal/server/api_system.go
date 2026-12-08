@@ -13,6 +13,7 @@ import (
 	"github.com/clbi/prowiki/internal/auth"
 
 	"github.com/clbi/prowiki/internal/httpx"
+	"github.com/clbi/prowiki/internal/schedule"
 	"github.com/clbi/prowiki/internal/spacetypes"
 	"github.com/clbi/prowiki/internal/storage"
 	"github.com/clbi/prowiki/internal/sysconfig"
@@ -24,6 +25,7 @@ func (a *api) systemRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/branding", a.handleBranding)
 	mux.HandleFunc("GET /api/v1/branding/logo", a.handleBrandingLogo)
 	mux.HandleFunc("GET /api/v1/admin/system-settings", a.handleGetSystemSettings)
+	mux.HandleFunc("GET /api/v1/admin/scheduled-tasks", a.handleScheduledTasks)
 	mux.HandleFunc("PUT /api/v1/admin/system-settings", a.handleSetSystemSettings)
 	mux.HandleFunc("POST /api/v1/admin/system-settings/test-email", a.handleTestEmail)
 	mux.HandleFunc("PUT /api/v1/admin/system-settings/providers/{id}", a.handleSaveProvider)
@@ -357,4 +359,21 @@ func (a *api) handleTestEmail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]string{"to": to})
+}
+
+// handleScheduledTasks lists the periodic background tasks with when each
+// last ran and whether it failed.
+func (a *api) handleScheduledTasks(w http.ResponseWriter, r *http.Request) {
+	if _, ok := requireSuperadmin(w, r); !ok {
+		return
+	}
+	list := []schedule.Status{}
+	if a.scheduler != nil {
+		var err error
+		if list, err = a.scheduler.Statuses(r.Context(), a.pool); err != nil {
+			a.fail(w, r, err)
+			return
+		}
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"tasks": list})
 }

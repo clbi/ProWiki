@@ -142,12 +142,6 @@ func (a *api) handleOAuthRegister(w http.ResponseWriter, r *http.Request) {
 		oauthError(w, http.StatusBadRequest, "invalid_client_metadata", "the body must be a JSON client metadata object")
 		return
 	}
-	// Dynamic clients that never got a grant are removed after a week.
-	if _, err := a.pool.Exec(r.Context(), `DELETE FROM oauth_clients c WHERE c.kind = 'dynamic' AND c.created_at < now() - interval '7 days'
-		AND NOT EXISTS (SELECT 1 FROM oauth_grants g WHERE g.client_id = c.id)`); err != nil {
-		a.oauthFail(w, r, err)
-		return
-	}
 	c, err := auth.RegisterClient(r.Context(), a.pool, req.ClientName, req.ClientURI, req.RedirectURIs)
 	if err != nil {
 		a.oauthFail(w, r, err)

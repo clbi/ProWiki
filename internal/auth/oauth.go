@@ -507,3 +507,11 @@ func MCPChallenge(baseURL, extra string) string {
 	}
 	return v
 }
+
+// DeleteUnusedClients removes dynamically registered clients that never got
+// a grant within a week. It runs with the hourly housekeeping.
+func DeleteUnusedClients(ctx context.Context, db identity.DB) error {
+	_, err := db.Exec(ctx, `DELETE FROM oauth_clients c WHERE c.kind = 'dynamic' AND c.created_at < now() - interval '7 days'
+		AND NOT EXISTS (SELECT 1 FROM oauth_grants g WHERE g.client_id = c.id)`)
+	return err
+}

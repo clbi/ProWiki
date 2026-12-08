@@ -1315,6 +1315,21 @@ export type SavedViewInput = {
   shared?: boolean
 }
 
+export type ScheduledTask = {
+  name: string
+  /** Interval as a Go duration */
+  every: string
+  /** Runs on every server instead of once across servers */
+  local: boolean
+  startedAt: string
+  finishedAt: string
+  running: boolean
+  /** Error of the latest run; empty when it succeeded */
+  lastError: string
+  runs: number
+  failures: number
+}
+
 export type Scoring = {
   model: 'rice' | 'ice' | 'value_effort' | 'weighted'
   /**

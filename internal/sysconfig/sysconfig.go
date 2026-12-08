@@ -353,23 +353,6 @@ func (s *Store) Load(ctx context.Context) error {
 	return s.apply(st)
 }
 
-// Run reloads the settings every minute, so changes made on another
-// replica take effect here too.
-func (s *Store) Run(ctx context.Context) {
-	t := time.NewTicker(time.Minute)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-			if err := s.Load(ctx); err != nil && ctx.Err() == nil && s.log != nil {
-				s.log.Warn("could not reload system settings", "error", err)
-			}
-		}
-	}
-}
-
 func (s *Store) read(ctx context.Context, db identity.DB) (stored, error) {
 	var st stored
 	var raw []byte

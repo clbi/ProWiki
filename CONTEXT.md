@@ -9,3 +9,5 @@
 **Space access**: opening a space on someone's behalf (`spaces.As(p).Open`). It decides what the person may do there (role, archive, delete, CRM) and gives the "archived" refusal. REST handlers and AI tools both go through it; nothing else works out space permissions. Cross-space queries hide archived spaces with `authz.ActiveSpace`.
 
 **Attachment**: a file on a page, item or control, kept in the storage backend chosen in the system settings (ADR 0009). Every attachment, uploaded in the app or arriving by email, goes through `storage.Files.Attach`, which logs suspicious files to the security log and counts a file on a control as evidence. Files outside Postgres are removed with `Files.Purge` after the deleting transaction commits.
+
+**Scheduled task**: periodic background work with a name and an interval, such as "recurring items" or "support mail" (`internal/schedule`). Shared tasks run once per interval across all servers; local ones (reloading settings) run on every server. _Avoid_: job (a job is one queued unit of work in `internal/jobs`, such as sending one email).
