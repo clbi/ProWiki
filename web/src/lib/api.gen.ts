@@ -116,6 +116,50 @@ export type AutomationRule = {
   updatedAt: string
 }
 
+export type BackupRun = {
+  id: string
+  /** Folder of the backup in the storage, under backups/ */
+  name: string
+  trigger: 'scheduled' | 'manual'
+  state: 'running' | 'succeeded' | 'failed'
+  target: string
+  startedBy: {
+    id: string
+    displayName: string
+  } | null
+  startedAt: string
+  finishedAt: string | null
+  parts: number
+  /** Bytes stored */
+  size: number
+  tables: number
+  rows: number
+  /** Attachments from storage outside the database */
+  files: number
+  /** Attachments that could not be read and are not in the backup */
+  missing: number
+  error?: string
+  /** When retention deleted the backup's files */
+  deletedAt: string | null
+}
+
+export type BackupSchedule = 'daily' | 'monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' | 'sunday'
+
+/** An empty target turns backups off */
+export type BackupSettings = {
+  target: BackupTarget
+  schedule: BackupSchedule
+  /** 0 to 23 (UTC) */
+  hour: number
+  /** 1 to 1000; defaults to 14 */
+  keep: number
+  /** At least 16 characters. Leave out to keep the saved one. Backups cannot be restored without it */
+  passphrase: string | null
+}
+
+/** Storage backups go to, with that storage's settings; empty turns backups off */
+export type BackupTarget = '' | 'local' | 's3' | 'sharepoint'
+
 export type Branding = {
   /** App name shown in the top left corner and the browser tab */
   name: string
@@ -1416,6 +1460,19 @@ export type SystemSettings = {
     /** Folder on the server; empty when not set up */
     dir: string
   }
+  /** Encrypted backups of the database and attachments */
+  backup: {
+    target: BackupTarget
+    schedule: BackupSchedule
+    /** Hour of day (UTC) a scheduled backup starts */
+    hour: number
+    /** How many successful backups are kept */
+    keep: number
+    /** Whether a passphrase is saved; it is never returned */
+    passphraseSet: boolean
+    /** Why backups cannot run; empty when they can */
+    problem: string
+  }
   sharepoint: {
     siteUrl: string
     library: string
@@ -1481,6 +1538,7 @@ export type SystemSettingsPatch = {
   s3: S3Settings
   localStorage: LocalStorageSettings
   sharepoint: SharePointSettings
+  backup: BackupSettings
   /** An empty host turns email off */
   smtp: {
     host: string

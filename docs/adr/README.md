@@ -11,5 +11,6 @@
 | [0007](0007-ai-and-mcp.md) | Bring-your-own-model AI and an MCP server |
 | [0008](0008-api-first-and-audit.md) | API first, with an append-only audit log |
 | [0009](0009-pluggable-attachment-storage.md) | Pluggable attachment storage: Postgres, server folder, S3 or SharePoint |
+| [0010](0010-encrypted-backups.md) | Encrypted backups to the attachment storages |
 
 Format: context, decision, consequences. Status is `accepted` unless noted.

@@ -112,6 +112,9 @@ func (s Service) target() string {
 
 func objectKey(id string) string { return "attachments/" + id }
 
+// ObjectKey is where a backend other than Postgres keeps attachment id.
+func ObjectKey(id string) string { return objectKey(id) }
+
 // ErrTooLarge is returned for files over MaxSize.
 var ErrTooLarge = errors.New("attachment too large")
 

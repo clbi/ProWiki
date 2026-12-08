@@ -55,6 +55,10 @@ var adminActions = map[string]adminAction{
 	"support_mailbox.delete":      {SeverityLow, "Support mailbox removed"},
 	"import.start":                {SeverityLow, "Import started"},
 	"storage.migrate":             {SeverityMedium, "Attachments moved to another storage"},
+	"backup.start":                {SeverityLow, "Backup started"},
+	"backup.succeed":              {SeverityInfo, "Backup finished"},
+	"backup.fail":                 {SeverityHigh, "Backup failed"},
+	"backup.restore":              {SeverityHigh, "Database restored from a backup"},
 }
 
 // IsAdminAction reports whether an audit action goes to the security log.

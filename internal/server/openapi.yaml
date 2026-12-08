@@ -3542,6 +3542,35 @@ paths:
         "409":
           description: Another migration is running
 
+  /admin/backups:
+    get:
+      operationId: listBackups
+      summary: The latest encrypted backups, newest first, and when the next scheduled one starts (superadmins)
+      responses:
+        "200":
+          description: Backups
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  runs: { type: array, items: { $ref: "#/components/schemas/BackupRun" } }
+                  next: { type: string, format: date-time, nullable: true, description: Next scheduled backup; null when backups are off }
+    post:
+      operationId: startBackup
+      summary: Make an encrypted backup now, in the background (superadmins)
+      description: Backs up the whole database and every attachment to the backup storage. Follow it with listBackups.
+      responses:
+        "202":
+          description: Started
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BackupRun" }
+        "400":
+          description: Backups are off or not set up
+        "409":
+          description: A backup is already running
+
   /admin/users:
     get:
       operationId: adminListUsers
@@ -4666,6 +4695,16 @@ components:
           type: object
           properties:
             dir: { type: string, description: Folder on the server; empty when not set up }
+        backup:
+          type: object
+          description: Encrypted backups of the database and attachments
+          properties:
+            target: { $ref: "#/components/schemas/BackupTarget" }
+            schedule: { $ref: "#/components/schemas/BackupSchedule" }
+            hour: { type: integer, description: Hour of day (UTC) a scheduled backup starts }
+            keep: { type: integer, description: How many successful backups are kept }
+            passphraseSet: { type: boolean, description: Whether a passphrase is saved; it is never returned }
+            problem: { type: string, description: Why backups cannot run; empty when they can }
         sharepoint:
           type: object
           properties:
@@ -4715,6 +4754,46 @@ components:
       type: string
       enum: [db, local, s3, sharepoint]
       description: "Where attachment content lives: Postgres, a folder on the server, an S3-compatible bucket or a SharePoint/OneDrive library"
+    BackupTarget:
+      type: string
+      enum: ["", local, s3, sharepoint]
+      description: Storage backups go to, with that storage's settings; empty turns backups off
+    BackupSchedule:
+      type: string
+      enum: [daily, monday, tuesday, wednesday, thursday, friday, saturday, sunday]
+    BackupRun:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string, description: "Folder of the backup in the storage, under backups/" }
+        trigger: { type: string, enum: [scheduled, manual] }
+        state: { type: string, enum: [running, succeeded, failed] }
+        target: { type: string }
+        startedBy:
+          type: object
+          nullable: true
+          properties:
+            id: { type: string }
+            displayName: { type: string }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time, nullable: true }
+        parts: { type: integer }
+        size: { type: integer, description: Bytes stored, after compression and encryption }
+        tables: { type: integer }
+        rows: { type: integer }
+        files: { type: integer, description: Attachments from storage outside the database }
+        missing: { type: integer, description: Attachments that could not be read and are not in the backup }
+        error: { type: string, x-optional: true }
+        deletedAt: { type: string, format: date-time, nullable: true, description: When retention deleted the backup's files }
+    BackupSettings:
+      type: object
+      description: An empty target turns backups off
+      properties:
+        target: { $ref: "#/components/schemas/BackupTarget" }
+        schedule: { $ref: "#/components/schemas/BackupSchedule" }
+        hour: { type: integer, description: 0 to 23 (UTC) }
+        keep: { type: integer, description: 1 to 1000; defaults to 14 }
+        passphrase: { type: string, nullable: true, description: "At least 16 characters. Leave out to keep the saved one. Backups cannot be restored without it" }
     StorageMigration:
       type: object
       properties:
@@ -4802,6 +4881,7 @@ components:
         s3: { $ref: "#/components/schemas/S3Settings" }
         localStorage: { $ref: "#/components/schemas/LocalStorageSettings" }
         sharepoint: { $ref: "#/components/schemas/SharePointSettings" }
+        backup: { $ref: "#/components/schemas/BackupSettings" }
         smtp:
           type: object
           description: An empty host turns email off

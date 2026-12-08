@@ -47,3 +47,31 @@ func New(t testing.TB) *pgxpool.Pool {
 	}
 	return pool
 }
+
+// Empty returns a pool bound to a fresh schema without migrations, and the
+// schema's name. The schema is dropped when the test ends.
+func Empty(t testing.TB) (*pgxpool.Pool, string) {
+	t.Helper()
+	url := os.Getenv("PROWIKI_TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("PROWIKI_TEST_DATABASE_URL not set")
+	}
+	b := make([]byte, 6)
+	if _, err := rand.Read(b); err != nil {
+		t.Fatal(err)
+	}
+	schema := "test_" + hex.EncodeToString(b)
+	ctx := context.Background()
+	pool, err := db.Open(ctx, url, schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "CREATE SCHEMA "+pgx.Identifier{schema}.Sanitize()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), "DROP SCHEMA "+pgx.Identifier{schema}.Sanitize()+" CASCADE")
+		pool.Close()
+	})
+	return pool, schema
+}

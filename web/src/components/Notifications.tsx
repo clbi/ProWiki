@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import clsx from 'clsx'
-import { AlarmClock, AtSign, Bell, CircleArrowRight, Pencil, MessageSquare, Settings, UserCheck } from 'lucide-react'
+import { AlarmClock, AtSign, Bell, CircleArrowRight, DatabaseBackup, Pencil, MessageSquare, Settings, UserCheck } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api, type AppNotification, type NotificationKind } from '../lib/api'
 
@@ -19,6 +19,7 @@ const kindIcon: Record<NotificationKind, typeof Bell> = {
   created: Bell,
   updated: Pencil,
   reminder: AlarmClock,
+  backup: DatabaseBackup,
 }
 
 function timeAgo(iso: string) {

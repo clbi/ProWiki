@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -91,6 +92,16 @@ type Config struct {
 	SharePointClientID     string
 	SharePointClientSecret string
 	SharePointProvider     string
+
+	// Backup* configure encrypted backups. BackupTarget is the storage
+	// backend they go to (local, s3 or sharepoint); empty turns them off.
+	// BackupSchedule is daily or a weekday such as sunday, BackupHour the
+	// hour (UTC) they start and BackupKeep how many are kept.
+	BackupTarget     string
+	BackupSchedule   string
+	BackupHour       int
+	BackupKeep       int
+	BackupPassphrase string
 
 	// API keys for the assistant's model providers. Bedrock uses the AWS
 	// credential chain instead.
@@ -195,6 +206,9 @@ func load(getenv func(string) string) (Config, error) {
 	if err := loadAttachments(&c, getenv); err != nil {
 		return c, err
 	}
+	if err := loadBackup(&c, getenv); err != nil {
+		return c, err
+	}
 	c.SecretKey = getenv("PROWIKI_SECRET_KEY")
 	c.AnthropicAPIKey = valueOr(getenv("PROWIKI_ANTHROPIC_API_KEY"), getenv("ANTHROPIC_API_KEY"))
 	c.OpenAIAPIKey = valueOr(getenv("PROWIKI_OPENAI_API_KEY"), getenv("OPENAI_API_KEY"))
@@ -210,6 +224,37 @@ func load(getenv func(string) string) (Config, error) {
 		return c, fmt.Errorf("PROWIKI_DATABASE_SCHEMA must contain only lowercase letters, digits and underscores")
 	}
 	return c, nil
+}
+
+// BackupSchedules are the accepted backup schedules: daily or one weekday.
+var BackupSchedules = []string{"daily", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"}
+
+func loadBackup(c *Config, getenv func(string) string) error {
+	c.BackupTarget = strings.ToLower(strings.TrimSpace(getenv("PROWIKI_BACKUP_TARGET")))
+	switch c.BackupTarget {
+	case "", "local", "s3", "sharepoint":
+	default:
+		return fmt.Errorf("PROWIKI_BACKUP_TARGET must be local, s3 or sharepoint")
+	}
+	c.BackupSchedule = strings.ToLower(strings.TrimSpace(valueOr(getenv("PROWIKI_BACKUP_SCHEDULE"), "daily")))
+	if !slices.Contains(BackupSchedules, c.BackupSchedule) {
+		return fmt.Errorf("PROWIKI_BACKUP_SCHEDULE must be daily or a weekday such as sunday")
+	}
+	hour, err := strconv.Atoi(valueOr(getenv("PROWIKI_BACKUP_HOUR"), "2"))
+	if err != nil || hour < 0 || hour > 23 {
+		return fmt.Errorf("PROWIKI_BACKUP_HOUR must be 0 to 23")
+	}
+	c.BackupHour = hour
+	keep, err := strconv.Atoi(valueOr(getenv("PROWIKI_BACKUP_KEEP"), "14"))
+	if err != nil || keep < 1 || keep > 1000 {
+		return fmt.Errorf("PROWIKI_BACKUP_KEEP must be 1 to 1000")
+	}
+	c.BackupKeep = keep
+	c.BackupPassphrase = getenv("PROWIKI_BACKUP_PASSPHRASE")
+	if c.BackupTarget != "" && len(c.BackupPassphrase) < 16 {
+		return fmt.Errorf("PROWIKI_BACKUP_PASSPHRASE of at least 16 characters is required when PROWIKI_BACKUP_TARGET is set")
+	}
+	return nil
 }
 
 func valueOr(v, def string) string {

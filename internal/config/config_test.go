@@ -168,3 +168,28 @@ func TestLoadBranding(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadBackup(t *testing.T) {
+	c, err := load(env(map[string]string{"PROWIKI_DATABASE_URL": "x"}))
+	if err != nil || c.BackupTarget != "" || c.BackupSchedule != "daily" || c.BackupHour != 2 || c.BackupKeep != 14 {
+		t.Fatalf("defaults: %v %+v", err, c)
+	}
+	c, err = load(env(map[string]string{"PROWIKI_DATABASE_URL": "x", "PROWIKI_BACKUP_TARGET": "S3", "PROWIKI_BACKUP_SCHEDULE": "Sunday",
+		"PROWIKI_BACKUP_HOUR": "23", "PROWIKI_BACKUP_KEEP": "30", "PROWIKI_BACKUP_PASSPHRASE": "sixteen chars ok"}))
+	if err != nil || c.BackupTarget != "s3" || c.BackupSchedule != "sunday" || c.BackupHour != 23 || c.BackupKeep != 30 {
+		t.Fatalf("set: %v %+v", err, c)
+	}
+	for _, m := range []map[string]string{
+		{"PROWIKI_BACKUP_TARGET": "ftp", "PROWIKI_BACKUP_PASSPHRASE": "sixteen chars ok"},
+		{"PROWIKI_BACKUP_TARGET": "local"},
+		{"PROWIKI_BACKUP_TARGET": "local", "PROWIKI_BACKUP_PASSPHRASE": "too short"},
+		{"PROWIKI_BACKUP_SCHEDULE": "hourly"},
+		{"PROWIKI_BACKUP_HOUR": "24"},
+		{"PROWIKI_BACKUP_KEEP": "0"},
+	} {
+		m["PROWIKI_DATABASE_URL"] = "x"
+		if _, err := load(env(m)); err == nil {
+			t.Errorf("%v: expected error", m)
+		}
+	}
+}

@@ -14,6 +14,7 @@ import (
 	"github.com/clbi/prowiki/internal/ai"
 	"github.com/clbi/prowiki/internal/attachments"
 	"github.com/clbi/prowiki/internal/auth"
+	"github.com/clbi/prowiki/internal/backup"
 	"github.com/clbi/prowiki/internal/collab"
 	"github.com/clbi/prowiki/internal/graphsync"
 	"github.com/clbi/prowiki/internal/httpx"
@@ -95,6 +96,9 @@ type Deps struct {
 	// Storage picks the attachment backend from System. Without System,
 	// Attachments is used as given.
 	Storage *storage.Files
+	// Backups makes encrypted backups; nil builds one that runs backups
+	// started in the app until they finish.
+	Backups *backup.Service
 }
 
 type api struct {
@@ -104,6 +108,7 @@ type api struct {
 	baseURL            string
 	emailEnabledStatic bool           // used when sys is static
 	storage            *storage.Files // nil when sys is static
+	backupSvc          *backup.Service
 	attachments        attachments.Service
 	version            string
 	newProvider        ProviderFactory
@@ -178,7 +183,7 @@ func New(d Deps) http.Handler {
 			d.Storage = &storage.Files{Sys: d.System, Log: d.Log}
 		}
 		a := &api{log: d.Log, pool: d.Pool, sys: sys, baseURL: strings.TrimSuffix(d.BaseURL, "/"),
-			emailEnabledStatic: d.EmailEnabled && d.System == nil, storage: d.Storage, attachments: d.Attachments, version: d.Version,
+			emailEnabledStatic: d.EmailEnabled && d.System == nil, storage: d.Storage, backupSvc: d.Backups, attachments: d.Attachments, version: d.Version,
 			newProvider: d.AIProvider, mux: mux, mailer: d.Mailer,
 			graphSync: d.GraphSync, importer: &importer.Service{Pool: d.Pool, Log: d.Log, AllowPrivate: d.WebhookAllowPrivate}}
 		a.identityRoutes(mux)

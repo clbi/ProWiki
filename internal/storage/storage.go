@@ -67,6 +67,24 @@ func (f *Files) Service(maxSize int64) attachments.Service {
 	return svc
 }
 
+// Store returns the client for backend b (local, s3 or sharepoint) with
+// the settings in effect, or an error when b is not set up.
+func (f *Files) Store(b string) (attachments.Store, error) {
+	if b == attachments.BackendDB || !attachments.ValidBackend(b) {
+		return nil, fmt.Errorf("%w: %q is not a file storage", identity.ErrInvalid, b)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	st, err := f.cached(f.Sys.Current(), b)
+	if err != nil {
+		return nil, err
+	}
+	if st == nil {
+		return nil, fmt.Errorf("%w: %s", attachments.ErrNotConfigured, b)
+	}
+	return st, nil
+}
+
 // cached returns the client for backend b, or nil when b has no settings.
 func (f *Files) cached(v sysconfig.Values, b string) (attachments.Store, error) {
 	switch b {
