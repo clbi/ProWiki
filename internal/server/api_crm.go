@@ -2,7 +2,11 @@ package server
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
@@ -11,6 +15,8 @@ import (
 	"github.com/clbi/prowiki/internal/crm"
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/httpx"
+	"github.com/clbi/prowiki/internal/identity"
+	"github.com/clbi/prowiki/internal/items"
 	"github.com/clbi/prowiki/internal/spaces"
 )
 
@@ -35,6 +41,9 @@ func (a *api) crmRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/spaces/{key}/crm/contacts/{id}", a.handleCRMGetContact)
 	mux.HandleFunc("PATCH /api/v1/spaces/{key}/crm/contacts/{id}", a.handleCRMSaveContact)
 	mux.HandleFunc("DELETE /api/v1/spaces/{key}/crm/contacts/{id}", a.handleCRMDeleteContact)
+	mux.HandleFunc("GET /api/v1/spaces/{key}/crm/contacts/{id}/erasure", a.handleCRMPreviewErasure)
+	mux.HandleFunc("POST /api/v1/spaces/{key}/crm/contacts/{id}/erasure", a.handleCRMEraseContact)
+	mux.HandleFunc("GET /api/v1/spaces/{key}/crm/erasures", a.handleCRMListErasures)
 
 	mux.HandleFunc("GET /api/v1/spaces/{key}/crm/deals", a.handleCRMListDeals)
 	mux.HandleFunc("POST /api/v1/spaces/{key}/crm/deals", a.handleCRMSaveDeal)
@@ -250,6 +259,103 @@ func (a *api) handleCRMSaveContact(w http.ResponseWriter, r *http.Request) {
 
 func (a *api) handleCRMDeleteContact(w http.ResponseWriter, r *http.Request) {
 	a.crmDelete(w, r, authz.CRMDelete, crm.DeleteContact)
+}
+
+// handleCRMPreviewErasure says what erasing a contact would remove.
+func (a *api) handleCRMPreviewErasure(w http.ResponseWriter, r *http.Request) {
+	_, sp, ok := a.loadCRM(w, r, authz.CRMErase)
+	if !ok {
+		return
+	}
+	counts, err := crm.PreviewErasure(r.Context(), a.pool, sp.ID, r.PathValue("id"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, counts)
+}
+
+// handleCRMEraseContact erases a contact's personal data under a case
+// reference. When the request is tracked as an item, such as a data
+// subject request in a PIMS space, the caller must be able to edit it, and
+// it gets a comment saying what was erased (without naming the person).
+func (a *api) handleCRMEraseContact(w http.ResponseWriter, r *http.Request) {
+	p, sp, ok := a.loadCRM(w, r, authz.CRMErase)
+	if !ok {
+		return
+	}
+	var in struct {
+		CaseReference string `json:"caseReference"`
+		RequestItem   string `json:"requestItem"`
+	}
+	if !httpx.DecodeJSON(w, r, &in) {
+		return
+	}
+	var e crm.Erasure
+	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) error {
+		var req *items.Opened
+		if key := strings.ToUpper(strings.TrimSpace(in.RequestItem)); key != "" {
+			o, err := items.As(p).Open(r.Context(), tx, key)
+			if errors.Is(err, identity.ErrNotFound) {
+				return fmt.Errorf("%w: request item %s not found", identity.ErrInvalid, key)
+			}
+			if err != nil {
+				return err
+			}
+			if !o.CanEdit() {
+				return fmt.Errorf("%w: you cannot edit %s", authz.ErrDenied, key)
+			}
+			req = &o
+		}
+		input := crm.ErasureInput{CaseReference: in.CaseReference}
+		if req != nil {
+			input.RequestItemID = req.Item.ID
+		}
+		var err error
+		if e, err = crm.EraseContact(r.Context(), tx, sp.ID, r.PathValue("id"), input, p.User.ID); err != nil {
+			return err
+		}
+		if req == nil {
+			return nil
+		}
+		_, err = req.Comment(r.Context(), tx, erasureComment(sp.Key, e))
+		return err
+	}); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, e)
+}
+
+// erasureComment is the note left on the request item. It names the case
+// and the counts, never the person.
+func erasureComment(spaceKey string, e crm.Erasure) json.RawMessage {
+	lines := []string{
+		fmt.Sprintf("Personal data erased from the CRM in %s (case %s).", spaceKey, e.CaseReference),
+		fmt.Sprintf("The contact was deleted with %d activities only about them. %d links from deals and shared activities were removed, "+
+			"%d texts had the name, email or phone blanked and %d audit entries were redacted.",
+			e.ActivitiesDeleted, e.LinksRemoved, e.TextsScrubbed, e.AuditEntriesRedacted),
+	}
+	var paras []any
+	for _, l := range lines {
+		paras = append(paras, map[string]any{"type": "paragraph", "content": []any{map[string]any{"type": "text", "text": l}}})
+	}
+	b, _ := json.Marshal(map[string]any{"type": "doc", "content": paras})
+	return b
+}
+
+// handleCRMListErasures lists the space's erasures for its admins.
+func (a *api) handleCRMListErasures(w http.ResponseWriter, r *http.Request) {
+	_, sp, ok := a.loadCRM(w, r, authz.CRMErase)
+	if !ok {
+		return
+	}
+	list, err := crm.ListErasures(r.Context(), a.pool, sp.ID)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"erasures": nonNil(list)})
 }
 
 func (a *api) handleCRMListDeals(w http.ResponseWriter, r *http.Request) {

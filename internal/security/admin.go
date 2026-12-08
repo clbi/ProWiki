@@ -55,6 +55,7 @@ var adminActions = map[string]adminAction{
 	"support_mailbox.delete":      {SeverityLow, "Support mailbox removed"},
 	"import.start":                {SeverityLow, "Import started"},
 	"storage.migrate":             {SeverityMedium, "Attachments moved to another storage"},
+	"crm.contact.erase":           {SeverityMedium, "Personal data erased from a CRM space"},
 }
 
 // IsAdminAction reports whether an audit action goes to the security log.

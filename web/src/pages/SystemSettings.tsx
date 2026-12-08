@@ -1,9 +1,10 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { type FormEvent, type ReactNode, useState } from 'react'
 import { Button, ErrorText, Input, Select } from '../components/ui'
 import { api } from '../lib/api'
 import { defaultAppName, defaultLogo, logoTypes, maxLogoBytes, readAsDataURL } from '../lib/branding'
+import { spaceTypesQuery } from '../lib/spaces'
 import type {
   IdentityProvider,
   IdentityProviderInput,
@@ -168,8 +169,11 @@ function Appearance({ s }: { s: Settings }) {
 
 function General({ s }: { s: Settings }) {
   const save = useSaveSystemSettings()
+  const qc = useQueryClient()
+  const types = useQuery(spaceTypesQuery)
   const [defaultRole, setRole] = useState(s.defaultRole)
   const [members, setMembers] = useState(s.membersCanCreateSpaces)
+  const [disabledTypes, setDisabledTypes] = useState(s.disabledSpaceTypes)
   const [hours, setHours] = useState(String(Math.round((s.sessionTtlMinutes / 60) * 100) / 100))
   const [maxMb, setMaxMb] = useState(String(s.attachmentMaxMb))
   const [digest, setDigest] = useState(String(s.digestHour))
@@ -181,11 +185,17 @@ function General({ s }: { s: Settings }) {
     const patch: Patch = {}
     if (!lock('defaultRole')) patch.defaultRole = defaultRole
     if (!lock('membersCanCreateSpaces')) patch.membersCanCreateSpaces = members
+    if (!lock('disabledSpaceTypes')) patch.disabledSpaceTypes = disabledTypes
     if (!lock('sessionTtlMinutes')) patch.sessionTtlMinutes = Math.round(Number(hours) * 60)
     if (!lock('attachmentMaxMb')) patch.attachmentMaxMb = Number(maxMb)
     if (!lock('digestHour')) patch.digestHour = Number(digest)
     setSaved(false)
-    save.mutate(patch, { onSuccess: () => setSaved(true) })
+    save.mutate(patch, {
+      onSuccess: () => {
+        setSaved(true)
+        qc.invalidateQueries({ queryKey: spaceTypesQuery.queryKey })
+      },
+    })
   }
 
   return (
@@ -215,6 +225,28 @@ function General({ s }: { s: Settings }) {
           <Locked s={s} name="membersCanCreateSpaces" />
         </span>
       </label>
+      <fieldset className="mt-4">
+        <legend className="text-sm font-medium">
+          Space types users can create
+          <Locked s={s} name="disabledSpaceTypes" />
+        </legend>
+        <p className="mt-1 text-xs text-slate-500">
+          Turned-off types are hidden when users create a space. Superadmins can still create them, and existing spaces keep working.
+        </p>
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          {types.data?.map((t) => (
+            <label key={t.key} className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={!disabledTypes.includes(t.key)}
+                disabled={lock('disabledSpaceTypes')}
+                onChange={(e) => setDisabledTypes((d) => (e.target.checked ? d.filter((k) => k !== t.key) : [...d, t.key]))}
+              />
+              {t.name}
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <div className="mt-4 flex items-center gap-3">
         <Button type="submit" disabled={save.isPending}>
           Save

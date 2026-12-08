@@ -54,7 +54,7 @@ Feature: CRM access
       | role   | can                                                                |
       | viewer | read organizations, contacts, deals and activities                 |
       | editor | also add and change records, move deals and plan or log activities |
-      | admin  | also delete records and change the pipeline stages                 |
+      | admin  | also delete records, change the pipeline stages and erase personal data |
 
   @CRM-011
   Scenario: Leaving closes at once
@@ -197,4 +197,56 @@ Feature: CRM through the assistant and MCP
   Scenario: Role checked on every call
     Given I am removed from the CRM space while my MCP client is connected
     Then the next CRM tool call is refused
+```
+
+## Right to erasure
+
+```gherkin
+Feature: Erasing a contact's personal data
+  So that we can answer a request to be forgotten (GDPR Art. 17)
+
+  @CRM-085
+  Scenario: Only space admins erase
+    Given I am an editor in the CRM space SALES
+    Then I cannot erase a contact or read the erasure log
+
+  @CRM-086
+  Scenario: Erasing a contact
+    Given the contact "Lena Ek" with an activity only about her, a deal and a shared activity on that deal
+    When a space admin erases her under the case reference "DSR-1"
+    Then the contact and the activity only about her are deleted
+    And the deal and the shared activity no longer link to her
+    And the deal keeps its value, stage and status
+    And her full name, email and phone are replaced with "[erased]" in the space's titles, subjects and notes
+
+  @CRM-087
+  Scenario: Preview before erasing
+    When a space admin starts erasing a contact
+    Then they see how many activities go, links are removed, texts are blanked and audit entries are redacted
+    And they must give a case reference and type the contact's name to confirm
+
+  @CRM-088
+  Scenario: The audit history is redacted
+    When a contact is erased
+    Then the space's CRM audit entries no longer hold her name, email, phone or other values about her
+    And who changed what and when stays
+    And the audit log still refuses changes outside an erasure
+
+  @CRM-089
+  Scenario: The erasure is logged without personal data
+    When a contact is erased
+    Then the Erasures tab lists who erased, when, the case reference and the counts
+    And the audit log and the security log record the erasure without naming the person
+
+  @CRM-090
+  Scenario: Linked to the data subject request
+    Given the data subject request PIMS-12 that I can edit
+    When I erase a contact with the request item PIMS-12
+    Then PIMS-12 gets a comment about the erasure that does not name the person
+    Given a request item I cannot see or edit
+    Then the erasure is refused
+
+  @CRM-091
+  Scenario: Not through MCP
+    Then erasing personal data is not available through MCP or the assistant
 ```

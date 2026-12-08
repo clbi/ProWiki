@@ -337,6 +337,7 @@ keys under **AI settings**), without a restart:
 | Logo (PNG, JPEG, GIF, WebP or SVG, at most 512 KB) | `PROWIKI_LOGO_FILE` (path to the image file) |
 | Role of new users | `PROWIKI_DEFAULT_ROLE` |
 | Members can create spaces | `PROWIKI_MEMBERS_CAN_CREATE_SPACES` |
+| Space types users can create | `PROWIKI_DISABLED_SPACE_TYPES` |
 | Session length | `PROWIKI_SESSION_TTL` |
 | Largest attachment | `PROWIKI_ATTACHMENT_MAX_MB` |
 | Daily digest hour | `PROWIKI_DIGEST_HOUR` |

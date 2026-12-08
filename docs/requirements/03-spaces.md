@@ -46,6 +46,15 @@ Feature: Create a space
   Scenario: The type only sets the starting point
     Given a space of type "Team"
     Then a space admin can add any item type, workflow or feature to it afterwards
+
+  @SPACE-005
+  Scenario: A superadmin turns off space types
+    Given a superadmin turned off the "Support" type in the system settings
+    When a member creates a space
+    Then "Support" is not offered and creating a Support space is refused
+    But a superadmin can still create a Support space
+    And existing Support spaces keep working
+    And a type added to the registry later can be turned off the same way
 ```
 
 ## Members and roles
