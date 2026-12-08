@@ -73,6 +73,7 @@ export type Attachment = {
   spaceId: string
   pageId: string | null
   itemId: string | null
+  controlId?: string
   filename: string
   /** Detected from the content */
   contentType: string
@@ -217,6 +218,11 @@ export type Control = {
   /** Recurring test items are scheduled */
   testsScheduled: boolean
   evidence: string
+  evidenceFrequencyMonths: number | null
+  lastEvidenceAt: string | null
+  nextEvidenceDue: string | null
+  /** The due date has passed */
+  evidenceOverdue: boolean
   requirements: RequirementRef[]
   links: ControlLink[]
   updatedAt: string
@@ -232,6 +238,10 @@ export type ControlInput = {
   testFrequencyMonths?: number | null
   lastTestedAt?: string | null
   evidence?: string
+  /** Months between evidence collections; the owner is reminded when evidence is due */
+  evidenceFrequencyMonths?: number | null
+  /** When evidence was last collected. Attaching a file or linking an evidence item sets it to today */
+  lastEvidenceAt?: string | null
   requirementIds?: string[]
   /** Create recurring test items every testFrequencyMonths */
   scheduleTests?: boolean
@@ -659,6 +669,15 @@ export type InboundWebhookInput = {
   name: string
   enabled?: boolean
   mapping: WebhookMapping
+}
+
+export type IpBlock = {
+  ip: string
+  reason: string
+  /** Set by a security alert */
+  automatic: boolean
+  createdAt: string
+  blockedUntil: string
 }
 
 export type Item = {
@@ -1332,6 +1351,35 @@ export type SecurityEvent = {
   details: Record<string, unknown>
 }
 
+export type SecurityOverview = {
+  range: '24h' | '7d' | '30d'
+  bucketMinutes: number
+  buckets: {
+    start: string
+    /** Events by category */
+    counts: Record<string, number>
+  }[]
+  /** Addresses with most suspicious events in the range */
+  topAddresses: {
+    ip: string
+    count: number
+    lastSeen: string
+    events: string[]
+    blocked: boolean
+  }[]
+  blocks: IpBlock[]
+  /** Alert settings; change them with PUT /admin/system-settings */
+  alerts: {
+    /** Suspicious events from one address that raise an alert; 0 is off */
+    threshold: number
+    windowMinutes: number
+    autoBlock: boolean
+    blockMinutes: number
+    /** Settings fixed by an environment variable */
+    locked: Record<string, string>
+  }
+}
+
 export type SecuritySeverity = 'info' | 'low' | 'medium' | 'high'
 
 /** A SharePoint or OneDrive library reached with an Entra app registration (Sites.Selected or Sites.ReadWrite.All). Empty siteUrl and driveId remove the backend */
@@ -1575,6 +1623,14 @@ export type SystemSettingsPatch = {
   digestHour: number
   /** Turning it off needs an identity provider */
   localAccounts: boolean
+  /** Suspicious events from one address that alert superadmins, 0 (off) to 10000 */
+  securityAlertThreshold: number
+  /** 1 to 1440 */
+  securityAlertWindowMinutes: number
+  /** Block an address automatically when it raises an alert */
+  securityAutoBlock: boolean
+  /** How long automatic blocks last */
+  securityBlockMinutes: number
   attachmentStorage: StorageBackend
   s3: S3Settings
   localStorage: LocalStorageSettings

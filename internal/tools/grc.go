@@ -149,16 +149,17 @@ var grcTools = []Tool{
 		Description: "Adds a control to a space's control catalog. requirements are framework requirements the control meets, " +
 			"written framework:ref such as iso27001:A.5.15.",
 		Schema: object(map[string]any{
-			"space":               str("Space key."),
-			"ref":                 str("Control reference, such as AC-01."),
-			"title":               str("Title."),
-			"description":         str("Optional description."),
-			"owner":               str("Optional owner: an email address, a name or \"me\"."),
-			"status":              enum("Status (default planned).", "planned", "in_progress", "implemented", "not_applicable"),
-			"effectiveness":       enum("Optional effectiveness.", "", "effective", "partially_effective", "ineffective"),
-			"testFrequencyMonths": integer("Optional months between control tests.", 1, 60),
-			"evidence":            str("Optional evidence notes."),
-			"requirements":        strList("Optional requirements, as framework:ref."),
+			"space":                   str("Space key."),
+			"ref":                     str("Control reference, such as AC-01."),
+			"title":                   str("Title."),
+			"description":             str("Optional description."),
+			"owner":                   str("Optional owner: an email address, a name or \"me\"."),
+			"status":                  enum("Status (default planned).", "planned", "in_progress", "implemented", "not_applicable"),
+			"effectiveness":           enum("Optional effectiveness.", "", "effective", "partially_effective", "ineffective"),
+			"testFrequencyMonths":     integer("Optional months between control tests.", 1, 60),
+			"evidenceFrequencyMonths": integer("Optional months between evidence collections; the owner is reminded when evidence is due.", 1, 60),
+			"evidence":                str("Optional evidence notes."),
+			"requirements":            strList("Optional requirements, as framework:ref."),
 		}, "space", "ref", "title"),
 		Run: createControl,
 	},
@@ -167,21 +168,23 @@ var grcTools = []Tool{
 		Title: "Update control",
 		Write: true,
 		Description: "Changes a control. Only the fields you pass change. Use it to record a test (lastTestedAt and effectiveness), " +
-			"update status or evidence, or map requirements (addRequirements and removeRequirements, as framework:ref).",
+			"record collected evidence (lastEvidenceAt), set intervals, update status or evidence notes, or map requirements (addRequirements and removeRequirements, as framework:ref).",
 		Schema: object(map[string]any{
-			"control":             str("Control id, or its reference together with space."),
-			"space":               str("Space key, needed when control is a reference."),
-			"ref":                 str("New reference."),
-			"title":               str("New title."),
-			"description":         str("New description."),
-			"owner":               str("Owner: an email address, a name, \"me\", or empty to clear."),
-			"status":              enum("Status.", "planned", "in_progress", "implemented", "not_applicable"),
-			"effectiveness":       enum("Effectiveness; empty clears.", "", "effective", "partially_effective", "ineffective"),
-			"testFrequencyMonths": integer("Months between control tests; 0 clears.", 0, 60),
-			"lastTestedAt":        str("Date of the last test, YYYY-MM-DD, or empty to clear."),
-			"evidence":            str("Evidence notes (replaces the old ones)."),
-			"addRequirements":     strList("Requirements to map, as framework:ref."),
-			"removeRequirements":  strList("Requirements to unmap, as framework:ref."),
+			"control":                 str("Control id, or its reference together with space."),
+			"space":                   str("Space key, needed when control is a reference."),
+			"ref":                     str("New reference."),
+			"title":                   str("New title."),
+			"description":             str("New description."),
+			"owner":                   str("Owner: an email address, a name, \"me\", or empty to clear."),
+			"status":                  enum("Status.", "planned", "in_progress", "implemented", "not_applicable"),
+			"effectiveness":           enum("Effectiveness; empty clears.", "", "effective", "partially_effective", "ineffective"),
+			"testFrequencyMonths":     integer("Months between control tests; 0 clears.", 0, 60),
+			"lastTestedAt":            str("Date of the last test, YYYY-MM-DD, or empty to clear."),
+			"evidenceFrequencyMonths": integer("Months between evidence collections; 0 clears.", 0, 60),
+			"lastEvidenceAt":          str("Date evidence was last collected, YYYY-MM-DD, or empty to clear. Linking an evidence item sets it to today."),
+			"evidence":                str("Evidence notes (replaces the old ones)."),
+			"addRequirements":         strList("Requirements to map, as framework:ref."),
+			"removeRequirements":      strList("Requirements to unmap, as framework:ref."),
 		}, "control"),
 		Run: updateControl,
 	},
@@ -503,20 +506,22 @@ func getControl(ctx context.Context, env Env, args json.RawMessage) (any, error)
 }
 
 type controlArgs struct {
-	Control             string   `json:"control"`
-	Space               string   `json:"space"`
-	Ref                 *string  `json:"ref"`
-	Title               *string  `json:"title"`
-	Description         *string  `json:"description"`
-	Owner               *string  `json:"owner"`
-	Status              *string  `json:"status"`
-	Effectiveness       *string  `json:"effectiveness"`
-	TestFrequencyMonths *int     `json:"testFrequencyMonths"`
-	LastTestedAt        *string  `json:"lastTestedAt"`
-	Evidence            *string  `json:"evidence"`
-	Requirements        []string `json:"requirements"`
-	AddRequirements     []string `json:"addRequirements"`
-	RemoveRequirements  []string `json:"removeRequirements"`
+	Control                 string   `json:"control"`
+	Space                   string   `json:"space"`
+	Ref                     *string  `json:"ref"`
+	Title                   *string  `json:"title"`
+	Description             *string  `json:"description"`
+	Owner                   *string  `json:"owner"`
+	Status                  *string  `json:"status"`
+	Effectiveness           *string  `json:"effectiveness"`
+	TestFrequencyMonths     *int     `json:"testFrequencyMonths"`
+	LastTestedAt            *string  `json:"lastTestedAt"`
+	EvidenceFrequencyMonths *int     `json:"evidenceFrequencyMonths"`
+	LastEvidenceAt          *string  `json:"lastEvidenceAt"`
+	Evidence                *string  `json:"evidence"`
+	Requirements            []string `json:"requirements"`
+	AddRequirements         []string `json:"addRequirements"`
+	RemoveRequirements      []string `json:"removeRequirements"`
 }
 
 func (a controlArgs) apply(ctx context.Context, env Env, in map[string]any) error {
@@ -526,18 +531,22 @@ func (a controlArgs) apply(ctx context.Context, env Env, in map[string]any) erro
 			in[name] = *v
 		}
 	}
-	if a.LastTestedAt != nil {
-		if *a.LastTestedAt == "" {
-			in["lastTestedAt"] = nil
-		} else {
-			in["lastTestedAt"] = *a.LastTestedAt
+	for name, v := range map[string]*string{"lastTestedAt": a.LastTestedAt, "lastEvidenceAt": a.LastEvidenceAt} {
+		if v != nil {
+			if *v == "" {
+				in[name] = nil
+			} else {
+				in[name] = *v
+			}
 		}
 	}
-	if a.TestFrequencyMonths != nil {
-		if *a.TestFrequencyMonths == 0 {
-			in["testFrequencyMonths"] = nil
-		} else {
-			in["testFrequencyMonths"] = *a.TestFrequencyMonths
+	for name, v := range map[string]*int{"testFrequencyMonths": a.TestFrequencyMonths, "evidenceFrequencyMonths": a.EvidenceFrequencyMonths} {
+		if v != nil {
+			if *v == 0 {
+				in[name] = nil
+			} else {
+				in[name] = *v
+			}
 		}
 	}
 	if a.Owner != nil {

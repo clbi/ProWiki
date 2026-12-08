@@ -77,7 +77,7 @@ Feature: Control catalogue
     Given C-01 is tested every 3 months and was last tested 4 months ago
     Then C-01 is flagged "test overdue" in red
     And an implemented control with a test frequency that was never tested is also overdue
-    And "Test overdue" filters the list to such controls
+    And "Test or evidence overdue" filters the list to such controls
 
   @CTRL-026
   Scenario: Cross-space list and export
@@ -104,6 +104,41 @@ Feature: Scheduled control tests
     Then the control's last-tested date is set to the completion date (never moved backwards)
     And a test result on the task updates the control's effectiveness
     And the next due date follows from the frequency
+```
+
+## Evidence reminders
+
+```gherkin
+Feature: Evidence reminders for controls
+
+  @CTRL-050
+  Scenario: Evidence interval
+    Given C-01 needs evidence every 3 months and evidence was last collected on 2026-08-01
+    Then the next evidence is due 2026-11-01
+    And after that date C-01 is flagged "evidence overdue" in red in the control catalog
+    And an implemented control with an evidence interval and no evidence yet is also overdue
+    And controls that are not applicable are never overdue
+
+  @CTRL-051
+  Scenario: Collecting evidence starts a new interval
+    When an editor attaches a file to C-01 under "Evidence files", or links an evidence item
+    Then the last evidence date becomes today and the next due date moves one interval ahead
+    And editors can also set the last evidence date by hand
+    And viewers can list and download evidence files but not upload them
+
+  @CTRL-052
+  Scenario: The owner is reminded
+    Given C-01 has an owner and an evidence interval
+    Then the owner gets a reminder notification 14 days before evidence is due, and another once it is overdue
+    And an implemented control with no evidence yet gives one reminder
+    And each reminder is sent once per due date
+    And the reminder is emailed by the owner's notification settings when email is set up in system settings
+
+  @CTRL-053
+  Scenario: Evidence in the annual wheel and compliance overview
+    Then each due evidence date shows in the annual wheel under "Control evidence", linking to the control
+    And overdue evidence is red in the wheel
+    And the compliance overview counts controls with overdue evidence per framework
 ```
 
 ## Statement of Applicability

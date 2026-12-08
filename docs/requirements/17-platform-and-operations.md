@@ -40,13 +40,75 @@ Feature: Audit log
 ## Security log
 
 ```gherkin
-Feature: Security log
+Feature: Security log and alerts
+  Superadmins see suspicious activity and security-relevant changes under
+  Administration > Security. Suspicious input is logged, not blocked, and
+  passwords, tokens and other secrets are never logged.
 
-  @SEC-001 @in-progress
+  @SEC-001
   Scenario: Security events are logged
-    # Being built in a parallel pull request. Update this scenario when it lands.
-    Then sign-ins, failed sign-ins, sign-outs, password changes, token creation and revocation,
-      and role changes are recorded in a security log that superadmins can read
+    Then sign-ins, failed and rate-limited sign-ins, SSO failures, invalid or read-only token use,
+      password resets, denied API requests, and changes to users, roles, groups, space members,
+      denied groups, restrictions, tokens, OAuth grants, CRM access and settings
+      are recorded in a security log that only superadmins can read
+
+  @SEC-002
+  Scenario Outline: Suspicious requests are logged
+    When someone sends "<request>"
+    Then the security log records "<event>" with the client address and, when signed in, the user
+    Examples:
+      | request                                        | event                  |
+      | GET /../../etc/passwd                          | request.path_traversal |
+      | GET /.env                                      | request.probe          |
+      | a search for <script>alert(1)</script>         | input.xss              |
+      | a field containing ' OR '1'='1                 | input.sqli             |
+      | a JSON body that does not parse                | request.malformed      |
+
+  @SEC-003
+  Scenario Outline: Suspicious uploads are logged
+    When someone uploads "<file>" to a page, an item or a support mailbox
+    Then the security log records "<event>" and the file is still stored
+    Examples:
+      | file                               | event                   |
+      | a Windows or Linux executable      | upload.executable       |
+      | invoice.pdf.exe                    | upload.double_extension |
+      | report.pdf holding HTML            | upload.type_mismatch    |
+      | an SVG with onload or <script>     | upload.active_content   |
+
+  @SEC-004
+  Scenario: Browse and filter the log
+    Given I am a superadmin
+    When I open Administration > Security
+    Then I can filter the log by category, minimum severity, address, time and free text
+    And open an entry to see its details
+
+  @SEC-005
+  Scenario: Security view with a timeline
+    Given I am a superadmin
+    When I open Administration > Security
+    Then I see events over the last 24 hours, 7 days or 30 days as stacked bars by category
+    And clicking a bar shows that period's events in the log
+    And I see the addresses with most suspicious events and the blocked addresses
+
+  @SEC-006
+  Scenario: Alert on many suspicious events from one address
+    Given the alert threshold is 20 events in 10 minutes
+    When one address causes 20 attacks, odd uploads or failed sign-ins within 10 minutes
+    Then every superadmin gets a security notification, and an email by their notification settings
+    And the alert is in the security log
+    And the same address raises no new alert within the window
+
+  @SEC-007
+  Scenario: Block addresses
+    Given automatic blocking is on with 60 minute blocks
+    When an address raises an alert
+    Then requests from it are refused for 60 minutes, except from signed-in superadmins
+    And a superadmin can block an address by hand for a number of hours and lift any block
+    And private, loopback and the superadmin's own addresses cannot be blocked
+
+  @SEC-008
+  Scenario: Retention
+    Then security log entries older than a year are deleted
 ```
 
 ## Mobile and accessibility

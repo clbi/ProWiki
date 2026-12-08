@@ -20,6 +20,7 @@ import (
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/importer"
 	"github.com/clbi/prowiki/internal/scim"
+	"github.com/clbi/prowiki/internal/security"
 	"github.com/clbi/prowiki/internal/storage"
 	"github.com/clbi/prowiki/internal/support"
 	"github.com/clbi/prowiki/internal/sysconfig"
@@ -55,8 +56,11 @@ type Deps struct {
 	Pool     *pgxpool.Pool // nil disables database-backed API routes (tests)
 	Auth     Auth          // nil disables authentication (tests)
 	Frontend http.Handler
-	Version  string
-	Build    Build
+	// Blocklist refuses blocked client addresses; security alerts share it
+	// to apply new blocks at once. Created when nil.
+	Blocklist *security.Blocklist
+	Version   string
+	Build     Build
 	// MembersCanCreateSpaces lets users with the member role create spaces.
 	MembersCanCreateSpaces bool
 	// BaseURL is the public URL, used to show webhook addresses.
@@ -120,6 +124,7 @@ type api struct {
 	support            *support.Service
 	collab             *collab.Hub
 	mux                http.Handler // for tools, which call the API in-process
+	blocks             *security.Blocklist
 }
 
 // emailEnabled reports whether notification and invite email can be sent.
@@ -172,6 +177,10 @@ func New(d Deps) http.Handler {
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "no such endpoint")
 	})
 	var oauth, scimHandler http.Handler
+	blocks := d.Blocklist
+	if blocks == nil && d.Pool != nil {
+		blocks = &security.Blocklist{DB: d.Pool}
+	}
 	if d.Pool != nil {
 		sys := d.System
 		if sys == nil {
@@ -184,7 +193,7 @@ func New(d Deps) http.Handler {
 		}
 		a := &api{log: d.Log, pool: d.Pool, sys: sys, baseURL: strings.TrimSuffix(d.BaseURL, "/"),
 			emailEnabledStatic: d.EmailEnabled && d.System == nil, storage: d.Storage, backupSvc: d.Backups, attachments: d.Attachments, version: d.Version,
-			newProvider: d.AIProvider, mux: mux, mailer: d.Mailer,
+			newProvider: d.AIProvider, mux: mux, mailer: d.Mailer, blocks: blocks,
 			graphSync: d.GraphSync, importer: &importer.Service{Pool: d.Pool, Log: d.Log, AllowPrivate: d.WebhookAllowPrivate}}
 		a.identityRoutes(mux)
 		a.trackers = d.Trackers
@@ -246,9 +255,12 @@ func New(d Deps) http.Handler {
 	mux.Handle("/", d.Frontend)
 
 	var root, inner http.Handler = mux, mux
+	var guard middleware = func(h http.Handler) http.Handler { return h }
 	if d.Pool != nil {
-		// Inside authentication, so suspicious requests are logged with who sent them.
-		inner = inspectRequests(d.Pool, d.Log)(mux)
+		// Inside authentication, so suspicious requests are logged with who
+		// sent them and superadmins pass address blocks.
+		guard = func(h http.Handler) http.Handler { return blockAddresses(blocks)(inspectRequests(d.Pool, d.Log)(h)) }
+		inner = guard(mux)
 		root = inner
 	}
 	if d.Auth != nil {
@@ -256,7 +268,7 @@ func New(d Deps) http.Handler {
 		root = d.Auth.Middleware(inner)
 	}
 	if oauth != nil {
-		oauth, scimHandler = inspectRequests(d.Pool, d.Log)(oauth), inspectRequests(d.Pool, d.Log)(scimHandler)
+		oauth, scimHandler = guard(oauth), guard(scimHandler)
 		// OAuth endpoints for MCP clients take no session or bearer token.
 		authed := root
 		root = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -1,0 +1,62 @@
+# ProWiki on one Ubuntu server: PostgreSQL, ProWiki and Caddy (HTTPS with an
+# automatic Let's Encrypt certificate). Settings live in .env next to this file
+# (copy .env.example). Guide: docs/ubuntu.md.
+#
+# Data lives under ./data: postgres/ (database), attachments/ (files) and
+# caddy/ (certificates). backup.sh backs up the first two.
+
+name: prowiki
+
+services:
+  postgres:
+    image: postgres:${POSTGRES_VERSION:-16}-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: prowiki
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: prowiki
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U prowiki -d prowiki"]
+      interval: 5s
+      retries: 20
+    # No published port: only ProWiki on the internal network reaches it.
+
+  prowiki:
+    image: ghcr.io/clbi/prowiki:${PROWIKI_VERSION:-main}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PROWIKI_DATABASE_URL: postgres://prowiki:${POSTGRES_PASSWORD}@postgres:5432/prowiki?sslmode=disable
+      PROWIKI_SECRET_KEY: ${PROWIKI_SECRET_KEY:?set PROWIKI_SECRET_KEY in .env}
+      PROWIKI_BASE_URL: https://${PROWIKI_DOMAIN:?set PROWIKI_DOMAIN in .env}
+      PROWIKI_BOOTSTRAP_ADMIN_EMAIL: ${PROWIKI_BOOTSTRAP_ADMIN_EMAIL:-}
+      PROWIKI_LOG_FORMAT: json
+      PROWIKI_STORAGE_DIR: /data/attachments
+      PROWIKI_ATTACHMENT_STORAGE: ${PROWIKI_ATTACHMENT_STORAGE:-local}
+    # More PROWIKI_* settings (SMTP, Entra ID, AI keys): put them in prowiki.env.
+    env_file:
+      - path: prowiki.env
+        required: false
+    volumes:
+      - ./data/attachments:/data/attachments
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - prowiki
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      PROWIKI_DOMAIN: ${PROWIKI_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data/caddy/data:/data
+      - ./data/caddy/config:/config

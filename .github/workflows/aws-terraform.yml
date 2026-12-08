@@ -1,0 +1,33 @@
+name: AWS Terraform
+
+# Checks formatting and validates the AWS configuration in deploy/aws.
+# Deploys nothing and needs no AWS credentials.
+
+on:
+  pull_request:
+    paths:
+      - "deploy/aws/**"
+      - ".github/workflows/aws-*.yml"
+  push:
+    branches: [main]
+    paths:
+      - "deploy/aws/**"
+      - ".github/workflows/aws-*.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  terraform:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: deploy/aws
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.12"
+      - run: terraform fmt -check -diff -recursive
+      - run: terraform init -backend=false -input=false
+      - run: terraform validate

@@ -1,0 +1,81 @@
+name: Deploy to Azure
+
+# Deploys deploy/azure/main.bicep after each new image from main, or on
+# demand. Signs in to Azure with OIDC (federated credential from
+# deploy/azure/bootstrap.bicep): no client secret is stored in GitHub.
+# Skips when the repository variable AZURE_CLIENT_ID is not set.
+#
+# Repository variables (Settings > Secrets and variables > Actions > Variables):
+#   AZURE_CLIENT_ID         deployClientId output of bootstrap.bicep
+#   AZURE_TENANT_ID         tenant id
+#   AZURE_SUBSCRIPTION_ID   subscription id
+#   AZURE_RESOURCE_GROUP    resource group, e.g. rg-prowiki-prod
+#   AZURE_ENVIRONMENT       optional, default prod (uses deploy/azure/<env>.bicepparam
+#                           and the GitHub environment azure-<env>)
+# Never print secrets here: Actions logs are public.
+# Guide: docs/azure.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Image tag to deploy (default sha-<commit of this run>)"
+        required: false
+  workflow_run:
+    workflows: ["Release image"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: azure-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      vars.AZURE_CLIENT_ID != '' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-latest
+    environment: azure-${{ vars.AZURE_ENVIRONMENT || 'prod' }}
+    env:
+      ENV_NAME: ${{ vars.AZURE_ENVIRONMENT || 'prod' }}
+      RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.COMMIT }}
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Deploy
+        id: deploy
+        env:
+          PROWIKI_IMAGE_TAG: ${{ inputs.image_tag || format('sha-{0}', env.COMMIT) }}
+        run: |
+          echo "Deploying ghcr.io/clbi/prowiki:$PROWIKI_IMAGE_TAG to $RESOURCE_GROUP"
+          az bicep install
+          url=$(az deployment group create \
+            --resource-group "$RESOURCE_GROUP" \
+            --name "prowiki-${GITHUB_RUN_ID}" \
+            --parameters "deploy/azure/${ENV_NAME}.bicepparam" \
+            --query properties.outputs.url.value --output tsv)
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Deployed to $url" >> "$GITHUB_STEP_SUMMARY"
+      - name: Check health
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS "$URL/readyz"; then exit 0; fi
+            sleep 10
+          done
+          echo "::error::$URL/readyz did not answer"
+          exit 1

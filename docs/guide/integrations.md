@@ -17,6 +17,8 @@ Space admins add rules under **Settings > Automation**. A rule has:
 
 ## GitLab
 
+For a step-by-step walkthrough with screenshots (in Swedish), see [Flytta ärenden automatiskt från Git](git-koppling.md).
+
 Product managers work on stories in ProWiki while developers stay in GitLab. Connect them under
 **Settings > GitLab**:
 

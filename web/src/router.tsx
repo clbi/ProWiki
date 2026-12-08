@@ -187,9 +187,11 @@ const faqRoute = createRoute({
 const spaceControlsRoute = createRoute({
   getParentRoute: () => spaceRoute,
   path: 'controls',
+  validateSearch: (s: Record<string, unknown>): { control?: string } => ({ control: typeof s.control === 'string' && s.control ? s.control : undefined }),
   component: function SpaceControlsRoute() {
     const { key } = spaceRoute.useParams()
-    return <SpaceControls key={key} spaceKey={key} />
+    const { control } = spaceControlsRoute.useSearch()
+    return <SpaceControls key={key} spaceKey={key} initial={control} />
   },
 })
 const soaRoute = createRoute({
@@ -364,7 +366,15 @@ const crmContactRoute = createRoute({
 const crmActivitiesRoute = createRoute({ getParentRoute: () => crmRoute, path: 'activities', component: CrmActivities })
 const crmStagesRoute = createRoute({ getParentRoute: () => crmRoute, path: 'stages', component: CrmStages })
 const crmErasuresRoute = createRoute({ getParentRoute: () => crmRoute, path: 'erasures', component: CrmErasures })
-const securityLogRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/security', component: SecurityLog })
+const securityLogRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/settings/security',
+  validateSearch: (s: Record<string, unknown>): { ip?: string } => ({ ip: typeof s.ip === 'string' ? s.ip : undefined }),
+  component: function SecurityRoute() {
+    const { ip } = securityLogRoute.useSearch()
+    return <SecurityLog key={ip ?? ''} initialIp={ip ?? ''} />
+  },
+})
 
 export const routeTree = rootRoute.addChildren([loginRoute, setPasswordRoute, forgotPasswordRoute, oauthAuthorizeRoute, appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, risksRoute, controlsRoute, wheelRoute, timelineRoute, searchRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, registerRoute, faqRoute, contractsRoute, crmRoute.addChildren([crmPipelineRoute, crmDealsRoute, crmDealRoute, crmOrgsRoute, crmOrgRoute, crmContactsRoute, crmContactRoute, crmActivitiesRoute, crmStagesRoute, crmErasuresRoute]), spaceControlsRoute, soaRoute, recurringRoute, spaceTimelineRoute, settingsRoute]), tokensRoute, aiSettingsRoute, systemSettingsRoute, notificationSettingsRoute, usersRoute, importRoute, accountRoute, reportRoute, securityLogRoute])])
 

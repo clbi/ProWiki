@@ -266,7 +266,27 @@ replica turn on session affinity (sticky sessions) for the Ingress, or people
 on different replicas edit the page separately and the second save gets a
 conflict message.
 
-### Azure Container Apps, AWS App Runner, Fly.io and similar
+### Azure Container Apps
+
+[`deploy/azure/`](../deploy/azure/) has Bicep templates for Container Apps,
+PostgreSQL Flexible Server, Key Vault, Azure Files and Log Analytics, and
+`.github/workflows/azure-deploy.yml` deploys them on every merge to `main`.
+Step-by-step guide (Swedish), including a cost estimate: [azure.md](azure.md).
+
+### AWS (ECS Fargate)
+
+[`deploy/aws/`](../deploy/aws/) has Terraform for ECS on Fargate, RDS for
+PostgreSQL, Secrets Manager, S3 and an Application Load Balancer with ACM, and
+`.github/workflows/aws-deploy.yml` rolls out every new image from `main`.
+Step-by-step guide (Swedish), including a cost estimate: [aws.md](aws.md).
+
+### One Ubuntu server
+
+[`deploy/ubuntu/`](../deploy/ubuntu/) runs PostgreSQL, ProWiki and Caddy
+(automatic HTTPS) with Docker Compose, with a nightly backup script. Guide
+(Swedish): [ubuntu.md](ubuntu.md).
+
+### AWS App Runner and similar
 
 Use the image, set the environment variables as secrets, expose port 8080 and
 use `/readyz` as the health check.
@@ -342,6 +362,7 @@ keys under **AI settings**), without a restart:
 | Largest attachment | `PROWIKI_ATTACHMENT_MAX_MB` |
 | Daily digest hour | `PROWIKI_DIGEST_HOUR` |
 | Email and password sign-in | `PROWIKI_LOCAL_ACCOUNTS` |
+| Security alerts and automatic blocking (shown in the security view) | `PROWIKI_SECURITY_ALERT_THRESHOLD`, `PROWIKI_SECURITY_ALERT_WINDOW_MINUTES`, `PROWIKI_SECURITY_AUTO_BLOCK`, `PROWIKI_SECURITY_BLOCK_MINUTES` |
 | Identity providers (Entra ID, Keycloak, other OIDC), including Graph group sync | `PROWIKI_OIDC_*`; providers set there are read-only in the app, others can be added beside them |
 | Email (SMTP) | `PROWIKI_SMTP_*` (locked when `PROWIKI_SMTP_HOST` is set) |
 | Where new attachments go | `PROWIKI_ATTACHMENT_STORAGE` |
