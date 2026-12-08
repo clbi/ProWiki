@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/clbi/prowiki/internal/auth"
+	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/controls"
 	"github.com/clbi/prowiki/internal/identity"
+	"github.com/clbi/prowiki/internal/recurrences"
 	"github.com/clbi/prowiki/internal/risks"
 	"github.com/clbi/prowiki/internal/spaces"
 	"github.com/jackc/pgx/v5"
@@ -255,11 +257,17 @@ var grcTools = []Tool{
 }
 
 func getRiskMatrix(ctx context.Context, env Env, args json.RawMessage) (any, error) {
-	var out map[string]any
-	if err := env.call(ctx, http.MethodGet, "/risk-matrix", nil, &out); err != nil {
+	if _, err := principal(ctx); err != nil {
 		return nil, err
 	}
-	return out["matrix"], nil
+	var m risks.Matrix
+	if err := env.read(func(db identity.DB) (err error) {
+		m, err = risks.GetMatrix(ctx, db)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	return asMap(m), nil
 }
 
 func assessRisk(ctx context.Context, env Env, args json.RawMessage) (any, error) {
@@ -356,15 +364,19 @@ func riskResult(env Env, key string, r map[string]any) map[string]any {
 }
 
 func listFrameworks(ctx context.Context, env Env, args json.RawMessage) (any, error) {
-	var out struct {
-		Frameworks []map[string]any `json:"frameworks"`
-	}
-	if err := env.call(ctx, http.MethodGet, "/frameworks", nil, &out); err != nil {
+	if _, err := principal(ctx); err != nil {
 		return nil, err
 	}
-	list := make([]map[string]any, 0, len(out.Frameworks))
-	for _, f := range out.Frameworks {
-		list = append(list, pick(f, "key", "name", "version", "description", "requirementCount"))
+	var fws []controls.Framework
+	if err := env.read(func(db identity.DB) (err error) {
+		fws, err = controls.Frameworks(ctx, db)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	list := make([]map[string]any, 0, len(fws))
+	for _, f := range fws {
+		list = append(list, pick(asMap(f), "key", "name", "version", "description", "requirementCount"))
 	}
 	return map[string]any{"frameworks": prune(list)}, nil
 }
@@ -399,15 +411,19 @@ func searchRequirements(ctx context.Context, env Env, args json.RawMessage) (any
 }
 
 func findRequirements(ctx context.Context, env Env, q, framework string) ([]requirementRef, error) {
-	v := url.Values{"q": {strings.TrimSpace(q)}}
-	if framework != "" {
-		v.Set("framework", strings.TrimSpace(framework))
+	if _, err := principal(ctx); err != nil {
+		return nil, err
 	}
-	var out struct {
-		Requirements []requirementRef `json:"requirements"`
+	var found any
+	if err := env.read(func(db identity.DB) (err error) {
+		found, err = controls.SearchRequirements(ctx, db, strings.TrimSpace(q), strings.TrimSpace(framework), 50)
+		return err
+	}); err != nil {
+		return nil, err
 	}
-	err := env.call(ctx, http.MethodGet, "/requirements?"+v.Encode(), nil, &out)
-	return out.Requirements, err
+	var out []requirementRef
+	err := json.Unmarshal(mustJSON(found), &out)
+	return out, err
 }
 
 // requirementID resolves "framework:ref" to a requirement id.
@@ -444,16 +460,11 @@ func controlID(ctx context.Context, env Env, control, space string) (string, err
 	if strings.TrimSpace(space) == "" {
 		return "", argErr("pass space together with a control reference, or use the control id")
 	}
-	var out struct {
-		Controls []struct {
-			ID  string `json:"id"`
-			Ref string `json:"ref"`
-		} `json:"controls"`
-	}
-	if err := env.call(ctx, http.MethodGet, "/spaces/"+esc(space)+"/controls", nil, &out); err != nil {
+	list, _, err := spaceControls(ctx, env, space)
+	if err != nil {
 		return "", err
 	}
-	for _, c := range out.Controls {
+	for _, c := range list {
 		if strings.EqualFold(c.Ref, control) {
 			return c.ID, nil
 		}
@@ -768,11 +779,19 @@ func setApplicability(ctx context.Context, env Env, args json.RawMessage) (any, 
 }
 
 func complianceOverview(ctx context.Context, env Env, args json.RawMessage) (any, error) {
-	var out map[string]any
-	if err := env.call(ctx, http.MethodGet, "/compliance", nil, &out); err != nil {
+	p, err := principal(ctx)
+	if err != nil {
 		return nil, err
 	}
-	return prune(out), nil
+	var list any
+	if err := env.read(func(db identity.DB) (err error) {
+		cond, args := authz.SpaceFilter(p, "s", 0)
+		list, err = controls.Overview(ctx, db, cond+" AND "+authz.ActiveSpace("s"), args)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	return prune(asMap(map[string]any{"postures": list})), nil
 }
 
 func listPendingApprovals(ctx context.Context, env Env, args json.RawMessage) (any, error) {
@@ -871,13 +890,26 @@ func listRecurrences(ctx context.Context, env Env, args json.RawMessage) (any, e
 	if err := required("space", a.Space); err != nil {
 		return nil, err
 	}
-	var out struct {
-		Recurrences []map[string]any `json:"recurrences"`
-	}
-	if err := env.call(ctx, http.MethodGet, "/spaces/"+esc(a.Space)+"/recurrences", nil, &out); err != nil {
+	p, err := principal(ctx)
+	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"recurrences": prune(out.Recurrences)}, nil
+	var list any
+	if err := env.read(func(db identity.DB) error {
+		s, err := spaces.As(p).Open(ctx, db, strings.TrimSpace(a.Space))
+		if err != nil {
+			return err
+		}
+		list, err = recurrences.List(ctx, db, s.ID, today())
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	out := asMap(map[string]any{"recurrences": list})
+	if out["recurrences"] == nil {
+		out["recurrences"] = []any{}
+	}
+	return prune(out), nil
 }
 
 func createRecurrence(ctx context.Context, env Env, args json.RawMessage) (any, error) {
@@ -960,4 +992,27 @@ func (e Env) controlAfterWrite(ctx context.Context, p auth.Principal, id string,
 		return nil, err
 	}
 	return controlResult(e, asMap(c)), nil
+}
+
+// spaceControls lists the controls in the space with key, with links the
+// caller may not see left out, and whether the caller may edit them.
+func spaceControls(ctx context.Context, env Env, key string) ([]controls.Control, bool, error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	var list []controls.Control
+	var canEdit bool
+	err = env.read(func(db identity.DB) error {
+		s, err := spaces.As(p).Open(ctx, db, strings.TrimSpace(key))
+		if err != nil {
+			return err
+		}
+		canEdit = s.Require(authz.EditContent) == nil
+		if list, err = controls.List(ctx, db, s.ID); err != nil {
+			return err
+		}
+		return controls.As(p).VisibleLinks(ctx, db, list)
+	})
+	return list, canEdit, err
 }

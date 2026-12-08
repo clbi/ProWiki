@@ -3,19 +3,24 @@ package tools
 import (
 	"context"
 	"encoding/json"
-	"net/http"
+	"fmt"
 	"net/url"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/clbi/prowiki/internal/authz"
+	"github.com/clbi/prowiki/internal/crm"
+	"github.com/clbi/prowiki/internal/identity"
+	"github.com/clbi/prowiki/internal/spaces"
 )
 
 // CRM tools. The CRM lives in CRM spaces, and every tool works in one of
 // them (the space argument, optional when the user reaches only one). A
 // user in no CRM space sees none of these tools, someone who is only a
-// viewer only the read tools, and the API checks the role in the space
-// again on every call.
+// viewer only the read tools, and every call checks the role in the space
+// again (spaces.Opened.RequireCRM) before it reaches package crm.
 
 const crmNote = " CRM data is only for people with CRM access; do not copy it into wiki pages or items unless asked."
 
@@ -199,7 +204,16 @@ func inCRMSpace(run func(ctx context.Context, env Env, args json.RawMessage) (an
 		if err != nil {
 			return nil, err
 		}
-		env.crmBase = "/spaces/" + esc(key) + "/crm"
+		p, err := principal(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if err := env.read(func(db identity.DB) (err error) {
+			env.crm, err = spaces.As(p).Open(ctx, db, key)
+			return err
+		}); err != nil {
+			return nil, err
+		}
 		return run(ctx, env, args)
 	}
 }
@@ -207,14 +221,12 @@ func inCRMSpace(run func(ctx context.Context, env Env, args json.RawMessage) (an
 // crmSpace returns the key of the CRM space to work in: the one named, or
 // the only CRM space the user reaches.
 func crmSpace(ctx context.Context, env Env, key string) (string, error) {
-	var out struct {
-		Spaces []struct{ Key, Type string } `json:"spaces"`
-	}
-	if err := env.call(ctx, http.MethodGet, "/spaces", nil, &out); err != nil {
+	list, err := visibleSpaces(ctx, env)
+	if err != nil {
 		return "", err
 	}
 	var keys []string
-	for _, s := range out.Spaces {
+	for _, s := range list {
 		if s.Type != authz.CRMSpaceType {
 			continue
 		}
@@ -237,24 +249,66 @@ func crmSpace(ctx context.Context, env Env, key string) (string, error) {
 }
 
 func crmPipeline(ctx context.Context, env Env, args json.RawMessage) (any, error) {
-	var out struct {
-		Stages []map[string]any `json:"stages"`
-	}
-	if err := env.call(ctx, http.MethodGet, env.crmBase+"/stages", nil, &out); err != nil {
+	stages, err := crmRead(env, authz.CRMView, func(db identity.DB, spaceID string) (any, error) {
+		return crm.ListStages(ctx, db, spaceID)
+	})
+	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"stages": out.Stages}, nil
+	return map[string]any{"stages": stages}, nil
 }
 
-func crmList(ctx context.Context, env Env, path, field string, v url.Values) ([]map[string]any, error) {
-	if len(v) > 0 {
-		path += "?" + v.Encode()
-	}
-	var out map[string][]map[string]any
-	if err := env.call(ctx, http.MethodGet, path, nil, &out); err != nil {
+// crmList lists organizations, contacts, deals or activities with the
+// filters in v (q, organization, contact, deal, stage, status, owner, open).
+func crmList(ctx context.Context, env Env, collection string, v url.Values) ([]map[string]any, error) {
+	p, err := principal(ctx)
+	if err != nil {
 		return nil, err
 	}
-	list := out[field]
+	owner := v.Get("owner")
+	if owner == "me" {
+		owner = p.User.ID
+	}
+	return crmMaps(crmRead(env, authz.CRMView, func(db identity.DB, spaceID string) (any, error) {
+		switch collection {
+		case "organizations":
+			return crm.ListOrganizations(ctx, db, spaceID, v.Get("q"))
+		case "contacts":
+			return crm.ListContacts(ctx, db, spaceID, v.Get("q"), v.Get("organization"))
+		case "deals":
+			return crm.ListDeals(ctx, db, spaceID, crm.DealFilter{Status: v.Get("status"), StageID: v.Get("stage"),
+				OrganizationID: v.Get("organization"), ContactID: v.Get("contact"), OwnerID: owner, Q: v.Get("q")})
+		case "activities":
+			return crm.ListActivities(ctx, db, spaceID, crm.ActivityFilter{DealID: v.Get("deal"), ContactID: v.Get("contact"),
+				OrganizationID: v.Get("organization"), OwnerID: owner, OpenOnly: v.Get("open") == "true"})
+		}
+		return nil, fmt.Errorf("tools: unknown CRM collection %q", collection)
+	}))
+}
+
+// crmRead runs f on the CRM space after checking that the caller may do
+// action there.
+func crmRead(env Env, action authz.CRMAction, f func(db identity.DB, spaceID string) (any, error)) (any, error) {
+	if err := env.crm.RequireCRM(action); err != nil {
+		return nil, apiError(err)
+	}
+	var out any
+	err := env.read(func(db identity.DB) (err error) {
+		out, err = f(db, env.crm.ID)
+		return err
+	})
+	return out, err
+}
+
+// crmMaps turns a list of CRM records into JSON objects for the model.
+func crmMaps(v any, err error) ([]map[string]any, error) {
+	if err != nil {
+		return nil, err
+	}
+	var list []map[string]any
+	if err := json.Unmarshal(mustJSON(v), &list); err != nil {
+		return nil, err
+	}
 	if list == nil {
 		list = []map[string]any{}
 	}
@@ -267,11 +321,11 @@ func crmRef(ctx context.Context, env Env, kind, value string) (string, error) {
 	if value == "" || isID(value) {
 		return value, nil
 	}
-	path, field := env.crmBase+"/organizations", "organizations"
+	collection := "organizations"
 	if kind == "contact" {
-		path, field = env.crmBase+"/contacts", "contacts"
+		collection = "contacts"
 	}
-	list, err := crmList(ctx, env, path, field, url.Values{"q": {value}})
+	list, err := crmList(ctx, env, collection, url.Values{"q": {value}})
 	if err != nil {
 		return "", err
 	}
@@ -300,14 +354,14 @@ func crmStage(ctx context.Context, env Env, value string) (string, error) {
 	if value == "" || isID(value) {
 		return value, nil
 	}
-	var out struct {
-		Stages []struct{ ID, Name string } `json:"stages"`
-	}
-	if err := env.call(ctx, http.MethodGet, env.crmBase+"/stages", nil, &out); err != nil {
+	out, err := crmRead(env, authz.CRMView, func(db identity.DB, spaceID string) (any, error) {
+		return crm.ListStages(ctx, db, spaceID)
+	})
+	if err != nil {
 		return "", err
 	}
 	names := []string{}
-	for _, s := range out.Stages {
+	for _, s := range out.([]crm.Stage) {
 		if strings.EqualFold(s.Name, value) {
 			return s.ID, nil
 		}
@@ -326,18 +380,14 @@ func crmUser(ctx context.Context, env Env, who string) (string, error) {
 	if strings.EqualFold(who, "me") {
 		return resolveUser(ctx, env, who)
 	}
-	var out struct {
-		Users []struct {
-			ID          string `json:"id"`
-			DisplayName string `json:"displayName"`
-			Email       string `json:"email"`
-		} `json:"users"`
-	}
-	if err := env.call(ctx, http.MethodGet, env.crmBase+"/users", nil, &out); err != nil {
+	out, err := crmRead(env, authz.CRMView, func(db identity.DB, spaceID string) (any, error) {
+		return crm.Users(ctx, db, spaceID)
+	})
+	if err != nil {
 		return "", err
 	}
 	var hits []string
-	for _, u := range out.Users {
+	for _, u := range out.([]crm.UserRef) {
 		if strings.EqualFold(u.Email, who) || strings.EqualFold(u.DisplayName, who) {
 			hits = append(hits, u.ID)
 		}
@@ -360,7 +410,7 @@ func crmListOrganizations(ctx context.Context, env Env, args json.RawMessage) (a
 	if a.Query != "" {
 		v.Set("q", a.Query)
 	}
-	list, err := crmList(ctx, env, env.crmBase+"/organizations", "organizations", v)
+	list, err := crmList(ctx, env, "organizations", v)
 	if err != nil {
 		return nil, err
 	}
@@ -379,19 +429,22 @@ func crmGetOrganization(ctx context.Context, env Env, args json.RawMessage) (any
 	if err != nil {
 		return nil, err
 	}
-	var org map[string]any
-	if err := env.call(ctx, http.MethodGet, env.crmBase+"/organizations/"+esc(id), nil, &org); err != nil {
+	rec, err := crmRead(env, authz.CRMView, func(db identity.DB, spaceID string) (any, error) {
+		return crm.GetOrganization(ctx, db, spaceID, id)
+	})
+	if err != nil {
 		return nil, err
 	}
+	org := asMap(rec)
 	by := url.Values{"organization": {id}}
-	if org["contacts"], err = crmList(ctx, env, env.crmBase+"/contacts", "contacts", by); err != nil {
+	if org["contacts"], err = crmList(ctx, env, "contacts", by); err != nil {
 		return nil, err
 	}
-	if org["deals"], err = crmList(ctx, env, env.crmBase+"/deals", "deals", by); err != nil {
+	if org["deals"], err = crmList(ctx, env, "deals", by); err != nil {
 		return nil, err
 	}
 	by.Set("open", "true")
-	if org["openActivities"], err = crmList(ctx, env, env.crmBase+"/activities", "activities", by); err != nil {
+	if org["openActivities"], err = crmList(ctx, env, "activities", by); err != nil {
 		return nil, err
 	}
 	return prune(org), nil
@@ -413,7 +466,7 @@ func crmListContacts(ctx context.Context, env Env, args json.RawMessage) (any, e
 		}
 		v.Set("organization", id)
 	}
-	list, err := crmList(ctx, env, env.crmBase+"/contacts", "contacts", v)
+	list, err := crmList(ctx, env, "contacts", v)
 	if err != nil {
 		return nil, err
 	}
@@ -439,7 +492,7 @@ func crmListDeals(ctx context.Context, env Env, args json.RawMessage) (any, erro
 	for k, val := range resolved {
 		v.Set(k, val)
 	}
-	list, err := crmList(ctx, env, env.crmBase+"/deals", "deals", v)
+	list, err := crmList(ctx, env, "deals", v)
 	if err != nil {
 		return nil, err
 	}
@@ -483,11 +536,14 @@ func crmGetDeal(ctx context.Context, env Env, args json.RawMessage) (any, error)
 	if err := required("id", a.ID); err != nil {
 		return nil, err
 	}
-	var deal map[string]any
-	if err := env.call(ctx, http.MethodGet, env.crmBase+"/deals/"+esc(a.ID), nil, &deal); err != nil {
+	rec, err := crmRead(env, authz.CRMView, func(db identity.DB, spaceID string) (any, error) {
+		return crm.GetDeal(ctx, db, spaceID, strings.TrimSpace(a.ID))
+	})
+	if err != nil {
 		return nil, err
 	}
-	acts, err := crmList(ctx, env, env.crmBase+"/activities", "activities", url.Values{"deal": {a.ID}})
+	deal := asMap(rec)
+	acts, err := crmList(ctx, env, "activities", url.Values{"deal": {a.ID}})
 	if err != nil {
 		return nil, err
 	}
@@ -517,24 +573,55 @@ func crmListActivities(ctx context.Context, env Env, args json.RawMessage) (any,
 	for k, val := range resolved {
 		v.Set(k, val)
 	}
-	list, err := crmList(ctx, env, env.crmBase+"/activities", "activities", v)
+	list, err := crmList(ctx, env, "activities", v)
 	if err != nil {
 		return nil, err
 	}
 	return map[string]any{"activities": list}, nil
 }
 
-// crmSave creates (POST) or updates (PATCH) a CRM record.
+// crmSave creates a CRM record, or updates the one with id. Only the
+// fields in body change, as with PATCH in the REST API.
 func crmSave(ctx context.Context, env Env, collection, id string, body map[string]any) (any, error) {
-	method, path := http.MethodPost, env.crmBase+"/"+collection
-	if strings.TrimSpace(id) != "" {
-		method, path = http.MethodPatch, path+"/"+esc(id)
-	}
-	var out map[string]any
-	if err := env.call(ctx, method, path, body, &out); err != nil {
+	p, err := principal(ctx)
+	if err != nil {
 		return nil, err
 	}
-	return prune(out), nil
+	if err := env.crm.RequireCRM(authz.CRMEdit); err != nil {
+		return nil, apiError(err)
+	}
+	id = strings.TrimSpace(id)
+	raw := mustJSON(body)
+	var out any
+	err = env.tx(ctx, func(tx pgx.Tx) error {
+		var err error
+		switch collection {
+		case "organizations":
+			out, err = crmSaveAs(ctx, tx, env.crm.ID, id, raw, p.User.ID, crm.SaveOrganization)
+		case "contacts":
+			out, err = crmSaveAs(ctx, tx, env.crm.ID, id, raw, p.User.ID, crm.SaveContact)
+		case "deals":
+			out, err = crmSaveAs(ctx, tx, env.crm.ID, id, raw, p.User.ID, crm.SaveDeal)
+		case "activities":
+			out, err = crmSaveAs(ctx, tx, env.crm.ID, id, raw, p.User.ID, crm.SaveActivity)
+		default:
+			err = fmt.Errorf("tools: unknown CRM collection %q", collection)
+		}
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return prune(asMap(out)), nil
+}
+
+func crmSaveAs[In, Out any](ctx context.Context, tx crm.DB, spaceID, id string, raw []byte, actor string,
+	save func(context.Context, crm.DB, string, string, In, string) (Out, error)) (any, error) {
+	var in In
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return nil, argErr("invalid arguments: %v", err)
+	}
+	return save(ctx, tx, spaceID, id, in, actor)
 }
 
 // setStrings copies the given optional strings into body.

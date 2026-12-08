@@ -29,6 +29,13 @@ query ProWiki from assistants such as GitHub Copilot.
   `internal/server/mcp.go`) as the calling user instead of calling service
   functions directly. That way every tool gets the REST API's permission
   checks, validation and audit logging without a second implementation.
+  (Amended 2026-12-08: most tools now call domain modules directly, which
+  hold the permission checks themselves: items, risks, controls, spaces
+  through `spaces.As(p).Open`, the CRM, frameworks, compliance and
+  recurrence lists. Page writes and comments, page approvals, the annual
+  wheel, SoA changes, recurrence creation and user lookup still go through
+  `apiCaller`, as do exports; move them as their rules move out of the
+  handlers.)
 - The MCP server runs stateless with JSON responses, so it needs no session
   storage and works behind any load balancer.
 - AI settings live in the `app_settings` table (key `ai`), changed by admins.
