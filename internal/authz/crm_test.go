@@ -13,12 +13,12 @@ import (
 // TestCRMMatrix is the CRM permission matrix: each space role against each
 // action.
 func TestCRMMatrix(t *testing.T) {
-	actions := []authz.CRMAction{authz.CRMView, authz.CRMEdit, authz.CRMDelete, authz.CRMPipeline}
+	actions := []authz.CRMAction{authz.CRMView, authz.CRMEdit, authz.CRMDelete, authz.CRMPipeline, authz.CRMErase}
 	want := map[authz.Role][]bool{
-		authz.RoleNone:   {false, false, false, false},
-		authz.RoleViewer: {true, false, false, false},
-		authz.RoleEditor: {true, true, false, false},
-		authz.RoleAdmin:  {true, true, true, true},
+		authz.RoleNone:   {false, false, false, false, false},
+		authz.RoleViewer: {true, false, false, false, false},
+		authz.RoleEditor: {true, true, false, false, false},
+		authz.RoleAdmin:  {true, true, true, true, true},
 	}
 	for role, row := range want {
 		for i, a := range actions {

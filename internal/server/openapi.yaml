@@ -3997,6 +3997,56 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /spaces/{key}/crm/contacts/{id}/erasure:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+      - $ref: "#/components/parameters/CrmId"
+    get:
+      operationId: crmPreviewErasure
+      summary: What erasing a contact would remove, without changing anything (space admins)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CrmErasureCounts" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: crmEraseContact
+      summary: Erase a contact's personal data (GDPR right to erasure, space admins)
+      description: >
+        Deletes the contact and the activities only about them, unlinks them from deals and shared
+        activities (whose values, stages and dates stay), replaces their name, email and phone with
+        [erased] in the space's free text and redacts them from the space's CRM audit history.
+        The erasure is recorded with the case reference and counts, without personal data. With
+        requestItem, the caller must be able to edit that item, which gets a comment about the erasure.
+        This cannot be undone.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CrmErasureInput" } } }
+      responses:
+        "201": { description: Erased, content: { application/json: { schema: { $ref: "#/components/schemas/CrmErasure" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /spaces/{key}/crm/erasures:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+    get:
+      operationId: crmListErasures
+      summary: The space's erasure log, newest first (space admins)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [erasures]
+                properties:
+                  erasures: { type: array, items: { $ref: "#/components/schemas/CrmErasure" } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /spaces/{key}/crm/deals:
     parameters:
       - $ref: "#/components/parameters/SpaceKey"
@@ -5806,6 +5856,43 @@ components:
         notes: { type: string }
         organizationId: { type: string, description: "An organization id, or empty for none" }
         ownerId: { type: string, description: "A user id, or empty for none" }
+
+    CrmErasureInput:
+      type: object
+      required: [caseReference]
+      properties:
+        caseReference: { type: string, description: "Identifies the data subject request, such as a ticket number. Do not name the person." }
+        requestItem: { type: string, description: "Key of the item that tracks the request, such as PIMS-12" }
+
+    CrmErasureCounts:
+      type: object
+      required: [activitiesDeleted, linksRemoved, textsScrubbed, auditEntriesRedacted]
+      properties:
+        activitiesDeleted: { type: integer, description: "Activities only about the contact, deleted with them" }
+        linksRemoved: { type: integer, description: "Deals and shared activities unlinked from the contact" }
+        textsScrubbed: { type: integer, description: "Records whose text had the name, email or phone replaced" }
+        auditEntriesRedacted: { type: integer, description: "Audit entries redacted" }
+
+    CrmErasure:
+      type: object
+      required: [id, caseReference, requestItem, erasedBy, erasedAt, activitiesDeleted, linksRemoved, textsScrubbed, auditEntriesRedacted]
+      properties:
+        id: { type: string, format: uuid }
+        caseReference: { type: string }
+        requestItem:
+          oneOf:
+            - type: object
+              required: [id, key]
+              properties:
+                id: { type: string, format: uuid }
+                key: { type: string }
+            - type: "null"
+        erasedBy: { oneOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
+        erasedAt: { type: string, format: date-time }
+        activitiesDeleted: { type: integer }
+        linksRemoved: { type: integer }
+        textsScrubbed: { type: integer }
+        auditEntriesRedacted: { type: integer }
 
     CrmDealStatus:
       type: string
