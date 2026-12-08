@@ -59,6 +59,7 @@ var adminActions = map[string]adminAction{
 	"backup.succeed":              {SeverityInfo, "Backup finished"},
 	"backup.fail":                 {SeverityHigh, "Backup failed"},
 	"backup.restore":              {SeverityHigh, "Database restored from a backup"},
+	"crm.contact.erase":           {SeverityMedium, "Personal data erased from a CRM space"},
 }
 
 // IsAdminAction reports whether an audit action goes to the security log.

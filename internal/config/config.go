@@ -45,6 +45,8 @@ type Config struct {
 	SessionTTL time.Duration
 	// MembersCanCreateSpaces lets users with the member role create spaces.
 	MembersCanCreateSpaces bool
+	// DisabledSpaceTypes are space types that only superadmins may create.
+	DisabledSpaceTypes []string
 
 	// AppName replaces ProWiki as the name shown in the app.
 	AppName string
@@ -165,6 +167,7 @@ func load(getenv func(string) string) (Config, error) {
 	if c.MembersCanCreateSpaces, err = parseBool(getenv("PROWIKI_MEMBERS_CAN_CREATE_SPACES"), true); err != nil {
 		return c, fmt.Errorf("PROWIKI_MEMBERS_CAN_CREATE_SPACES: %w", err)
 	}
+	c.DisabledSpaceTypes = splitList(getenv("PROWIKI_DISABLED_SPACE_TYPES"))
 	if c.WebhookAllowPrivate, err = parseBool(getenv("PROWIKI_WEBHOOK_ALLOW_PRIVATE"), false); err != nil {
 		return c, fmt.Errorf("PROWIKI_WEBHOOK_ALLOW_PRIVATE: %w", err)
 	}
@@ -262,6 +265,17 @@ func valueOr(v, def string) string {
 		return def
 	}
 	return v
+}
+
+// splitList splits a comma-separated list, dropping empty entries.
+func splitList(v string) []string {
+	var out []string
+	for _, x := range strings.Split(v, ",") {
+		if x = strings.TrimSpace(x); x != "" {
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 func parseBool(v string, def bool) (bool, error) {

@@ -29,7 +29,7 @@ import { CrmSpaceContext, crmKeys, initials, kindIcon, stagesQuery, useCrm, useC
 import { spaceQuery } from '../lib/spaces'
 import { Button, ErrorText, Input, Select } from './ui'
 
-type CrmTab = 'pipeline' | 'deals' | 'organizations' | 'contacts' | 'activities' | 'stages'
+type CrmTab = 'pipeline' | 'deals' | 'organizations' | 'contacts' | 'activities' | 'stages' | 'erasures'
 
 const tabs = [
   { tab: 'pipeline', label: 'Pipeline', to: '/spaces/$key/crm' },
@@ -38,6 +38,7 @@ const tabs = [
   { tab: 'contacts', label: 'Contacts', to: '/spaces/$key/crm/contacts' },
   { tab: 'activities', label: 'Activities', to: '/spaces/$key/crm/activities' },
   { tab: 'stages', label: 'Stages', to: '/spaces/$key/crm/stages', manager: true },
+  { tab: 'erasures', label: 'Erasures', to: '/spaces/$key/crm/erasures', manager: true },
 ] as const satisfies readonly { tab: CrmTab; label: string; to: string; manager?: boolean }[]
 
 /** The CRM's header and tabs inside a CRM space. Without access to the

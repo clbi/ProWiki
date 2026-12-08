@@ -102,6 +102,7 @@ setup, follow the [deployment guide](docs/deployment.md).
 | `PROWIKI_DEFAULT_ROLE` | `member` | Global role for users created at first sign-in (`member` or `guest`). |
 | `PROWIKI_SESSION_TTL` | `8h` | Session lifetime since last activity. |
 | `PROWIKI_MEMBERS_CAN_CREATE_SPACES` | `true` | Let users with the member role create spaces (admins always can). |
+| `PROWIKI_DISABLED_SPACE_TYPES` | | Comma-separated space types (for example `support,crm`) that only superadmins may create. Existing spaces keep working. |
 | `PROWIKI_SMTP_HOST` | (empty) | SMTP server for notification email. Empty turns email off; the in-app inbox still works. |
 | `PROWIKI_SMTP_PORT` | `587` (`465` with `tls`) | SMTP port. |
 | `PROWIKI_SMTP_TLS` | `starttls` | `starttls`, `tls` (implicit TLS) or `none`. |

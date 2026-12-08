@@ -15,6 +15,7 @@ const (
 	Logo                   = "logo"
 	DefaultRole            = "defaultRole"
 	MembersCanCreateSpaces = "membersCanCreateSpaces"
+	DisabledSpaceTypes     = "disabledSpaceTypes"
 	SessionTTL             = "sessionTtlMinutes"
 	AttachmentMax          = "attachmentMaxMb"
 	DigestHour             = "digestHour"
@@ -65,6 +66,7 @@ var settings = []setting{
 		return nil
 	}),
 	value(MembersCanCreateSpaces, "PROWIKI_MEMBERS_CAN_CREATE_SPACES", func(v *Values) *bool { return &v.MembersCanCreateSpaces }, nil),
+	value(DisabledSpaceTypes, "PROWIKI_DISABLED_SPACE_TYPES", func(v *Values) *[]string { return &v.DisabledSpaceTypes }, nil),
 	value(SessionTTL, "PROWIKI_SESSION_TTL", func(v *Values) *int { return &v.SessionTTLMinutes }, between(5, 60*24*90, "sessions must last 5 minutes to 90 days")),
 	value(AttachmentMax, "PROWIKI_ATTACHMENT_MAX_MB", func(v *Values) *int { return &v.AttachmentMaxMB }, between(1, 5120, "the attachment limit must be 1 to 5120 MB")),
 	value(DigestHour, "PROWIKI_DIGEST_HOUR", func(v *Values) *int { return &v.DigestHour }, between(0, 23, "the digest hour must be 0 to 23")),

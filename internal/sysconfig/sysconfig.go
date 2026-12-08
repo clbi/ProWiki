@@ -90,6 +90,9 @@ type Values struct {
 	DefaultRole string `json:"defaultRole"`
 	// MembersCanCreateSpaces lets users with the member role create spaces.
 	MembersCanCreateSpaces bool `json:"membersCanCreateSpaces"`
+	// DisabledSpaceTypes are space type keys that only superadmins may
+	// create. Existing spaces of these types keep working.
+	DisabledSpaceTypes []string `json:"disabledSpaceTypes"`
 	// SessionTTLMinutes is how long a browser session lasts without activity.
 	SessionTTLMinutes int `json:"sessionTtlMinutes"`
 	// AttachmentMaxMB is the largest accepted attachment.
@@ -278,6 +281,7 @@ func FromConfig(cfg config.Config) Values {
 		AppName:                cfg.AppName,
 		DefaultRole:            cfg.DefaultRole,
 		MembersCanCreateSpaces: cfg.MembersCanCreateSpaces,
+		DisabledSpaceTypes:     cfg.DisabledSpaceTypes,
 		SessionTTLMinutes:      int(cfg.SessionTTL / time.Minute),
 		AttachmentMaxMB:        int(cfg.AttachmentMaxBytes >> 20),
 		DigestHour:             cfg.DigestHour,
