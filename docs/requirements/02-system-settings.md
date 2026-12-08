@@ -205,10 +205,13 @@ Feature: Theming and branding
     Then every user sees them in the app shell, on the sign-in page and in the browser tab
     And PROWIKI_APP_NAME and PROWIKI_LOGO_FILE lock them like other system settings
 
-  @SYS-043 @planned
+  @SYS-043
   Scenario: Organisation accent colour
-    # The app ships one calm petrol theme; a configurable accent colour is not built yet.
     Given I am a superadmin
-    When I choose an accent colour
-    Then the app shell, buttons and links use it for every user
+    When I choose an accent colour under Name, logo and colour
+    Then the page previews it before I save
+    And once saved the app shell, buttons, links and highlights take its hue for every user, also on the sign-in page
+    And their lightness stays as in the default theme so text keeps its contrast
+    And very strong colours are toned down and "Use the default colour" brings the petrol theme back
+    And PROWIKI_ACCENT_COLOR (#rrggbb) locks the setting like other system settings
 ```

@@ -14,6 +14,7 @@ import (
 const (
 	AppName                = "appName"
 	Logo                   = "logo"
+	AccentColor            = "accentColor"
 	DefaultRole            = "defaultRole"
 	MembersCanCreateSpaces = "membersCanCreateSpaces"
 	DisabledSpaceTypes     = "disabledSpaceTypes"
@@ -64,6 +65,7 @@ type setting struct {
 var settings = []setting{
 	value(AppName, "PROWIKI_APP_NAME", func(v *Values) *string { return &v.AppName }, validAppName),
 	logo(),
+	value(AccentColor, "PROWIKI_ACCENT_COLOR", func(v *Values) *string { return &v.AccentColor }, validAccentColor),
 	value(DefaultRole, "PROWIKI_DEFAULT_ROLE", func(v *Values) *string { return &v.DefaultRole }, func(r string) error {
 		if r != identity.RoleMember && r != identity.RoleGuest {
 			return invalid("the default role must be member or guest")

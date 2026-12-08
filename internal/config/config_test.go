@@ -153,14 +153,16 @@ func TestLoadBranding(t *testing.T) {
 	if err := os.WriteFile(file, []byte("<svg/>"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	c, err := load(env(map[string]string{"PROWIKI_DATABASE_URL": "x", "PROWIKI_APP_NAME": " Ops Wiki ", "PROWIKI_LOGO_FILE": file}))
-	if err != nil || c.AppName != "Ops Wiki" || c.LogoType != "image/svg+xml" || string(c.Logo) != "<svg/>" {
+	c, err := load(env(map[string]string{"PROWIKI_DATABASE_URL": "x", "PROWIKI_APP_NAME": " Ops Wiki ", "PROWIKI_ACCENT_COLOR": " #2E7D32 ", "PROWIKI_LOGO_FILE": file}))
+	if err != nil || c.AppName != "Ops Wiki" || c.AccentColor != "#2e7d32" || c.LogoType != "image/svg+xml" || string(c.Logo) != "<svg/>" {
 		t.Fatalf("%v %+v", err, c)
 	}
 	for _, bad := range []map[string]string{
 		{"PROWIKI_LOGO_FILE": filepath.Join(dir, "missing.png")},
 		{"PROWIKI_LOGO_FILE": filepath.Join(dir, "logo.txt")},
 		{"PROWIKI_APP_NAME": strings.Repeat("x", 41)},
+		{"PROWIKI_ACCENT_COLOR": "green"},
+		{"PROWIKI_ACCENT_COLOR": "#2e7d3"},
 	} {
 		bad["PROWIKI_DATABASE_URL"] = "x"
 		if _, err := load(env(bad)); err == nil {

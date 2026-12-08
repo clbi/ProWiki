@@ -82,6 +82,8 @@ func (sp SharePoint) Configured() bool { return sp.SiteURL != "" || sp.DriveID !
 type Values struct {
 	// AppName replaces ProWiki as the name shown in the app; see Name.
 	AppName string `json:"appName"`
+	// AccentColor replaces the default petrol accent, as #rrggbb; see Accent.
+	AccentColor string `json:"accentColor"`
 	// Logo is a custom logo image as a data URL; empty shows the default.
 	Logo string `json:"-"`
 
@@ -288,6 +290,7 @@ func Static(v Values) *Store {
 func FromConfig(cfg config.Config) Values {
 	v := Values{
 		AppName:                cfg.AppName,
+		AccentColor:            cfg.AccentColor,
 		DefaultRole:            cfg.DefaultRole,
 		MembersCanCreateSpaces: cfg.MembersCanCreateSpaces,
 		DisabledSpaceTypes:     cfg.DisabledSpaceTypes,

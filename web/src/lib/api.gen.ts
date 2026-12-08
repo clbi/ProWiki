@@ -166,6 +166,8 @@ export type Branding = {
   name: string
   /** Custom logo path; empty shows the default logo */
   logoUrl: string
+  /** Accent colour as #rrggbb; empty shows the default petrol */
+  accentColor: string
 }
 
 export type Classification = '' | 'public' | 'internal' | 'confidential' | 'restricted'
@@ -1519,6 +1521,8 @@ export type SystemSettings = {
   appName: string
   /** Where the custom logo is served; empty when the default logo shows */
   logoUrl: string
+  /** Accent colour as #rrggbb; empty means the default petrol */
+  accentColor: string
   /** Global role of new users */
   defaultRole: 'member' | 'guest'
   membersCanCreateSpaces: boolean
@@ -1609,6 +1613,8 @@ export type SystemSettings = {
 export type SystemSettingsPatch = {
   /** Name shown in the app, at most 40 characters; reset returns to the default */
   appName: string
+  /** Accent colour as #rrggbb; reset returns to the default */
+  accentColor: string
   /** Logo as a base64 data URL (PNG, JPEG, GIF, WebP or SVG, at most 512 KB); empty removes it */
   logo: string
   defaultRole: 'member' | 'guest'

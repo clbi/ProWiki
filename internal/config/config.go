@@ -51,6 +51,8 @@ type Config struct {
 
 	// AppName replaces ProWiki as the name shown in the app.
 	AppName string
+	// AccentColor replaces the default petrol accent, as #rrggbb.
+	AccentColor string
 	// Logo is a custom logo image read from PROWIKI_LOGO_FILE, of LogoType.
 	Logo     []byte
 	LogoType string
@@ -424,6 +426,19 @@ const (
 	MaxLogoBytes     = 512 << 10 // bytes
 )
 
+// ValidAccentColor reports whether c is a #rrggbb colour.
+func ValidAccentColor(c string) bool {
+	if len(c) != 7 || c[0] != '#' {
+		return false
+	}
+	for _, r := range c[1:] {
+		if !strings.ContainsRune("0123456789abcdefABCDEF", r) {
+			return false
+		}
+	}
+	return true
+}
+
 // LogoTypes maps logo file extensions to their content type.
 var LogoTypes = map[string]string{
 	".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
@@ -433,6 +448,10 @@ func loadBranding(c *Config, getenv func(string) string, readFile func(string) (
 	c.AppName = strings.TrimSpace(getenv("PROWIKI_APP_NAME"))
 	if utf8.RuneCountInString(c.AppName) > MaxAppNameLength {
 		return fmt.Errorf("PROWIKI_APP_NAME can be at most %d characters", MaxAppNameLength)
+	}
+	c.AccentColor = strings.ToLower(strings.TrimSpace(getenv("PROWIKI_ACCENT_COLOR")))
+	if c.AccentColor != "" && !ValidAccentColor(c.AccentColor) {
+		return fmt.Errorf("PROWIKI_ACCENT_COLOR must be a colour like #1f6f8b")
 	}
 	file := strings.TrimSpace(getenv("PROWIKI_LOGO_FILE"))
 	if file == "" {

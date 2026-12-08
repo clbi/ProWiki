@@ -121,6 +121,18 @@ func validAppName(n string) error {
 	return nil
 }
 
+// validAccentColor accepts #rrggbb; reset returns to the default colour.
+func validAccentColor(c string) error {
+	if !config.ValidAccentColor(c) {
+		return invalid("the accent colour must look like #1f6f8b")
+	}
+	return nil
+}
+
+// Accent is the accent colour as lower-case #rrggbb, or empty for the
+// default.
+func (v Values) Accent() string { return strings.ToLower(v.AccentColor) }
+
 // logo is the custom logo image, kept as a data URL. Saving an empty
 // value removes it, so the default logo shows again.
 func logo() setting {
