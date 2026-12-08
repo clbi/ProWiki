@@ -171,7 +171,7 @@ func SeedItems(ctx context.Context, db identity.DB, s spaces.Space) error {
 
 // SeedMissingKits gives CRM spaces without a workflow their type's
 // workflow and item types. The migration that turned the global CRM into a
-// CRM space (00037) creates that space in SQL, without them.
+// CRM space (00038) creates that space in SQL, without them.
 func SeedMissingKits(ctx context.Context, pool *pgxpool.Pool) error {
 	ctx = audit.WithActor(ctx, audit.SystemActor)
 	rows, err := pool.Query(ctx, `SELECT id, type FROM spaces s WHERE s.type = $1
