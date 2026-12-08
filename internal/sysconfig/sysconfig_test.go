@@ -47,6 +47,23 @@ func TestPatchJSON(t *testing.T) {
 			t.Errorf("TurnsOff(%s) = %q, want %q", js, got, want)
 		}
 	}
+	cur := sysconfig.Values{S3: sysconfig.S3{Bucket: "b", Endpoint: "https://s3.us-east-1.amazonaws.com", Region: "us-east-1", AccessKeyID: "k"},
+		LocalStorage: sysconfig.LocalStorage{Dir: "/data"}, SharePoint: sysconfig.SharePoint{SiteURL: "https://x", Library: "Docs"}}
+	moves := func(js string) string { return strings.Join(patch(t, js).Relocates(cur), ",") }
+	for js, want := range map[string]string{
+		`{"s3": {"bucket": "b", "accessKeyId": "new"}}`:                                "",
+		`{"s3": {"bucket": "c", "accessKeyId": "k"}}`:                                  "s3",
+		`{"s3": {"bucket": "b", "accessKeyId": "k", "prefix": "p"}}`:                   "s3",
+		`{"localStorage": {"dir": "/data"}}`:                                           "",
+		`{"localStorage": {"dir": "/elsewhere"}}`:                                      "local",
+		`{"sharepoint": {"siteUrl": "https://x", "library": "Docs", "clientId": "c"}}`: "",
+		`{"sharepoint": {"siteUrl": "https://x", "library": "Other"}}`:                 "sharepoint",
+		`{"reset": ["s3"]}`: "s3",
+	} {
+		if got := moves(js); got != want {
+			t.Errorf("Relocates(%s) = %q, want %q", js, got, want)
+		}
+	}
 }
 
 func TestEverySettingHasAnEnvVar(t *testing.T) {

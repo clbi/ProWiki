@@ -91,9 +91,30 @@ func TestAttachmentStorageBackends(t *testing.T) {
 	if v.Storage.Files["local"] != 1 || v.Storage.Files["db"] != 1 {
 		t.Fatalf("counts: %+v", v.Storage.Files)
 	}
-	// The folder holds a file, so its settings stay.
+	// The folder holds a file, so its settings stay, and it cannot point
+	// somewhere else either.
 	if code := root.do("PUT", "/api/v1/admin/system-settings", `{"localStorage":{"dir":""}}`, nil); code != 400 {
 		t.Fatalf("remove folder in use: %d", code)
+	}
+	if code := root.do("PUT", "/api/v1/admin/system-settings", `{"localStorage":{"dir":"`+dir+`-other"}}`, nil); code != 400 {
+		t.Fatalf("move folder in use: %d", code)
+	}
+
+	// Deleting a control removes its evidence files from the folder too.
+	root.do("POST", "/api/v1/spaces", `{"key":"ISMS","name":"ISMS","type":"management-system"}`, nil)
+	var ctl struct{ ID string }
+	if code := root.do("POST", "/api/v1/spaces/ISMS/controls", `{"ref":"C-9","title":"Evidence","status":"implemented"}`, &ctl); code != http.StatusCreated {
+		t.Fatalf("control: %d", code)
+	}
+	code, ev := root.uploadFiles("/api/v1/controls/"+ctl.ID+"/attachments", map[string]string{"evidence.txt": "proof"})
+	if code != http.StatusCreated {
+		t.Fatalf("evidence upload: %d", code)
+	}
+	if code := root.do("DELETE", "/api/v1/controls/"+ctl.ID, "", nil); code != http.StatusNoContent {
+		t.Fatalf("delete control: %d", code)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "attachments", ev[0].ID)); !os.IsNotExist(err) {
+		t.Fatalf("evidence file left on disk: %v", err)
 	}
 
 	// Move everything into the folder, then back into the database.

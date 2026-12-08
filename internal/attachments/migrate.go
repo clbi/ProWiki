@@ -39,8 +39,9 @@ var ErrChanged = errors.New("attachment changed while it was moved")
 
 // Move copies one attachment's content from the backend from to the
 // backend to, checks it against the stored SHA-256, points the row at the
-// new copy and then removes the old one. The row only changes if it still
-// names from, so a file deleted meanwhile leaves no copy behind.
+// new copy once it reads back with the same checksum, and then removes
+// the old one. The row only changes if it still names from, so a file
+// deleted meanwhile leaves no copy behind.
 func (s Service) Move(ctx context.Context, db identity.DB, id, from, to string) error {
 	if from == to {
 		return nil
@@ -76,6 +77,12 @@ func (s Service) Move(ctx context.Context, db identity.DB, id, from, to string) 
 		if err := dst.Put(ctx, objectKey(id), ctype, data); err != nil {
 			return fmt.Errorf("write to %s: %w", to, err)
 		}
+		// Read the new copy back before anything points at it, so a cut
+		// or damaged upload never costs the only good copy.
+		if err := verify(ctx, dst, objectKey(id), sum); err != nil {
+			_ = dst.Delete(ctx, objectKey(id))
+			return fmt.Errorf("check the copy in %s: %w", to, err)
+		}
 	}
 	tag, err := db.Exec(ctx, `UPDATE attachments SET storage = $3, data = $4 WHERE id::text = $1 AND storage = $2`, id, from, to, content)
 	if err == nil && tag.RowsAffected() == 0 {
@@ -92,6 +99,23 @@ func (s Service) Move(ctx context.Context, db identity.DB, id, from, to string) 
 			// A leftover old copy is harmless: no row points at it.
 			_ = src.Delete(ctx, objectKey(id))
 		}
+	}
+	return nil
+}
+
+// verify reads key back from st and compares it with the SHA-256 sum.
+func verify(ctx context.Context, st Store, key, sum string) error {
+	rc, err := st.Get(ctx, key)
+	if err != nil {
+		return err
+	}
+	defer rc.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, rc); err != nil {
+		return err
+	}
+	if hex.EncodeToString(h.Sum(nil)) != sum {
+		return errors.New("it does not match its checksum")
 	}
 	return nil
 }

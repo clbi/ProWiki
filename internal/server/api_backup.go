@@ -3,7 +3,6 @@ package server
 import (
 	"errors"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/clbi/prowiki/internal/backup"
@@ -48,7 +47,7 @@ func backupView(v sysconfig.Values) backupSettingsView {
 		out.Keep = 14
 	}
 	if err := v.BackupProblem(); err != nil {
-		out.Problem = strings.TrimPrefix(err.Error(), sysconfig.ErrInvalid.Error()+": ")
+		out.Problem = sysconfig.Message(err)
 	}
 	return out
 }
@@ -76,7 +75,7 @@ func (a *api) handleStartBackup(w http.ResponseWriter, r *http.Request) {
 	}
 	run, err := a.backups().Start(r.Context(), backup.TriggerManual, p.User.ID)
 	if errors.Is(err, sysconfig.ErrInvalid) {
-		httpx.WriteError(w, http.StatusBadRequest, "invalid", strings.TrimPrefix(err.Error(), sysconfig.ErrInvalid.Error()+": "))
+		httpx.WriteError(w, http.StatusBadRequest, "invalid", sysconfig.Message(err))
 		return
 	}
 	if err != nil {

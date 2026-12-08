@@ -445,6 +445,12 @@ type S3Patch struct {
 // ErrInvalid wraps validation errors; the message is safe to show.
 var ErrInvalid = errors.New("invalid settings")
 
+// Message returns the part of a validation error to show a person,
+// without the ErrInvalid prefix.
+func Message(err error) string {
+	return strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": ")
+}
+
 func invalid(format string, a ...any) error {
 	return fmt.Errorf("%w: "+format, append([]any{ErrInvalid}, a...)...)
 }
@@ -740,7 +746,8 @@ func ValidSharePoint(p SharePointPatch) (SharePoint, error) {
 	return m, nil
 }
 
-func validS3(p S3Patch) (S3, error) {
+// ValidS3 checks S3 settings and fills in the default region and endpoint.
+func ValidS3(p S3Patch) (S3, error) {
 	m := S3{Bucket: strings.TrimSpace(p.Bucket), Endpoint: strings.TrimRight(strings.TrimSpace(p.Endpoint), "/"), Region: strings.TrimSpace(p.Region),
 		AccessKeyID: strings.TrimSpace(p.AccessKeyID), PathStyle: p.PathStyle, Prefix: strings.TrimSpace(p.Prefix)}
 	if m.Bucket == "" {

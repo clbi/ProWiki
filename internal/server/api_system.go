@@ -255,7 +255,7 @@ func (a *api) handleSetSystemSettings(w http.ResponseWriter, r *http.Request) {
 func (a *api) systemSettingsResult(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, sysconfig.ErrInvalid):
-		httpx.WriteError(w, http.StatusBadRequest, "invalid", strings.TrimPrefix(err.Error(), sysconfig.ErrInvalid.Error()+": "))
+		httpx.WriteError(w, http.StatusBadRequest, "invalid", sysconfig.Message(err))
 	case errors.Is(err, sysconfig.ErrNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "no such identity provider")
 	case err != nil:

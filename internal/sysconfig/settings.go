@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/clbi/prowiki/internal/attachments"
 	"github.com/clbi/prowiki/internal/identity"
 )
 
@@ -130,7 +131,7 @@ var settings = []setting{
 			if err := json.Unmarshal(raw, &p); err != nil {
 				return invalid("s3: %s", err.Error())
 			}
-			m, err := validS3(p)
+			m, err := ValidS3(p)
 			if err != nil {
 				return err
 			}
@@ -416,8 +417,8 @@ func (st *stored) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// TurnsOff lists the storage backends (s3, local, sharepoint) whose
-// settings the patch removes, by saving them empty or resetting them.
+// TurnsOff lists the storage backends whose settings the patch removes,
+// by saving them empty or resetting them.
 func (p Patch) TurnsOff() []string {
 	var out []string
 	check := func(backend, name string, empty func(json.RawMessage) bool) {
@@ -429,17 +430,56 @@ func (p Patch) TurnsOff() []string {
 			out = append(out, backend)
 		}
 	}
-	check("s3", Storage, func(raw json.RawMessage) bool {
+	check(attachments.BackendS3, Storage, func(raw json.RawMessage) bool {
 		var x S3Patch
 		return json.Unmarshal(raw, &x) == nil && strings.TrimSpace(x.Bucket) == ""
 	})
-	check("local", LocalStorageSetting, func(raw json.RawMessage) bool {
+	check(attachments.BackendLocal, LocalStorageSetting, func(raw json.RawMessage) bool {
 		var x LocalStoragePatch
 		return json.Unmarshal(raw, &x) == nil && strings.TrimSpace(x.Dir) == ""
 	})
-	check("sharepoint", SharePointSetting, func(raw json.RawMessage) bool {
+	check(attachments.BackendSharePoint, SharePointSetting, func(raw json.RawMessage) bool {
 		var x SharePointPatch
 		return json.Unmarshal(raw, &x) == nil && strings.TrimSpace(x.SiteURL) == "" && strings.TrimSpace(x.DriveID) == ""
 	})
+	return out
+}
+
+// Relocates lists the storage backends whose files the patch would make
+// unreachable: those it turns off and those it points at another place
+// (folder; bucket, endpoint or prefix; site, library, drive or folder).
+// Credentials may change freely.
+func (p Patch) Relocates(cur Values) []string {
+	out := p.TurnsOff()
+	moved := func(backend string, changed bool) {
+		if changed && !slices.Contains(out, backend) {
+			out = append(out, backend)
+		}
+	}
+	if raw, ok := p.Values[Storage]; ok && cur.S3.Bucket != "" {
+		var x S3Patch
+		if json.Unmarshal(raw, &x) == nil {
+			if n, _ := ValidS3(x); n.Bucket != "" {
+				moved(attachments.BackendS3, n.Bucket != cur.S3.Bucket || n.Endpoint != cur.S3.Endpoint || n.Prefix != cur.S3.Prefix)
+			}
+		}
+	}
+	if raw, ok := p.Values[LocalStorageSetting]; ok && cur.LocalStorage.Dir != "" {
+		var x LocalStoragePatch
+		if json.Unmarshal(raw, &x) == nil {
+			if n, _ := validLocal(x); n.Dir != "" {
+				moved(attachments.BackendLocal, n.Dir != cur.LocalStorage.Dir)
+			}
+		}
+	}
+	if raw, ok := p.Values[SharePointSetting]; ok && (cur.SharePoint.SiteURL != "" || cur.SharePoint.DriveID != "") {
+		var x SharePointPatch
+		if json.Unmarshal(raw, &x) == nil {
+			if n, _ := ValidSharePoint(x); n.SiteURL != "" || n.DriveID != "" {
+				c := cur.SharePoint
+				moved(attachments.BackendSharePoint, n.SiteURL != c.SiteURL || n.Library != c.Library || n.DriveID != c.DriveID || n.Folder != c.Folder)
+			}
+		}
+	}
 	return out
 }

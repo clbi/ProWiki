@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/clbi/prowiki/internal/attachments"
 	"github.com/clbi/prowiki/internal/audit"
 	"github.com/clbi/prowiki/internal/identity"
 )
@@ -369,12 +370,22 @@ func Update(ctx context.Context, tx pgx.Tx, c Control, in Input) (Control, error
 	return Get(ctx, tx, c.ID)
 }
 
-// Delete removes a control.
-func Delete(ctx context.Context, tx pgx.Tx, c Control) error {
-	if _, err := tx.Exec(ctx, `DELETE FROM controls WHERE id = $1`, c.ID); err != nil {
-		return err
+// Delete removes a control and its evidence files. It returns the files
+// kept outside Postgres, for the caller to purge once the transaction has
+// committed (attachments.Service.Purge).
+func Delete(ctx context.Context, tx pgx.Tx, c Control) ([]attachments.Object, error) {
+	rows, err := tx.Query(ctx, `SELECT id::text, storage FROM attachments WHERE control_id = $1 AND storage <> 'db'`, c.ID)
+	if err != nil {
+		return nil, err
 	}
-	return audit.Record(ctx, tx, audit.Entry{Action: "control.delete", ObjectType: "control", ObjectID: c.ID, SpaceID: &c.SpaceID,
+	stored, err := pgx.CollectRows(rows, pgx.RowToStructByPos[attachments.Object])
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM controls WHERE id = $1`, c.ID); err != nil {
+		return nil, err
+	}
+	return stored, audit.Record(ctx, tx, audit.Entry{Action: "control.delete", ObjectType: "control", ObjectID: c.ID, SpaceID: &c.SpaceID,
 		Before: map[string]any{"ref": c.Ref, "title": c.Title}})
 }
 
