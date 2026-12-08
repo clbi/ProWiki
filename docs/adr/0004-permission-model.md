@@ -67,3 +67,19 @@ what each may do are part of this package's matrix: `authz.CRMRole`,
 action)` with the actions view, edit, delete and pipeline. REST handlers,
 `/me` and the AI and MCP tool lists all use them; package `crm` does no
 access checks of its own.
+
+## Addendum 2026-12-08: denied groups
+
+Space admins can deny groups access to a space (`space_denied_groups`). A deny
+wins over every grant: `authz.MemberRole` returns none for a principal in a
+denied group, and `authz.SpaceFilter` excludes the space, so items, pages,
+search, activity, exports, AI and MCP follow without changes of their own.
+Queries that pick recipients by user (notifications, risk and page
+approvers) use `authz.UserDeniedSQL`; `notify` inlines the same condition
+because it cannot import `authz`.
+
+Global admins and superadmins are not affected. They manage the whole
+installation and could lift the deny anyway, and keeping them out would
+leave a space with no one able to fix it. A space admin cannot deny a group
+they are in, so they cannot lock themselves out. Changes are audited as
+`space.deny_add` and `space.deny_remove`.

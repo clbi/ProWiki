@@ -141,6 +141,10 @@ func SendTo(ctx context.Context, db identity.DB, t Target, kind, actorID, body s
 			SELECT 1 FROM space_members m WHERE m.space_id = $9 AND (
 				(m.principal_type = 'user' AND m.principal_id = u.id) OR
 				(m.principal_type = 'group' AND m.principal_id IN (SELECT group_id FROM group_members gm WHERE gm.user_id = u.id)))))
+		AND (u.global_role IN ('admin', 'superadmin') OR NOT EXISTS (
+			-- A group denied the space wins over every grant (authz.UserDeniedSQL).
+			SELECT 1 FROM space_denied_groups d JOIN group_members dgm ON dgm.group_id = d.group_id
+			WHERE d.space_id = $9 AND dgm.user_id = u.id))
 		AND ($3::uuid IS NULL OR u.global_role IN ('admin', 'superadmin') OR EXISTS (
 			SELECT 1 FROM space_members m WHERE m.space_id = $9 AND m.role = 'admin' AND (
 				(m.principal_type = 'user' AND m.principal_id = u.id) OR
