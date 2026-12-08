@@ -240,12 +240,6 @@ export type Conversation = {
   aiDrafts: boolean
 }
 
-export type CrmAccess = {
-  user: UserRef
-  role: CrmRole
-  grantedAt: string
-}
-
 export type CrmActivity = {
   id: string
   kind: CrmActivityKind
@@ -381,9 +375,6 @@ export type CrmRef = {
   id: string
   name: string
 }
-
-/** viewer reads; editor also adds and changes records; manager also deletes and changes the pipeline */
-export type CrmRole = 'viewer' | 'editor' | 'manager'
 
 export type CrmStage = {
   id: string
@@ -1289,7 +1280,7 @@ export type SpaceContents = {
 
 export type SpaceRole = 'viewer' | 'editor' | 'admin'
 
-export type SpaceType = 'product' | 'management-system' | 'team' | 'general' | 'support' | 'contracts' | 'vendors'
+export type SpaceType = 'product' | 'management-system' | 'team' | 'general' | 'support' | 'contracts' | 'vendors' | 'crm'
 
 export type SpaceTypeInfo = {
   key: SpaceType
@@ -1298,7 +1289,7 @@ export type SpaceTypeInfo = {
   /** The type can start from a management system template (/space-templates) */
   templates: boolean
   /** Extra sections in the space's navigation */
-  sections: ('controls' | 'soa' | 'faq' | 'contracts' | 'vendor-risks')[]
+  sections: ('controls' | 'soa' | 'faq' | 'contracts' | 'vendor-risks' | 'crm')[]
   /** A superadmin turned off new spaces of this type (system setting disabledSpaceTypes); existing spaces keep working */
   disabled: boolean
   /** The current user may create a space of this type (superadmins may create disabled types) */

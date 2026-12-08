@@ -319,7 +319,7 @@ Modeled after Confluence, with one model for pages and items.
   `create_item`, `update_item`, `transition_item`, `add_comment`, `link_items`,
   `create_page`, `update_page`, `list_risks`, `list_controls`, plus risk
   assessment and acceptance, controls, frameworks and the SoA, page approvals,
-  the annual wheel and (for users with a CRM role) the sales CRM; see
+  the annual wheel and (for members of CRM spaces) the sales CRM; see
   `docs/mcp.md`. Write tools can be turned off by an admin, or limited to
   members of chosen groups.
 - Resources: spaces, pages and items addressable by URI.

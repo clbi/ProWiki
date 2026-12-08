@@ -34,9 +34,8 @@ import { Users } from './pages/Users'
 import { Import } from './pages/Import'
 import { Report } from './pages/Report'
 import { CrmActivities, CrmContacts, CrmContactScreen, CrmDeals, CrmDealScreen, CrmOrganizations, CrmOrganizationScreen, CrmPipeline, CrmStages } from './pages/Crm'
-import { CrmAccess } from './pages/CrmAccess'
+import { CrmSpace } from './components/CrmBits'
 import { SecurityLog } from './pages/SecurityLog'
-import { CrmGate } from './components/CrmBits'
 import { meQuery } from './lib/session'
 import { spaceQuery } from './lib/spaces'
 
@@ -323,42 +322,49 @@ const reportRoute = createRoute({
     return <Report form={form} />
   },
 })
-// The CRM sits outside spaces; its pages check the user's CRM role.
-const crmRoute = createRoute({ getParentRoute: () => appRoute, path: '/crm', component: () => <CrmGate><CrmPipeline /></CrmGate> })
-const crmDealsRoute = createRoute({ getParentRoute: () => appRoute, path: '/crm/deals', component: () => <CrmGate><CrmDeals /></CrmGate> })
+const notificationSettingsRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/notifications', component: NotificationSettings })
+// CRM screens live in CRM spaces; CrmSpace checks the space and role.
+const crmRoute = createRoute({
+  getParentRoute: () => spaceRoute,
+  path: 'crm',
+  component: function CrmRoute() {
+    const { key } = spaceRoute.useParams()
+    return <CrmSpace key={key} spaceKey={key}><Outlet /></CrmSpace>
+  },
+})
+const crmPipelineRoute = createRoute({ getParentRoute: () => crmRoute, path: '/', component: CrmPipeline })
+const crmDealsRoute = createRoute({ getParentRoute: () => crmRoute, path: 'deals', component: CrmDeals })
 const crmDealRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: '/crm/deals/$id',
+  getParentRoute: () => crmRoute,
+  path: 'deals/$id',
   component: function CrmDealRoute() {
     const { id } = crmDealRoute.useParams()
-    return <CrmGate><CrmDealScreen key={id} id={id} /></CrmGate>
+    return <CrmDealScreen key={id} id={id} />
   },
 })
-const crmOrgsRoute = createRoute({ getParentRoute: () => appRoute, path: '/crm/organizations', component: () => <CrmGate><CrmOrganizations /></CrmGate> })
+const crmOrgsRoute = createRoute({ getParentRoute: () => crmRoute, path: 'organizations', component: CrmOrganizations })
 const crmOrgRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: '/crm/organizations/$id',
+  getParentRoute: () => crmRoute,
+  path: 'organizations/$id',
   component: function CrmOrgRoute() {
     const { id } = crmOrgRoute.useParams()
-    return <CrmGate><CrmOrganizationScreen key={id} id={id} /></CrmGate>
+    return <CrmOrganizationScreen key={id} id={id} />
   },
 })
-const crmContactsRoute = createRoute({ getParentRoute: () => appRoute, path: '/crm/contacts', component: () => <CrmGate><CrmContacts /></CrmGate> })
+const crmContactsRoute = createRoute({ getParentRoute: () => crmRoute, path: 'contacts', component: CrmContacts })
 const crmContactRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: '/crm/contacts/$id',
+  getParentRoute: () => crmRoute,
+  path: 'contacts/$id',
   component: function CrmContactRoute() {
     const { id } = crmContactRoute.useParams()
-    return <CrmGate><CrmContactScreen key={id} id={id} /></CrmGate>
+    return <CrmContactScreen key={id} id={id} />
   },
 })
-const crmActivitiesRoute = createRoute({ getParentRoute: () => appRoute, path: '/crm/activities', component: () => <CrmGate><CrmActivities /></CrmGate> })
-const crmStagesRoute = createRoute({ getParentRoute: () => appRoute, path: '/crm/stages', component: () => <CrmGate><CrmStages /></CrmGate> })
-const crmAccessRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/crm', component: CrmAccess })
+const crmActivitiesRoute = createRoute({ getParentRoute: () => crmRoute, path: 'activities', component: CrmActivities })
+const crmStagesRoute = createRoute({ getParentRoute: () => crmRoute, path: 'stages', component: CrmStages })
 const securityLogRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/security', component: SecurityLog })
-const notificationSettingsRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings/notifications', component: NotificationSettings })
 
-export const routeTree = rootRoute.addChildren([loginRoute, setPasswordRoute, forgotPasswordRoute, oauthAuthorizeRoute, appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, risksRoute, controlsRoute, wheelRoute, timelineRoute, searchRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, registerRoute, faqRoute, contractsRoute, spaceControlsRoute, soaRoute, recurringRoute, spaceTimelineRoute, settingsRoute]), tokensRoute, aiSettingsRoute, systemSettingsRoute, notificationSettingsRoute, usersRoute, importRoute, accountRoute, reportRoute, crmRoute, crmDealsRoute, crmDealRoute, crmOrgsRoute, crmOrgRoute, crmContactsRoute, crmContactRoute, crmActivitiesRoute, crmStagesRoute, crmAccessRoute, securityLogRoute])])
+export const routeTree = rootRoute.addChildren([loginRoute, setPasswordRoute, forgotPasswordRoute, oauthAuthorizeRoute, appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, risksRoute, controlsRoute, wheelRoute, timelineRoute, searchRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, registerRoute, faqRoute, contractsRoute, crmRoute.addChildren([crmPipelineRoute, crmDealsRoute, crmDealRoute, crmOrgsRoute, crmOrgRoute, crmContactsRoute, crmContactRoute, crmActivitiesRoute, crmStagesRoute]), spaceControlsRoute, soaRoute, recurringRoute, spaceTimelineRoute, settingsRoute]), tokensRoute, aiSettingsRoute, systemSettingsRoute, notificationSettingsRoute, usersRoute, importRoute, accountRoute, reportRoute, securityLogRoute])])
 
 export function createAppRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient } })

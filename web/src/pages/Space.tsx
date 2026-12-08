@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, Outlet, useLocation, useParams } from '@tanstack/react-router'
 import clsx from 'clsx'
-import { BookOpen, ChartGantt, FileSignature, ChevronDown, ClipboardCheck, FileCheck2, KanbanSquare, LayoutDashboard, ListTodo, Repeat, Settings, ShieldAlert, ShieldCheck, ShieldOff, Trash2, Users } from 'lucide-react'
+import { BookOpen, ChartGantt, FileSignature, ChevronDown, ClipboardCheck, FileCheck2, Handshake, KanbanSquare, LayoutDashboard, ListTodo, Repeat, Settings, ShieldAlert, ShieldCheck, ShieldOff, Trash2, Users } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { ActivityFeed } from '../components/ActivityFeed'
 import { PageTree } from '../components/PageTree'
@@ -23,6 +23,7 @@ const sectionLinks: Partial<Record<Section, readonly (readonly [string, string, 
   soa: [['/soa', 'Statement of Applicability', ClipboardCheck]],
   faq: [['/faq', 'FAQ', BookOpen]],
   contracts: [['/contracts', 'Contracts', FileSignature]],
+  crm: [['/crm', 'Sales CRM', Handshake]],
 }
 
 /** Space shell: page tree on the left, the selected page or overview on the right. */
@@ -117,6 +118,19 @@ export function SpaceOverview({ spaceKey }: { spaceKey: string }) {
         <SpaceTypeName type={s.type} /> space · your role: {s.myRole}
       </p>
       {s.description && <p className="mt-4 text-slate-700">{s.description}</p>}
+      {s.type === 'crm' && (
+        <Link
+          to="/spaces/$key/crm"
+          params={{ key: s.key }}
+          className="mt-6 flex items-center gap-3 rounded-lg border border-teal-200 bg-teal-50 p-4 text-teal-900 hover:bg-teal-100"
+        >
+          <Handshake className="size-5" aria-hidden />
+          <span>
+            <span className="font-medium">Open the Sales CRM</span>
+            <span className="block text-sm text-teal-800">Pipeline, deals, organizations, contacts and activities. Members below reach it: viewers read, editors add and change, admins also delete and shape the pipeline.</span>
+          </span>
+        </Link>
+      )}
       <p className="mt-6 rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">
         Pages are in the tree on the left. Track work under Items and Board; space admins shape item types and workflows under Settings.
       </p>

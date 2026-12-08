@@ -41,13 +41,8 @@ func (a *api) handleMe(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	crmRole, err := authz.CRMRole(r.Context(), a.pool, p)
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"user": p.User, "groupIds": nonNil(p.GroupIDs),
-		"hasPassword": hasPassword, "localAccounts": a.sys.Current().LocalAccounts, "crmRole": crmRole})
+		"hasPassword": hasPassword, "localAccounts": a.sys.Current().LocalAccounts})
 }
 
 func (a *api) handleListTokens(w http.ResponseWriter, r *http.Request) {

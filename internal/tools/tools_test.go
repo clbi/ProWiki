@@ -43,20 +43,20 @@ func TestRegistry(t *testing.T) {
 		}
 	}
 	nonCRM := len(All()) - crmTotal
-	if got := len(Available(false, "")); got != nonCRM-(writes-crmWrites) {
+	if got := len(Available(false, authz.RoleNone)); got != nonCRM-(writes-crmWrites) {
 		t.Fatalf("read tools without CRM: %d of %d", got, len(All()))
 	}
-	if got := len(Available(true, "")); got != nonCRM {
+	if got := len(Available(true, authz.RoleNone)); got != nonCRM {
 		t.Fatalf("tools without CRM: %d", got)
 	}
-	if got := len(Available(true, "viewer")); got != nonCRM+crmTotal-crmWrites {
+	if got := len(Available(true, authz.RoleViewer)); got != nonCRM+crmTotal-crmWrites {
 		t.Fatalf("tools for a CRM viewer: %d", got)
 	}
-	if got := len(Available(true, "manager")); got != len(All()) {
-		t.Fatalf("tools for a CRM manager: %d", got)
+	if got := len(Available(true, authz.RoleAdmin)); got != len(All()) {
+		t.Fatalf("tools for a CRM space admin: %d", got)
 	}
-	if got := len(Available(false, "manager")); got != len(All())-writes {
-		t.Fatalf("read tools for a CRM manager: %d", got)
+	if got := len(Available(false, authz.RoleAdmin)); got != len(All())-writes {
+		t.Fatalf("read tools for a CRM space admin: %d", got)
 	}
 }
 

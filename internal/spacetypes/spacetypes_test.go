@@ -131,6 +131,30 @@ func TestCreateEveryType(t *testing.T) {
 	}
 }
 
+// The migration that moved the global CRM into a CRM space creates that
+// space in SQL; SeedMissingKits gives it a workflow at startup, once.
+func TestSeedMissingKits(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	var id string
+	if err := pool.QueryRow(ctx, `INSERT INTO spaces (key, name, type) VALUES ('SALES', 'Sales CRM', 'crm') RETURNING id`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := spacetypes.SeedMissingKits(ctx, pool); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var workflows, types int
+	if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM workflows WHERE space_id = $1), (SELECT count(*) FROM item_types WHERE space_id = $1)`, id).
+		Scan(&workflows, &types); err != nil {
+		t.Fatal(err)
+	}
+	if workflows != 1 || types != 1 {
+		t.Fatalf("workflows %d, item types %d", workflows, types)
+	}
+}
+
 func TestAllowed(t *testing.T) {
 	disabled := []string{"support", "general"}
 	if err := spacetypes.Allowed("support", disabled, false); !errors.Is(err, authz.ErrDenied) {

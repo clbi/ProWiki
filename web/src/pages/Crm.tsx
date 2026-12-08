@@ -14,29 +14,32 @@ import {
   Meta,
   OrgForm,
 } from '../components/CrmBits'
-import { crmKeys, kindIcon, stagesQuery, useCrmMutation, useCrmRole } from '../lib/crmData'
+import { crmKeys, kindIcon, stagesQuery, useCrm, useCrmMutation, useCrmRole } from '../lib/crmData'
 import { Button, ErrorText, Input, Select } from '../components/ui'
 import { api } from '../lib/api'
 import type { CrmActivity, CrmContact, CrmDeal, CrmDealInput, CrmOrganization, CrmStage } from '../lib/api.gen'
 import { columns, crmAllows, daysSince, money, positionAt, totals } from '../lib/crm'
 
 function useDeals(params: string) {
-  return useQuery({ queryKey: crmKeys.deals(params), queryFn: () => api<{ deals: CrmDeal[] }>(`/crm/deals?${params}`).then((r) => r.deals) })
+  const { key, base } = useCrm()
+  return useQuery({ queryKey: crmKeys(key).deals(params), queryFn: () => api<{ deals: CrmDeal[] }>(`${base}/deals?${params}`).then((r) => r.deals) })
 }
 
 function useMoveDeal() {
-  return useCrmMutation(({ id, ...body }: CrmDealInput & { id: string }) => api<CrmDeal>(`/crm/deals/${id}`, { method: 'PATCH', body: JSON.stringify(body) }))
+  const { base } = useCrm()
+  return useCrmMutation(({ id, ...body }: CrmDealInput & { id: string }) => api<CrmDeal>(`${base}/deals/${id}`, { method: 'PATCH', body: JSON.stringify(body) }))
 }
 
 /** The pipeline: open deals as cards in stage columns. Drag a card to
  * move it, or onto Won or Lost to close it. */
 export function CrmPipeline() {
+  const { key } = useCrm()
   const role = useCrmRole()
   const canEdit = crmAllows(role, 'editor')
   const [mine, setMine] = useState(false)
   const [q, setQ] = useState('')
   const [adding, setAdding] = useState<string | null>(null)
-  const stages = useQuery(stagesQuery)
+  const stages = useQuery(stagesQuery(key))
   const deals = useDeals(`status=open${mine ? '&owner=me' : ''}${q ? '&q=' + encodeURIComponent(q) : ''}`)
   const move = useMoveDeal()
   const [dragging, setDragging] = useState<CrmDeal | null>(null)
@@ -193,6 +196,7 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
 }
 
 function DealCard({ deal: d, draggable, onDragStart, onDragEnd }: { deal: CrmDeal; draggable: boolean; onDragStart: () => void; onDragEnd: () => void }) {
+  const { key } = useCrm()
   const next = d.nextActivity
   const NextIcon = next ? kindIcon[next.kind] : CircleAlert
   const idle = daysSince(d.updatedAt)
@@ -208,7 +212,7 @@ function DealCard({ deal: d, draggable, onDragStart, onDragEnd }: { deal: CrmDea
       className={clsx('rounded-lg border border-slate-200 bg-white p-2.5 shadow-xs', draggable && 'cursor-grab active:cursor-grabbing')}
     >
       <div className="flex items-start gap-2">
-        <Link to="/crm/deals/$id" params={{ id: d.id }} draggable={false} className="min-w-0 flex-1 text-sm font-medium text-slate-900 hover:text-teal-800">
+        <Link to="/spaces/$key/crm/deals/$id" params={{ key, id: d.id }} draggable={false} className="min-w-0 flex-1 text-sm font-medium text-slate-900 hover:text-teal-800">
           {d.title}
         </Link>
         <Avatar user={d.owner} />
@@ -230,6 +234,7 @@ function DealCard({ deal: d, draggable, onDragStart, onDragEnd }: { deal: CrmDea
 
 /** All deals as a table, by status. */
 export function CrmDeals() {
+  const { key } = useCrm()
   const [status, setStatus] = useState<'open' | 'won' | 'lost' | ''>('open')
   const [q, setQ] = useState('')
   const deals = useDeals(`status=${status}${q ? '&q=' + encodeURIComponent(q) : ''}`)
@@ -252,14 +257,14 @@ export function CrmDeals() {
         {list.map((d) => (
           <tr key={d.id} className="border-t border-slate-100">
             <td className="px-3 py-2">
-              <Link to="/crm/deals/$id" params={{ id: d.id }} className="font-medium text-teal-900 hover:underline">
+              <Link to="/spaces/$key/crm/deals/$id" params={{ key, id: d.id }} className="font-medium text-teal-900 hover:underline">
                 {d.title}
               </Link>
             </td>
             <td className="px-3 py-2 tabular-nums">{money(d.value, d.currency)}</td>
             <td className="px-3 py-2">{d.stage.name}</td>
-            <td className="px-3 py-2">{d.organization && <Link to="/crm/organizations/$id" params={{ id: d.organization.id }} className="hover:underline">{d.organization.name}</Link>}</td>
-            <td className="px-3 py-2">{d.contact && <Link to="/crm/contacts/$id" params={{ id: d.contact.id }} className="hover:underline">{d.contact.name}</Link>}</td>
+            <td className="px-3 py-2">{d.organization && <Link to="/spaces/$key/crm/organizations/$id" params={{ key, id: d.organization.id }} className="hover:underline">{d.organization.name}</Link>}</td>
+            <td className="px-3 py-2">{d.contact && <Link to="/spaces/$key/crm/contacts/$id" params={{ key, id: d.contact.id }} className="hover:underline">{d.contact.name}</Link>}</td>
             <td className="px-3 py-2">{d.owner?.displayName}</td>
             <td className="px-3 py-2">{d.expectedClose}</td>
             <td className="px-3 py-2">
@@ -312,13 +317,14 @@ function Empty({ children }: { children: React.ReactNode }) {
 }
 
 export function CrmOrganizations() {
+  const { key, base } = useCrm()
   const canEdit = crmAllows(useCrmRole(), 'editor')
   const [q, setQ] = useState('')
   const [adding, setAdding] = useState(false)
   const nav = useNavigate()
   const orgs = useQuery({
-    queryKey: crmKeys.orgs(q),
-    queryFn: () => api<{ organizations: CrmOrganization[] }>(`/crm/organizations?q=${encodeURIComponent(q)}`).then((r) => r.organizations),
+    queryKey: crmKeys(key).orgs(q),
+    queryFn: () => api<{ organizations: CrmOrganization[] }>(`${base}/organizations?q=${encodeURIComponent(q)}`).then((r) => r.organizations),
   })
   return (
     <CrmShell
@@ -334,14 +340,14 @@ export function CrmOrganizations() {
       <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search organizations" className="w-72" aria-label="Search organizations" />
       {adding && (
         <div className="mt-4 max-w-3xl">
-          <OrgForm onDone={(o) => (o ? nav({ to: '/crm/organizations/$id', params: { id: o.id } }) : setAdding(false))} />
+          <OrgForm onDone={(o) => (o ? nav({ to: base + '/organizations/$id', params: { key, id: o.id } }) : setAdding(false))} />
         </div>
       )}
       <Table head={['Organization', 'Website', 'Phone', 'Contacts', 'Open deals', 'Owner']}>
         {orgs.data?.map((o) => (
           <tr key={o.id} className="border-t border-slate-100">
             <td className="px-3 py-2">
-              <Link to="/crm/organizations/$id" params={{ id: o.id }} className="font-medium text-teal-900 hover:underline">
+              <Link to="/spaces/$key/crm/organizations/$id" params={{ key, id: o.id }} className="font-medium text-teal-900 hover:underline">
                 {o.name}
               </Link>
             </td>
@@ -359,13 +365,14 @@ export function CrmOrganizations() {
 }
 
 export function CrmContacts() {
+  const { key, base } = useCrm()
   const canEdit = crmAllows(useCrmRole(), 'editor')
   const [q, setQ] = useState('')
   const [adding, setAdding] = useState(false)
   const nav = useNavigate()
   const contacts = useQuery({
-    queryKey: crmKeys.contacts(q),
-    queryFn: () => api<{ contacts: CrmContact[] }>(`/crm/contacts?q=${encodeURIComponent(q)}`).then((r) => r.contacts),
+    queryKey: crmKeys(key).contacts(q),
+    queryFn: () => api<{ contacts: CrmContact[] }>(`${base}/contacts?q=${encodeURIComponent(q)}`).then((r) => r.contacts),
   })
   return (
     <CrmShell
@@ -381,7 +388,7 @@ export function CrmContacts() {
       <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, email or organization" className="w-72" aria-label="Search contacts" />
       {adding && (
         <div className="mt-4 max-w-3xl">
-          <ContactForm onDone={(c) => (c ? nav({ to: '/crm/contacts/$id', params: { id: c.id } }) : setAdding(false))} />
+          <ContactForm onDone={(c) => (c ? nav({ to: base + '/contacts/$id', params: { key, id: c.id } }) : setAdding(false))} />
         </div>
       )}
       <ContactTable contacts={contacts.data ?? []} />
@@ -391,17 +398,18 @@ export function CrmContacts() {
 }
 
 function ContactTable({ contacts }: { contacts: CrmContact[] }) {
+  const { key } = useCrm()
   return (
     <Table head={['Name', 'Job title', 'Organization', 'Email', 'Phone', 'Open deals']}>
       {contacts.map((c) => (
         <tr key={c.id} className="border-t border-slate-100">
           <td className="px-3 py-2">
-            <Link to="/crm/contacts/$id" params={{ id: c.id }} className="font-medium text-teal-900 hover:underline">
+            <Link to="/spaces/$key/crm/contacts/$id" params={{ key, id: c.id }} className="font-medium text-teal-900 hover:underline">
               {c.name}
             </Link>
           </td>
           <td className="px-3 py-2">{c.jobTitle}</td>
-          <td className="px-3 py-2">{c.organization && <Link to="/crm/organizations/$id" params={{ id: c.organization.id }} className="hover:underline">{c.organization.name}</Link>}</td>
+          <td className="px-3 py-2">{c.organization && <Link to="/spaces/$key/crm/organizations/$id" params={{ key, id: c.organization.id }} className="hover:underline">{c.organization.name}</Link>}</td>
           <td className="px-3 py-2">{c.email && <a href={`mailto:${c.email}`} className="hover:underline">{c.email}</a>}</td>
           <td className="px-3 py-2">{c.phone && <a href={`tel:${c.phone}`} className="hover:underline">{c.phone}</a>}</td>
           <td className="px-3 py-2 tabular-nums">{c.openDeals}</td>
@@ -413,11 +421,12 @@ function ContactTable({ contacts }: { contacts: CrmContact[] }) {
 
 /** Planned activities, mine or everyone's, overdue first. */
 export function CrmActivities() {
+  const { key, base } = useCrm()
   const canEdit = crmAllows(useCrmRole(), 'editor')
   const [who, setWho] = useState<'me' | ''>('me')
   const [open, setOpen] = useState(true)
   const params = `owner=${who}&open=${open}`
-  const list = useQuery({ queryKey: crmKeys.activities(params), queryFn: () => api<{ activities: CrmActivity[] }>(`/crm/activities?${params}`).then((r) => r.activities) })
+  const list = useQuery({ queryKey: crmKeys(key).activities(params), queryFn: () => api<{ activities: CrmActivity[] }>(`${base}/activities?${params}`).then((r) => r.activities) })
   return (
     <CrmShell tab="activities">
       <div className="flex flex-wrap gap-2">
@@ -442,13 +451,14 @@ export function CrmActivities() {
 
 /** Pipeline stages for CRM managers: names, order and win probability. */
 export function CrmStages() {
-  const stages = useQuery(stagesQuery)
+  const { key, base } = useCrm()
+  const stages = useQuery(stagesQuery(key))
   const [name, setName] = useState('')
-  const add = useCrmMutation((body: { name: string; probability: number }) => api<CrmStage>('/crm/stages', { method: 'POST', body: JSON.stringify(body) }), () => setName(''))
+  const add = useCrmMutation((body: { name: string; probability: number }) => api<CrmStage>(base + '/stages', { method: 'POST', body: JSON.stringify(body) }), () => setName(''))
   const update = useCrmMutation(({ id, ...body }: { id: string; name?: string; position?: number; probability?: number }) =>
-    api<CrmStage>(`/crm/stages/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    api<CrmStage>(`${base}/stages/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   )
-  const del = useCrmMutation((id: string) => api<void>(`/crm/stages/${id}`, { method: 'DELETE' }))
+  const del = useCrmMutation((id: string) => api<void>(`${base}/stages/${id}`, { method: 'DELETE' }))
   const list = stages.data ?? []
   // Swapping renumbers the whole list, so equal positions cannot get stuck.
   function swap(i: number, j: number) {
@@ -522,16 +532,17 @@ export function CrmStages() {
 
 /** A deal with its details, status actions and activity timeline. */
 export function CrmDealScreen({ id }: { id: string }) {
+  const { key, base } = useCrm()
   const role = useCrmRole()
   const canEdit = crmAllows(role, 'editor')
   const nav = useNavigate()
-  const deal = useQuery({ queryKey: ['crm', 'deal', id], queryFn: () => api<CrmDeal>(`/crm/deals/${id}`) })
-  const stages = useQuery(stagesQuery)
+  const deal = useQuery({ queryKey: crmKeys(key).deal(id), queryFn: () => api<CrmDeal>(`${base}/deals/${id}`) })
+  const stages = useQuery(stagesQuery(key))
   const [editing, setEditing] = useState(false)
   const [lostReason, setLostReason] = useState('')
   const [losing, setLosing] = useState(false)
   const save = useMoveDeal()
-  const del = useCrmMutation(() => api<void>(`/crm/deals/${id}`, { method: 'DELETE' }), () => nav({ to: '/crm' }))
+  const del = useCrmMutation(() => api<void>(`${base}/deals/${id}`, { method: 'DELETE' }), () => nav({ to: '/spaces/$key/crm', params: { key } }))
   const d = deal.data
   if (!d) return <CrmShell tab="deals">{deal.error ? <ErrorText error={deal.error} /> : null}</CrmShell>
   const stageIndex = (stages.data ?? []).findIndex((s) => s.id === d.stage.id)
@@ -603,8 +614,8 @@ export function CrmDealScreen({ id }: { id: string }) {
             <DealForm deal={d} onDone={() => setEditing(false)} />
           ) : (
             <dl className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 text-sm">
-              <Row label="Organization">{d.organization ? <Link to="/crm/organizations/$id" params={{ id: d.organization.id }} className="text-teal-800 hover:underline">{d.organization.name}</Link> : '—'}</Row>
-              <Row label="Contact person">{d.contact ? <Link to="/crm/contacts/$id" params={{ id: d.contact.id }} className="text-teal-800 hover:underline">{d.contact.name}</Link> : '—'}</Row>
+              <Row label="Organization">{d.organization ? <Link to="/spaces/$key/crm/organizations/$id" params={{ key, id: d.organization.id }} className="text-teal-800 hover:underline">{d.organization.name}</Link> : '—'}</Row>
+              <Row label="Contact person">{d.contact ? <Link to="/spaces/$key/crm/contacts/$id" params={{ key, id: d.contact.id }} className="text-teal-800 hover:underline">{d.contact.name}</Link> : '—'}</Row>
               <Row label="Owner">{d.owner?.displayName ?? '—'}</Row>
               <Row label="Expected close">{d.expectedClose ?? '—'}</Row>
               <Row label="Win probability">{d.status === 'open' ? `${d.probability}%` : '—'}</Row>
@@ -647,13 +658,14 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 }
 
 function MiniDeals({ params }: { params: string }) {
+  const { key } = useCrm()
   const deals = useDeals(params)
   if (!deals.data?.length) return <p className="text-sm text-slate-500">No deals.</p>
   return (
     <ul className="space-y-1.5">
       {deals.data.map((d) => (
         <li key={d.id} className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
-          <Link to="/crm/deals/$id" params={{ id: d.id }} className="min-w-0 flex-1 truncate font-medium text-teal-900 hover:underline">
+          <Link to="/spaces/$key/crm/deals/$id" params={{ key, id: d.id }} className="min-w-0 flex-1 truncate font-medium text-teal-900 hover:underline">
             {d.title}
           </Link>
           <span className="text-xs text-slate-500">{d.status === 'open' ? d.stage.name : ''}</span>
@@ -666,14 +678,15 @@ function MiniDeals({ params }: { params: string }) {
 }
 
 export function CrmOrganizationScreen({ id }: { id: string }) {
+  const { key, base } = useCrm()
   const role = useCrmRole()
   const canEdit = crmAllows(role, 'editor')
   const nav = useNavigate()
-  const org = useQuery({ queryKey: ['crm', 'organization', id], queryFn: () => api<CrmOrganization>(`/crm/organizations/${id}`) })
-  const contacts = useQuery({ queryKey: crmKeys.contacts('', id), queryFn: () => api<{ contacts: CrmContact[] }>(`/crm/contacts?organization=${id}`).then((r) => r.contacts) })
+  const org = useQuery({ queryKey: ['crm', 'organization', id], queryFn: () => api<CrmOrganization>(`${base}/organizations/${id}`) })
+  const contacts = useQuery({ queryKey: crmKeys(key).contacts('', id), queryFn: () => api<{ contacts: CrmContact[] }>(`${base}/contacts?organization=${id}`).then((r) => r.contacts) })
   const [editing, setEditing] = useState(false)
   const [adding, setAdding] = useState<'' | 'contact' | 'deal'>('')
-  const del = useCrmMutation(() => api<void>(`/crm/organizations/${id}`, { method: 'DELETE' }), () => nav({ to: '/crm/organizations' }))
+  const del = useCrmMutation(() => api<void>(`${base}/organizations/${id}`, { method: 'DELETE' }), () => nav({ to: base + '/organizations' }))
   const o = org.data
   if (!o) return <CrmShell tab="organizations">{org.error ? <ErrorText error={org.error} /> : null}</CrmShell>
   return (
@@ -735,7 +748,7 @@ export function CrmOrganizationScreen({ id }: { id: string }) {
             <ul className="space-y-1.5">
               {contacts.data?.map((c) => (
                 <li key={c.id} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
-                  <Link to="/crm/contacts/$id" params={{ id: c.id }} className="font-medium text-teal-900 hover:underline">
+                  <Link to="/spaces/$key/crm/contacts/$id" params={{ key, id: c.id }} className="font-medium text-teal-900 hover:underline">
                     {c.name}
                   </Link>
                   {c.jobTitle && <span className="text-slate-500"> · {c.jobTitle}</span>}
@@ -760,12 +773,13 @@ export function CrmOrganizationScreen({ id }: { id: string }) {
 }
 
 export function CrmContactScreen({ id }: { id: string }) {
+  const { key, base } = useCrm()
   const role = useCrmRole()
   const canEdit = crmAllows(role, 'editor')
   const nav = useNavigate()
-  const contact = useQuery({ queryKey: ['crm', 'contact', id], queryFn: () => api<CrmContact>(`/crm/contacts/${id}`) })
+  const contact = useQuery({ queryKey: ['crm', 'contact', id], queryFn: () => api<CrmContact>(`${base}/contacts/${id}`) })
   const [editing, setEditing] = useState(false)
-  const del = useCrmMutation(() => api<void>(`/crm/contacts/${id}`, { method: 'DELETE' }), () => nav({ to: '/crm/contacts' }))
+  const del = useCrmMutation(() => api<void>(`${base}/contacts/${id}`, { method: 'DELETE' }), () => nav({ to: base + '/contacts' }))
   const c = contact.data
   if (!c) return <CrmShell tab="contacts">{contact.error ? <ErrorText error={contact.error} /> : null}</CrmShell>
   return (
@@ -785,7 +799,7 @@ export function CrmContactScreen({ id }: { id: string }) {
             {c.jobTitle}
             {c.jobTitle && c.organization && ' at '}
             {c.organization && (
-              <Link to="/crm/organizations/$id" params={{ id: c.organization.id }} className="text-teal-800 hover:underline">
+              <Link to="/spaces/$key/crm/organizations/$id" params={{ key, id: c.organization.id }} className="text-teal-800 hover:underline">
                 {c.organization.name}
               </Link>
             )}
