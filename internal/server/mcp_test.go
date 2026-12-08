@@ -230,6 +230,26 @@ func TestMCPServer(t *testing.T) {
 	if text, isErr := call(t, bs, "get_item", map[string]any{"key": "PROD-1"}, nil); !isErr || !strings.Contains(text, "not found") {
 		t.Fatalf("bob: %s", text)
 	}
+	if text, isErr := call(t, bs, "get_page", map[string]any{"id": pg.ID}, nil); !isErr || !strings.Contains(text, "not found") {
+		t.Fatalf("bob page: %s", text)
+	}
+	for _, tool := range []string{"query_items", "count_items"} {
+		if text, isErr := call(t, bs, tool, map[string]any{"space": "PROD"}, nil); !isErr || !strings.Contains(text, "not found") {
+			t.Fatalf("bob %s: %s", tool, text)
+		}
+	}
+	var none struct {
+		Items []any `json:"items"`
+	}
+	if text, _ := call(t, bs, "query_items", map[string]any{}, &none); len(none.Items) != 0 {
+		t.Fatalf("bob all items: %s", text)
+	}
+	var noHits struct {
+		Results []any `json:"results"`
+	}
+	if text, _ := call(t, bs, "search", map[string]any{"query": "swish"}, &noHits); len(noHits.Results) != 0 {
+		t.Fatalf("bob search: %s", text)
+	}
 	if text, isErr := call(t, bs, "create_item", map[string]any{"space": "PROD", "type": "story", "title": "x"}, nil); !isErr {
 		t.Fatalf("bob create: %s", text)
 	}

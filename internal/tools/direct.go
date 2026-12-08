@@ -15,13 +15,14 @@ import (
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/identity"
 	"github.com/clbi/prowiki/internal/items"
+	"github.com/clbi/prowiki/internal/spaces"
 )
 
-// Tools for items, risks and controls call those modules directly, as the
-// user in ctx: items.As, risks.Open and controls.As apply the same rules
-// as the REST API (ADR 0004), and the audit actor in ctx records the
-// change as made through MCP or the assistant. Other tools still call the
-// REST API through Env.Caller.
+// Tools for items, risks, controls, search and page reads call those
+// modules directly, as the user in ctx: items.As, risks.Open, controls.As,
+// search.Search and views apply the same rules as the REST API (ADR 0004),
+// and the audit actor in ctx records a change as made through MCP or the
+// assistant. Other tools still call the REST API through Env.Caller.
 
 // principal is the user the tool acts for.
 func principal(ctx context.Context) (auth.Principal, error) {
@@ -49,6 +50,23 @@ func (e Env) read(f func(identity.DB) error) error {
 	return apiError(f(e.DB))
 }
 
+// visibleSpace is the id of the space with key, or authz.ErrForbidden
+// (reported as not found) when p may not see it.
+func visibleSpace(ctx context.Context, db identity.DB, p auth.Principal, key string) (string, error) {
+	s, err := spaces.GetByKey(ctx, db, strings.TrimSpace(key))
+	if err != nil {
+		return "", err
+	}
+	role, err := authz.SpaceRole(ctx, db, p, s.ID)
+	if err != nil {
+		return "", err
+	}
+	if !role.Allows(authz.ViewSpace) {
+		return "", authz.ErrForbidden
+	}
+	return s.ID, nil
+}
+
 // apiError turns a domain error into the *Error the REST API would have
 // returned. Unexpected errors pass through and are logged by the caller.
 func apiError(err error) error {
@@ -62,6 +80,8 @@ func apiError(err error) error {
 		return &Error{Status: http.StatusForbidden, Code: "forbidden", Message: trim(authz.ErrDenied)}
 	case errors.Is(err, items.ErrVersionConflict), errors.Is(err, identity.ErrConflict):
 		return &Error{Status: http.StatusConflict, Code: "conflict", Message: trim(identity.ErrConflict)}
+	case items.IsQueryError(err):
+		return &Error{Status: http.StatusBadRequest, Code: "invalid_query", Message: err.Error()}
 	case errors.Is(err, identity.ErrInvalid):
 		return &Error{Status: http.StatusBadRequest, Code: "invalid", Message: err.Error()}
 	}

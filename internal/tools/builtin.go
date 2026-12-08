@@ -6,14 +6,17 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/clbi/prowiki/internal/auth"
+	"github.com/clbi/prowiki/internal/identity"
 	"github.com/clbi/prowiki/internal/items"
 	"github.com/clbi/prowiki/internal/pages"
+	fulltext "github.com/clbi/prowiki/internal/search"
 	"github.com/clbi/prowiki/internal/spaces"
+	"github.com/clbi/prowiki/internal/views"
 )
 
 const queryHelp = `Query language: field = value, field != value, field in (a, b), text ~ "words", ` +
@@ -237,34 +240,42 @@ func search(ctx context.Context, env Env, args json.RawMessage) (any, error) {
 			return nil, err
 		}
 	}
-	v := url.Values{"q": {a.Query}}
-	if a.Label != "" {
-		v.Set("label", a.Label)
+	if len(a.Query) > 200 {
+		return nil, argErr("search text is too long")
 	}
-	if a.Space != "" {
-		v.Set("space", a.Space)
-	}
+	q := fulltext.Query{Text: a.Query, SpaceKey: a.Space, Label: a.Label, Limit: clamp(a.Limit, 20, 50)}
 	if a.Kind != "" {
-		v.Set("kind", a.Kind)
-	}
-	v.Set("limit", strconv.Itoa(clamp(a.Limit, 20, 50)))
-	var out struct {
-		Results []map[string]any `json:"results"`
-	}
-	if err := env.call(ctx, http.MethodGet, "/search?"+v.Encode(), nil, &out); err != nil {
-		return nil, err
-	}
-	for _, r := range out.Results {
-		delete(r, "rank")
-		delete(r, "typeColor")
-		if id, _ := r["pageId"].(string); id != "" {
-			space, _ := r["spaceKey"].(string)
-			r["url"] = env.link(pagePath(space, id))
-		} else if key, _ := r["itemKey"].(string); key != "" {
-			r["url"] = env.link(itemPath(key))
+		switch a.Kind {
+		case fulltext.KindPage, fulltext.KindItem, fulltext.KindComment:
+			q.Kinds = []string{a.Kind}
+		default:
+			return nil, argErr("kind must be page, item or comment")
 		}
 	}
-	return map[string]any{"results": prune(out.Results)}, nil
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var results []fulltext.Result
+	if err := env.read(func(db identity.DB) (err error) {
+		results, err = fulltext.Search(ctx, db, p, q)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	list := make([]map[string]any, 0, len(results))
+	for _, res := range results {
+		r := asMap(res)
+		delete(r, "rank")
+		delete(r, "typeColor")
+		if res.PageID != "" {
+			r["url"] = env.link(pagePath(res.SpaceKey, res.PageID))
+		} else if res.ItemKey != "" {
+			r["url"] = env.link(itemPath(res.ItemKey))
+		}
+		list = append(list, r)
+	}
+	return map[string]any{"results": prune(list)}, nil
 }
 
 func getPage(ctx context.Context, env Env, args json.RawMessage) (any, error) {
@@ -277,10 +288,22 @@ func getPage(ctx context.Context, env Env, args json.RawMessage) (any, error) {
 	if err := required("id", a.ID); err != nil {
 		return nil, err
 	}
-	var pg map[string]any
-	if err := env.call(ctx, http.MethodGet, "/pages/"+esc(a.ID), nil, &pg); err != nil {
+	p, err := principal(ctx)
+	if err != nil {
 		return nil, err
 	}
+	var view views.PageView
+	if err := env.read(func(db identity.DB) error {
+		acc, err := views.OpenPage(ctx, db, p, a.ID)
+		if err != nil {
+			return err
+		}
+		view, err = views.Page(ctx, db, p, a.ID, acc)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	pg := asMap(view)
 	out := pick(pg, "id", "title", "spaceKey", "version", "updatedAt", "labels", "properties", "restricted")
 	out["text"] = docText(pg["body"])
 	if crumbs, ok := pg["ancestors"].([]any); ok && len(crumbs) > 0 {
@@ -310,10 +333,22 @@ func getItem(ctx context.Context, env Env, args json.RawMessage) (any, error) {
 	if err := required("key", a.Key); err != nil {
 		return nil, err
 	}
-	var v map[string]any
-	if err := env.call(ctx, http.MethodGet, "/items/"+esc(a.Key), nil, &v); err != nil {
+	p, err := principal(ctx)
+	if err != nil {
 		return nil, err
 	}
+	var view views.ItemView
+	if err := env.read(func(db identity.DB) error {
+		o, err := items.As(p).Open(ctx, db, strings.TrimSpace(a.Key))
+		if err != nil {
+			return err
+		}
+		view, err = views.Item(ctx, db, p, o.Item.ID, o.Role)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	v := asMap(view)
 	it, _ := v["item"].(map[string]any)
 	out := slimItem(it)
 	out["description"] = docText(it["description"])
@@ -367,17 +402,36 @@ func countItems(ctx context.Context, env Env, args json.RawMessage) (any, error)
 	if err := decode(args, &a); err != nil {
 		return nil, err
 	}
-	v := url.Values{"q": {a.Query}}
-	for k, val := range map[string]string{"space": a.Space, "by": a.By, "split": a.Split, "measure": a.Measure} {
-		if val != "" {
-			v.Set(k, val)
-		}
-	}
-	var out map[string]any
-	if err := env.call(ctx, http.MethodGet, "/items/stats?"+v.Encode(), nil, &out); err != nil {
+	p, err := principal(ctx)
+	if err != nil {
 		return nil, err
 	}
-	return out, nil
+	var out items.Stats
+	if err := env.read(func(db identity.DB) error {
+		q, err := itemsQuery(ctx, db, p, a.Query, a.Space)
+		if err != nil {
+			return err
+		}
+		out, err = items.As(p).Stats(ctx, db, q, items.StatsRequest{By: a.By, Split: a.Split, Measure: a.Measure})
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	return asMap(out), nil
+}
+
+// itemsQuery is the item query text in the space with key (all spaces
+// when empty) that p can see.
+func itemsQuery(ctx context.Context, db identity.DB, p auth.Principal, text, space string) (items.Query, error) {
+	q := items.Query{Text: text}
+	if space != "" {
+		id, err := visibleSpace(ctx, db, p, space)
+		if err != nil {
+			return q, err
+		}
+		q.SpaceID = id
+	}
+	return q, nil
 }
 
 func queryItems(ctx context.Context, env Env, args json.RawMessage) (any, error) {
@@ -389,22 +443,28 @@ func queryItems(ctx context.Context, env Env, args json.RawMessage) (any, error)
 	if err := decode(args, &a); err != nil {
 		return nil, err
 	}
-	v := url.Values{"q": {a.Query}, "limit": {strconv.Itoa(clamp(a.Limit, 50, 200))}}
-	if a.Space != "" {
-		v.Set("space", a.Space)
-	}
-	var out struct {
-		Items     []map[string]any `json:"items"`
-		Truncated bool             `json:"truncated"`
-	}
-	if err := env.call(ctx, http.MethodGet, "/items?"+v.Encode(), nil, &out); err != nil {
+	p, err := principal(ctx)
+	if err != nil {
 		return nil, err
 	}
-	list := make([]map[string]any, 0, len(out.Items))
-	for _, it := range out.Items {
-		list = append(list, prune(slimItem(it)))
+	var found []items.Item
+	var truncated bool
+	if err := env.read(func(db identity.DB) error {
+		q, err := itemsQuery(ctx, db, p, a.Query, a.Space)
+		if err != nil {
+			return err
+		}
+		q.Limit = clamp(a.Limit, 50, 200)
+		found, truncated, err = items.As(p).List(ctx, db, q)
+		return err
+	}); err != nil {
+		return nil, err
 	}
-	return map[string]any{"items": list, "truncated": out.Truncated}, nil
+	list := make([]map[string]any, 0, len(found))
+	for _, it := range found {
+		list = append(list, prune(slimItem(asMap(it))))
+	}
+	return map[string]any{"items": list, "truncated": truncated}, nil
 }
 
 func listRisks(ctx context.Context, env Env, args json.RawMessage) (any, error) {

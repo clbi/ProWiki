@@ -11,6 +11,7 @@ import (
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/pages"
+	"github.com/clbi/prowiki/internal/views"
 )
 
 func (a *api) pageRoutes(mux *http.ServeMux) {
@@ -34,13 +35,9 @@ func (a *api) loadPage(w http.ResponseWriter, r *http.Request, needEdit bool) (a
 	if !ok {
 		return p, authz.PageAccess{}, false
 	}
-	acc, err := authz.PageAccessFor(r.Context(), a.pool, p, r.PathValue("id"))
+	acc, err := views.OpenPage(r.Context(), a.pool, p, r.PathValue("id"))
 	if err != nil {
 		a.fail(w, r, err)
-		return p, acc, false
-	}
-	if !acc.CanView {
-		a.fail(w, r, authz.ErrForbidden)
 		return p, acc, false
 	}
 	if needEdit && !acc.CanEdit {
@@ -92,24 +89,6 @@ func (a *api) handleCreatePage(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusCreated, pg)
 }
 
-type pageView struct {
-	pages.Page
-	SpaceKey   string           `json:"spaceKey"`
-	Ancestors  []pages.Crumb    `json:"ancestors"`
-	CanEdit    bool             `json:"canEdit"`
-	Restricted bool             `json:"restricted"`
-	Watching   bool             `json:"watching"`
-	Watchers   int              `json:"watchers"`
-	Properties pages.Properties `json:"properties"`
-	Approval   pageApproval     `json:"approval"`
-}
-
-type pageApproval struct {
-	pages.Approval
-	CanApprove bool `json:"canApprove"`
-	CanManage  bool `json:"canManage"`
-}
-
 func (a *api) handleGetPage(w http.ResponseWriter, r *http.Request) {
 	_, acc, ok := a.loadPage(w, r, false)
 	if !ok {
@@ -119,37 +98,13 @@ func (a *api) handleGetPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) writePage(w http.ResponseWriter, r *http.Request, id string, acc authz.PageAccess) {
-	pg, err := pages.Get(r.Context(), a.pool, id)
+	p, _ := auth.PrincipalFrom(r.Context())
+	v, err := views.Page(r.Context(), a.pool, p, id, acc)
 	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	crumbs, err := pages.Ancestors(r.Context(), a.pool, id)
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	var key string
-	if err := a.pool.QueryRow(r.Context(), `SELECT key FROM spaces WHERE id = $1`, pg.SpaceID).Scan(&key); err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	view := pageView{Page: pg, SpaceKey: key, Ancestors: nonNil(crumbs), CanEdit: acc.CanEdit, Restricted: acc.Restricted}
-	if p, ok := auth.PrincipalFrom(r.Context()); ok {
-		if view.Watching, view.Watchers, err = pages.Watching(r.Context(), a.pool, pg, p.User.ID); err != nil {
-			a.fail(w, r, err)
-			return
-		}
-	}
-	if view.Properties, err = pages.GetProperties(r.Context(), a.pool, pg.ID); err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	if view.Approval, err = a.approvalView(r, pg, acc); err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	httpx.WriteJSON(w, http.StatusOK, view)
+	httpx.WriteJSON(w, http.StatusOK, v)
 }
 
 func (a *api) handleUpdatePage(w http.ResponseWriter, r *http.Request) {
