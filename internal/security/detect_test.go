@@ -155,6 +155,27 @@ func TestClientIP(t *testing.T) {
 		t.Fatalf("x-forwarded-for: %s", got)
 	}
 
+	// Proxies inside the network append private addresses after the
+	// client's; a client-written entry on the left is never reached.
+	r.Header.Set("X-Forwarded-For", "8.8.8.8, 198.51.100.7, 10.0.0.9, 172.16.0.4")
+	if got := ClientIP(r); got != "198.51.100.7" {
+		t.Fatalf("private proxy chain: %s", got)
+	}
+	// With a CDN in front (two public hops), the CDN's own address is
+	// skipped.
+	defer func(n int) { ProxyHops = n }(ProxyHops)
+	ProxyHops = 2
+	r.Header.Set("X-Forwarded-For", "8.8.8.8, 198.51.100.7, 203.0.113.80, 10.0.0.9")
+	if got := ClientIP(r); got != "198.51.100.7" {
+		t.Fatalf("behind a CDN: %s", got)
+	}
+	ProxyHops = 1
+	r.Header.Set("X-Forwarded-For", "garbage, 198.51.100.7")
+	if got := ClientIP(r); got != "198.51.100.7" {
+		t.Fatalf("junk left of the proxy's entry: %s", got)
+	}
+	r.Header.Set("X-Forwarded-For", "1.2.3.4, 198.51.100.7")
+
 	// Off Fly.io a client-sent Fly-Client-IP passes through the proxy
 	// unchanged and must not be trusted.
 	OnFly = false

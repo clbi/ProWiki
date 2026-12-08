@@ -122,6 +122,8 @@ Feature: Security log and alerts
   Scenario: The client address cannot be faked
     Given ProWiki runs behind a reverse proxy
     Then the address logged and blocked is the one the proxy adds to X-Forwarded-For
+    And entries added by proxies on private addresses are skipped
+    And with PROWIKI_TRUSTED_PROXY_HOPS=2 the address a CDN in front of the proxy adds is skipped too
     And a Fly-Client-IP header is only trusted on Fly.io, where Fly's proxy sets it
 ```
 
