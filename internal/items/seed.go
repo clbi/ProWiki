@@ -207,7 +207,8 @@ type Kit struct {
 }
 
 // ProductKit is for product development (spec 4.4: initiative > epic >
-// story > task), with discovery ideas.
+// story > task). Ideas live in ideas spaces (IdeasKit) and are promoted
+// into product spaces.
 func ProductKit() Kit {
 	return Kit{
 		Workflow: deliveryWorkflow(),
@@ -225,8 +226,15 @@ func ProductKit() Kit {
 			{Key: "milestone", Name: "Milestone", Color: "pink", Milestone: true,
 				Description: "A date to hit, such as a release or a launch. Shows as a diamond on the timeline."},
 		},
-		After: []func(context.Context, identity.DB, string) error{SeedDiscovery},
 	}
+}
+
+// IdeasKit is for ideas spaces: ideas on the Discovery workflow, and tasks
+// for the follow-up work their screening asks for (a DPIA, a security
+// review).
+func IdeasKit() Kit {
+	return Kit{Workflow: discoveryWorkflow(), Types: []ItemType{ideaType()},
+		Before: []func(context.Context, identity.DB, string) error{seedTasks}}
 }
 
 // ManagementSystemKit is for ISMS, PIMS and other management systems.

@@ -114,5 +114,5 @@ Feature: Home page
 
   @HOME-003
   Scenario: Navigation
-    Then the left menu leads to spaces and to the cross-space views Ideas, Timeline, Risks, Controls and Annual wheel
+    Then the left menu leads to spaces and to the cross-space views Timeline, Risks, Controls and Annual wheel
 ```

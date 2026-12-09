@@ -11,7 +11,6 @@ import {
   Home,
   KanbanSquare,
   KeyRound,
-  Lightbulb,
   LogOut,
   Menu,
   X,
@@ -45,7 +44,6 @@ const adminNav: NavItem[] = [
 const nav: NavItem[] = [
   { label: 'Home', icon: Home, to: '/' },
   { label: 'Spaces', icon: BookOpen, to: '/spaces' },
-  { label: 'Ideas', icon: Lightbulb, to: '/ideas' },
   { label: 'Boards', icon: KanbanSquare },
   { label: 'Timeline', icon: ChartGantt, to: '/timeline' },
   { label: 'Risks', icon: ShieldAlert, to: '/risks' },

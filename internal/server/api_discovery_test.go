@@ -9,8 +9,10 @@ func TestDiscoveryAPI(t *testing.T) {
 	h := newAPI(t)
 	owner := devLogin(t, h, "pm@example.com")
 	outsider := devLogin(t, h, "outsider@example.com")
-	if code := owner.do("POST", "/api/v1/spaces", `{"key":"PROD","name":"Product","type":"product"}`, nil); code != http.StatusCreated {
-		t.Fatalf("create space: %d", code)
+	for _, body := range []string{`{"key":"PROD","name":"Product","type":"ideas"}`, `{"key":"DEL","name":"Delivery","type":"product"}`} {
+		if code := owner.do("POST", "/api/v1/spaces", body, nil); code != http.StatusCreated {
+			t.Fatalf("create space: %d", code)
+		}
 	}
 	for _, body := range []string{
 		`{"type":"idea","title":"Swish","fields":{"reach":500,"impact":2,"confidence":50,"effort":5}}`,
@@ -21,7 +23,7 @@ func TestDiscoveryAPI(t *testing.T) {
 			t.Fatalf("create idea: %d", code)
 		}
 	}
-	owner.do("POST", "/api/v1/spaces/PROD/items", `{"type":"story","title":"Not an idea"}`, nil)
+	owner.do("POST", "/api/v1/spaces/PROD/items", `{"type":"task","title":"Not an idea"}`, nil)
 
 	var pf struct {
 		Items []struct {
@@ -55,11 +57,24 @@ func TestDiscoveryAPI(t *testing.T) {
 	if code := owner.do("POST", "/api/v1/items/PROD-2/transition", `{"status":"Approved"}`, nil); code != 200 {
 		t.Fatalf("approve: %d", code)
 	}
-	if code := outsider.do("POST", "/api/v1/items/PROD-2/promote", `{}`, nil); code != http.StatusNotFound {
+	if code := outsider.do("POST", "/api/v1/items/PROD-2/promote", `{"space":"DEL"}`, nil); code != http.StatusNotFound {
 		t.Fatalf("outsider promote: %d", code)
 	}
-	var epic struct{ Key, TypeKey, Title string }
-	if code := owner.do("POST", "/api/v1/items/PROD-2/promote", `{"type":"epic"}`, &epic); code != http.StatusCreated || epic.TypeKey != "epic" || epic.Title != "Klarna" {
+	// An ideas space has no epics: the idea is promoted into a product space.
+	if code := owner.do("POST", "/api/v1/items/PROD-2/promote", `{"type":"epic"}`, nil); code != http.StatusBadRequest {
+		t.Fatalf("promote within the ideas space: %d", code)
+	}
+	// Editing the ideas space is not enough: the target space must be editable too.
+	var om struct{ User struct{ ID string } }
+	outsider.do("GET", "/api/v1/me", "", &om)
+	owner.do("PUT", "/api/v1/spaces/PROD/members", `{"principalType":"user","principalId":"`+om.User.ID+`","role":"editor"}`, nil)
+	owner.do("PUT", "/api/v1/spaces/DEL/members", `{"principalType":"user","principalId":"`+om.User.ID+`","role":"viewer"}`, nil)
+	if code := outsider.do("POST", "/api/v1/items/PROD-2/promote", `{"space":"DEL"}`, nil); code != http.StatusForbidden {
+		t.Fatalf("promote into a read-only space: %d", code)
+	}
+	var epic struct{ Key, TypeKey, Title, SpaceKey string }
+	if code := owner.do("POST", "/api/v1/items/PROD-2/promote", `{"type":"epic","space":"DEL"}`, &epic); code != http.StatusCreated ||
+		epic.TypeKey != "epic" || epic.Title != "Klarna" || epic.Key != "DEL-1" {
 		t.Fatalf("promote: %d %+v", code, epic)
 	}
 	var idea itemViewResp
@@ -67,7 +82,7 @@ func TestDiscoveryAPI(t *testing.T) {
 	if idea.Item.StatusName != "Promoted" {
 		t.Fatalf("idea status: %+v", idea.Item)
 	}
-	if code := owner.do("POST", "/api/v1/items/PROD-2/promote", `{}`, nil); code != http.StatusConflict {
+	if code := owner.do("POST", "/api/v1/items/PROD-2/promote", `{"space":"DEL"}`, nil); code != http.StatusConflict {
 		t.Fatalf("promote twice: %d", code)
 	}
 

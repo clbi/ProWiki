@@ -125,6 +125,44 @@ func (o Opened) Move(ctx context.Context, db identity.DB, status string) (Item, 
 	return Move(ctx, db, o.Item.ID, status, o.Role)
 }
 
+// Promote turns the idea into a delivery item of type toType in the space
+// with id toSpaceID ("" is the idea's own space). The caller must be able
+// to edit both spaces and use the type.
+func (o Opened) Promote(ctx context.Context, db identity.DB, toSpaceID, toType string) (Item, error) {
+	if !o.CanEdit() {
+		return Item{}, readOnly(o.Item.SpaceKey)
+	}
+	if toSpaceID == "" {
+		toSpaceID = o.Item.SpaceID
+	}
+	role := o.Role
+	if toSpaceID != o.Item.SpaceID {
+		var err error
+		if role, err = authz.SpaceRole(ctx, db, o.c.p, toSpaceID); err != nil {
+			return Item{}, err
+		}
+		if !role.Allows(authz.ViewSpace) {
+			return Item{}, identity.ErrNotFound
+		}
+		if !role.Allows(authz.EditContent) {
+			return Item{}, readOnly(spaceKeyOf(ctx, db, toSpaceID))
+		}
+	}
+	if toType == "" {
+		toType = "epic"
+	}
+	if typ, err := GetType(ctx, db, toSpaceID, toType); err == nil {
+		ok, err := authz.CanUseType(ctx, db, o.c.p, role, typ.ID)
+		if err != nil {
+			return Item{}, err
+		}
+		if !ok {
+			return Item{}, fmt.Errorf("%w: you cannot create %s items in that space", identity.ErrInvalid, typ.Name)
+		}
+	}
+	return Promote(ctx, db, o.Item.ID, toSpaceID, toType, o.Role)
+}
+
 // Rank places the item between two neighbours in its column.
 func (o Opened) Rank(ctx context.Context, db identity.DB, after, before string) error {
 	if !o.CanEdit() {

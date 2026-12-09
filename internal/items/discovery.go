@@ -47,11 +47,13 @@ func createFollowUps(ctx context.Context, db identity.DB, typ ItemType, it Item,
 }
 
 // Promote turns an idea into a delivery item of another type, such as an
-// epic (spec 5.1). The new item gets the idea's title, description,
-// priority and labels, copies of its links, and an "implements" link to the
-// idea. When the idea's workflow has a status named "Promoted", the idea
-// moves there, and promotion is allowed only where that move is.
-func Promote(ctx context.Context, db identity.DB, id, toType string, role authz.Role) (Item, error) {
+// epic (spec 5.1), in the space with id toSpaceID ("" is the idea's own
+// space; ideas spaces promote to a product space). The new item gets the
+// idea's title, description, priority and labels, copies of its links, and
+// an "implements" link to the idea. When the idea's workflow has a status
+// named "Promoted", the idea moves there, and promotion is allowed only
+// where that move is.
+func Promote(ctx context.Context, db identity.DB, id, toSpaceID, toType string, role authz.Role) (Item, error) {
 	idea, err := Get(ctx, db, id)
 	if err != nil {
 		return Item{}, err
@@ -62,8 +64,14 @@ func Promote(ctx context.Context, db identity.DB, id, toType string, role authz.
 	if toType == "" {
 		toType = "epic"
 	}
-	target, err := GetType(ctx, db, idea.SpaceID, toType)
+	if toSpaceID == "" {
+		toSpaceID = idea.SpaceID
+	}
+	target, err := GetType(ctx, db, toSpaceID, toType)
 	if err != nil {
+		if toSpaceID == idea.SpaceID {
+			return Item{}, fmt.Errorf("%w: this space has no item type %q; choose a space to promote to", identity.ErrInvalid, toType)
+		}
 		return Item{}, fmt.Errorf("%w: unknown item type %q", identity.ErrInvalid, toType)
 	}
 	if target.ID == idea.TypeID {
@@ -95,7 +103,7 @@ func Promote(ctx context.Context, db identity.DB, id, toType string, role authz.
 	if string(desc) == "null" {
 		desc = nil
 	}
-	created, err := Create(ctx, db, idea.SpaceID, who, New{
+	created, err := Create(ctx, db, toSpaceID, who, New{
 		Type: target.Key, Title: idea.Title, Description: json.RawMessage(desc),
 		Priority: idea.Priority, Labels: idea.Labels,
 	})

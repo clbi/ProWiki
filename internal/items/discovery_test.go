@@ -8,6 +8,8 @@ import (
 	"github.com/clbi/prowiki/internal/authz"
 	"github.com/clbi/prowiki/internal/identity"
 	"github.com/clbi/prowiki/internal/items"
+	"github.com/clbi/prowiki/internal/spaces"
+	"github.com/clbi/prowiki/internal/spacetypes"
 )
 
 func TestScoringModels(t *testing.T) {
@@ -46,7 +48,14 @@ func deref(f *float64) any {
 }
 
 func TestDiscoveryFlow(t *testing.T) {
-	pool, s, u := setup(t, "product")
+	pool, s, u := setup(t, "ideas")
+	prod, err := spaces.Create(ctx, pool, u.ID, spaces.New{Key: "PROD", Name: "Product", Type: "product"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := spacetypes.SeedItems(ctx, pool, prod); err != nil {
+		t.Fatal(err)
+	}
 	idea, err := items.Create(ctx, pool, s.ID, u.ID, items.New{Type: "idea", Title: "Pay with Swish",
 		Fields: map[string]json.RawMessage{"reach": json.RawMessage(`500`), "impact": json.RawMessage(`2`),
 			"confidence": json.RawMessage(`50`), "effort": json.RawMessage(`5`)}})
@@ -63,7 +72,7 @@ func TestDiscoveryFlow(t *testing.T) {
 		t.Fatalf("approve unscreened: %v", err)
 	}
 	// Promotion needs approval.
-	if _, err := items.Promote(ctx, pool, idea.ID, "epic", authz.RoleEditor); !errors.Is(err, identity.ErrInvalid) {
+	if _, err := items.Promote(ctx, pool, idea.ID, prod.ID, "epic", authz.RoleEditor); !errors.Is(err, identity.ErrInvalid) {
 		t.Fatalf("promote new idea: %v", err)
 	}
 	// "Yes" to personal data creates a linked DPIA task; "no" creates nothing.
@@ -86,8 +95,12 @@ func TestDiscoveryFlow(t *testing.T) {
 	if _, err := items.Move(ctx, pool, idea.ID, "Approved", authz.RoleEditor); err != nil {
 		t.Fatal(err)
 	}
-	epic, err := items.Promote(ctx, pool, idea.ID, "epic", authz.RoleEditor)
-	if err != nil || epic.TypeKey != "epic" || epic.Title != "Pay with Swish" {
+	// An ideas space has no epics: the epic goes to a product space.
+	if _, err := items.Promote(ctx, pool, idea.ID, "", "epic", authz.RoleEditor); !errors.Is(err, identity.ErrInvalid) {
+		t.Fatalf("promote within the ideas space: %v", err)
+	}
+	epic, err := items.Promote(ctx, pool, idea.ID, prod.ID, "epic", authz.RoleEditor)
+	if err != nil || epic.TypeKey != "epic" || epic.Title != "Pay with Swish" || epic.SpaceID != prod.ID {
 		t.Fatalf("promote: %v %+v", err, epic)
 	}
 	idea, _ = items.Get(ctx, pool, idea.ID)
@@ -104,13 +117,13 @@ func TestDiscoveryFlow(t *testing.T) {
 	if !implements || !dpia {
 		t.Fatalf("epic links: %+v", links)
 	}
-	if _, err := items.Promote(ctx, pool, idea.ID, "epic", authz.RoleEditor); !errors.Is(err, identity.ErrConflict) {
+	if _, err := items.Promote(ctx, pool, idea.ID, prod.ID, "epic", authz.RoleEditor); !errors.Is(err, identity.ErrConflict) {
 		t.Fatalf("promote twice: %v", err)
 	}
 }
 
 func TestScoringValidation(t *testing.T) {
-	pool, s, _ := setup(t, "product")
+	pool, s, _ := setup(t, "ideas")
 	typ, err := items.GetType(ctx, pool, s.ID, "idea")
 	if err != nil {
 		t.Fatal(err)

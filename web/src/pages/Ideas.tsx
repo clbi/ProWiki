@@ -2,12 +2,12 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import clsx from 'clsx'
 import { Plus } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { CreateItem, StatusPill, TypeIcon } from '../components/ItemBits'
 import { Button, Select } from '../components/ui'
 import { api, type Item, type Portfolio, type PortfolioType } from '../lib/api'
 import { formatValue, itemTypesQuery } from '../lib/items'
-import { spacesQuery } from '../lib/spaces'
+import { spaceQuery, spacesQuery } from '../lib/spaces'
 
 export type IdeasView = 'ranked' | 'matrix' | 'funnel'
 
@@ -19,32 +19,22 @@ const views: [IdeasView, string][] = [
 
 const portfolioQuery = (space: string) => ({
   queryKey: ['ideas', space],
-  queryFn: () => api<Portfolio>(`/ideas${space ? `?space=${encodeURIComponent(space)}` : ''}`),
+  queryFn: () => api<Portfolio>(`/ideas?space=${encodeURIComponent(space)}`),
 })
 
-/** Idea portfolio (spec 5.1): scored items across spaces, ranked, on a matrix and as a funnel. */
-export function Ideas({ space, view }: { space: string; view: IdeasView }) {
+/** Ideas in a space (spec 5.1): scored items, ranked, on a matrix and as a funnel. */
+export function Ideas({ spaceKey, view }: { spaceKey: string; view: IdeasView }) {
   const navigate = useNavigate()
-  const spaces = useQuery(spacesQuery)
-  const data = useQuery(portfolioQuery(space))
-  const go = (s: { space?: string; view?: IdeasView }) =>
-    navigate({ to: '/ideas', search: { space: (s.space ?? space) || undefined, view: (s.view ?? view) === 'ranked' ? undefined : (s.view ?? view) } })
+  const space = useQuery(spaceQuery(spaceKey))
+  const data = useQuery(portfolioQuery(spaceKey))
+  const canEdit = space.data?.myRole === 'admin' || space.data?.myRole === 'editor'
+  const go = (v: IdeasView) => navigate({ to: '/spaces/$key/ideas', params: { key: spaceKey }, search: { view: v === 'ranked' ? undefined : v } })
 
   return (
     <div className="mx-auto max-w-6xl">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">Ideas</h1>
-        <Select aria-label="Space" value={space} onChange={(e) => go({ space: e.target.value })} className="ml-auto w-56">
-          <option value="">All spaces</option>
-          {spaces.data?.spaces.map((s) => (
-            <option key={s.key} value={s.key}>
-              {s.name} ({s.key})
-            </option>
-          ))}
-        </Select>
-      </div>
+      <h1 className="text-2xl font-semibold tracking-tight">Ideas</h1>
       <p className="mt-1 text-sm text-slate-500">Early-phase ideas, scored and screened before they become delivery work.</p>
-      {space && <NewIdea spaceKey={space} />}
+      {canEdit && <NewIdea spaceKey={spaceKey} />}
 
       <div role="tablist" className="mt-4 mb-4 flex gap-4 border-b border-slate-200 text-sm overflow-x-auto whitespace-nowrap">
         {views.map(([v, label]) => (
@@ -53,7 +43,7 @@ export function Ideas({ space, view }: { space: string; view: IdeasView }) {
             role="tab"
             aria-selected={view === v}
             className={clsx('-mb-px border-b-2 pb-2', view === v ? 'border-brand-600 font-semibold text-brand-700' : 'border-transparent text-slate-500')}
-            onClick={() => go({ view: v })}
+            onClick={() => go(v)}
           >
             {label}
           </button>
@@ -63,7 +53,7 @@ export function Ideas({ space, view }: { space: string; view: IdeasView }) {
       {data.data &&
         (data.data.items.length === 0 ? (
           <p className="rounded-lg border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-500">
-            No ideas yet. Ideas are items of a scored type, such as Idea in product spaces. Pick a space to add one, or add discovery to a space under Settings › Item types.
+            No ideas yet. {canEdit ? 'Add one with New idea.' : 'Editors of this space can add them.'}
           </p>
         ) : view === 'matrix' ? (
           <Matrix portfolio={data.data} />
@@ -75,6 +65,18 @@ export function Ideas({ space, view }: { space: string; view: IdeasView }) {
       {data.data?.truncated && <p className="mt-2 text-xs text-slate-500">Showing the first 1000 ideas.</p>}
     </div>
   )
+}
+
+/** /ideas from before ideas were a space type: opens the first ideas space. */
+export function IdeasRedirect({ space }: { space?: string }) {
+  const navigate = useNavigate()
+  const spaces = useQuery(spacesQuery)
+  const target = space ?? spaces.data?.spaces.find((s) => s.type === 'ideas' && !s.archivedAt)?.key
+  useEffect(() => {
+    if (target) navigate({ to: '/spaces/$key/ideas', params: { key: target }, replace: true })
+    else if (spaces.data) navigate({ to: '/spaces', replace: true })
+  }, [target, spaces.data, navigate])
+  return null
 }
 
 function NewIdea({ spaceKey }: { spaceKey: string }) {

@@ -1512,7 +1512,7 @@ export type SpaceContents = {
 
 export type SpaceRole = 'viewer' | 'editor' | 'admin'
 
-export type SpaceType = 'product' | 'management-system' | 'team' | 'general' | 'support' | 'contracts' | 'vendors' | 'crm'
+export type SpaceType = 'product' | 'management-system' | 'team' | 'general' | 'support' | 'contracts' | 'vendors' | 'crm' | 'ideas'
 
 export type SpaceTypeInfo = {
   key: SpaceType
@@ -1521,7 +1521,7 @@ export type SpaceTypeInfo = {
   /** The type can start from a management system template (/space-templates) */
   templates: boolean
   /** Extra sections in the space's navigation */
-  sections: ('controls' | 'soa' | 'faq' | 'contracts' | 'vendor-risks' | 'crm')[]
+  sections: ('controls' | 'soa' | 'faq' | 'contracts' | 'vendor-risks' | 'crm' | 'ideas')[]
   /** A superadmin turned off new spaces of this type (system setting disabledSpaceTypes); existing spaces keep working */
   disabled: boolean
   /** The current user may create a space of this type (superadmins may create disabled types) */

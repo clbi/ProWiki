@@ -140,7 +140,14 @@ func GetByKey(ctx context.Context, db identity.DB, key string) (Item, error) {
 	if !ok {
 		return Item{}, identity.ErrNotFound
 	}
-	return ScanItem(db.QueryRow(ctx, SelectSQL(true)+` WHERE s.key = $1 AND i.number = $2 AND i.deleted_at IS NULL`, space, n))
+	it, err := ScanItem(db.QueryRow(ctx, SelectSQL(true)+` WHERE s.key = $1 AND i.number = $2 AND i.deleted_at IS NULL`, space, n))
+	if !errors.Is(err, identity.ErrNotFound) {
+		return it, err
+	}
+	// An item that moved to another space (such as an idea moved to an
+	// ideas space) is still found by its former key.
+	return ScanItem(db.QueryRow(ctx, SelectSQL(true)+` WHERE i.id = (SELECT item_id FROM item_key_aliases WHERE space_key = $1 AND number = $2)
+		AND i.deleted_at IS NULL`, space, n))
 }
 
 // Get returns an item by id, with its description.

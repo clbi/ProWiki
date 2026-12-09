@@ -10,9 +10,25 @@ Feature: Evaluate ideas before delivery
 
   @IDEA-001
   Scenario: Discovery workflow
-    Given a product space
+    Given an ideas space
     Then the idea type uses the Discovery workflow:
       New, Evaluating, Validated, Approved, Promoted, plus Parked and Rejected
+
+  @IDEA-009
+  Scenario: Ideas is a space type
+    When I create a space of type "Ideas"
+    Then it starts with the Idea type on the Discovery workflow and a Task type for follow-up work
+    And its navigation shows Ideas with the Ranked, Matrix and Funnel views for that space
+    And its members reach it like any other space: viewers read, editors add and change ideas
+
+  @IDEA-010
+  Scenario: Existing ideas move into an ideas space
+    Given ideas in product spaces before ideas became a space type
+    When ProWiki is upgraded
+    Then the ideas move to a new space "Ideas" (key IDEAS) with their comments, history, links and attachments
+    And its members are the members of the spaces the ideas came from, each with their highest role
+    And an idea's old key, such as PROD-12, still opens it under its new key
+    And product spaces no longer have an Idea type
 
   @IDEA-002
   Scenario Outline: Scoring models
@@ -50,15 +66,16 @@ Feature: Evaluate ideas before delivery
   @IDEA-007
   Scenario: Promote an idea
     Given the idea is approved (or the workflow has no approval step)
-    When I click Promote and choose epic (or another type)
-    Then a new item of that type is created in the same space
+    When I click Promote and choose a product space and epic (or another type)
+    Then a new item of that type is created in that space
     And the idea links to it, shows "Promoted to", and moves to Promoted
     And the idea keeps its comments and history
+    And I can only promote into spaces where I can create items
 
   @IDEA-008
-  Scenario Outline: Portfolio views across spaces
-    When I open Ideas in the left menu and choose "<view>"
-    Then I see ideas from every space I can see as <result>
+  Scenario Outline: Portfolio views in a space
+    When I open Ideas in an ideas space's navigation and choose "<view>"
+    Then I see the space's ideas as <result>
     Examples:
       | view   | result                                                   |
       | Ranked | highest score first, with the inputs behind each score   |

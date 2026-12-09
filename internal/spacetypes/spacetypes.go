@@ -44,6 +44,7 @@ const (
 	SectionContracts   Section = "contracts"
 	SectionVendorRisks Section = "vendor-risks"
 	SectionCRM         Section = "crm"
+	SectionIdeas       Section = "ideas"
 )
 
 // Type is a space type.
@@ -66,12 +67,17 @@ type Type struct {
 	content func(ctx context.Context, tx pgx.Tx, s spaces.Space, userID string, now time.Time) error
 }
 
+// IdeasSpaceType is the key of the ideas space type.
+const IdeasSpaceType = "ideas"
+
 // Default is the type of spaces created without one.
 const Default = "general"
 
 var registry = []Type{
 	{Key: "product", Name: "Product", kit: items.ProductKit,
-		Description: "Product development: initiatives, epics, stories, tasks, bugs and milestones on a delivery workflow, with discovery ideas."},
+		Description: "Product development: initiatives, epics, stories, tasks, bugs and milestones on a delivery workflow. Ideas from an ideas space are promoted into it."},
+	{Key: IdeasSpaceType, Name: "Ideas", kit: items.IdeasKit, Sections: []Section{SectionIdeas},
+		Description: "Early-phase ideas, scored (RICE by default) and screened for personal data, security and regulation, shown ranked, on a matrix and as a funnel. Approved ideas are promoted to epics in a product space."},
 	{Key: "management-system", Name: "Management system", kit: items.ManagementSystemKit, Templates: true,
 		Sections:    []Section{SectionControls, SectionSoA},
 		Description: "An ISMS, PIMS or other management system: tasks, nonconformities, audit findings, risks and control tests, with controls and a Statement of Applicability."},
