@@ -29,6 +29,69 @@ export type AISettings = {
   }
 }
 
+export type AccessGrant = AccessPrincipal & {
+  role: SpaceRole
+}
+
+export type AccessItemRestriction = {
+  id: string
+  /** Item key */
+  key: string
+  title: string
+  /** Items of a restricted type */
+  items?: number
+  allowed: AccessPrincipal[]
+}
+
+export type AccessPrincipal = {
+  type: 'user' | 'group'
+  id: string
+  name: string
+  email?: string
+  /** Users in a group */
+  members?: number
+  /** The user or group no longer exists */
+  missing?: boolean
+}
+
+export type AccessRestrictions = {
+  pages: {
+    pageId: string
+    title: string
+    view: AccessPrincipal[]
+    edit: AccessPrincipal[]
+  }[]
+  items: AccessItemRestriction[]
+  types: AccessItemRestriction[]
+  fields: {
+    type: string
+    field: string
+    groups: AccessPrincipal[]
+  }[]
+}
+
+export type AccessSpace = {
+  id: string
+  key: string
+  name: string
+  type: SpaceType
+  archived: boolean
+  aiEnabled: boolean
+  grants: AccessGrant[]
+  denied: AccessPrincipal[]
+  restrictedPages: number
+  restrictedItems: number
+  restrictedTypes: number
+  restrictedFields: number
+}
+
+export type AccessUserItem = {
+  id: string
+  key: string
+  title: string
+  canView: boolean
+}
+
 export type ActivityEntry = {
   id: string
   at: string
@@ -1750,6 +1813,32 @@ export type User = {
   status: 'active' | 'disabled'
   createdAt: string
   lastLoginAt?: string
+}
+
+export type UserAccess = {
+  user: User
+  groups: AccessPrincipal[]
+  globalAdmin: boolean
+  spaces: {
+    id: string
+    key: string
+    name: string
+    type: SpaceType
+    archived: boolean
+    role: 'none' | 'viewer' | 'editor' | 'admin'
+    grants: AccessGrant[]
+    deniedBy: AccessPrincipal[]
+    bypassesRestrictions: boolean
+    pages: {
+      pageId: string
+      title: string
+      canView: boolean
+      canEdit: boolean
+    }[]
+    items: AccessUserItem[]
+    types: AccessUserItem[]
+    hiddenFields: string[]
+  }[]
 }
 
 export type UserRef = {

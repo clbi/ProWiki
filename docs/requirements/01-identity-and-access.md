@@ -314,3 +314,36 @@ Feature: Personal API tokens
     Then the request is unauthenticated
     And the token list shows when each token was last used
 ```
+
+## Access overview
+
+```gherkin
+Feature: Access overview for admins
+  Admins and superadmins see who has access to what, and can look up one
+  user's effective access and where it comes from. The overview only reads;
+  roles and restrictions are changed where they live.
+
+  @AUTH-105
+  Scenario: Access per space
+    Given I am an admin or superadmin
+    When I open Access under Administration
+    Then I see every space, archived ones included, with the users and groups granted admin, editor and viewer
+    And the groups denied the space
+    And how many pages, items, item types and fields are restricted in it
+    And I can expand a space to see each restriction and who it lets in
+
+  @AUTH-106
+  Scenario: Access of one user
+    Given I am an admin or superadmin
+    When I search for a user under Access, By user, or choose "View access" on the Users page
+    Then I see their global role, status and groups
+    And for every space they are granted or denied: their effective role and each grant behind it, directly or through a group
+    And which group denial or archived state limits the role
+    And which restricted pages, items, item types and fields they can and cannot reach
+
+  @AUTH-107
+  Scenario: Only admins see the overview
+    Given I am a member or guest
+    When I request the access overview
+    Then the request is refused
+```
