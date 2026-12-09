@@ -148,6 +148,8 @@ spaces, configurable per space.
 
 ### 5.1 Discovery (early-phase ideas)
 
+- Ideas live in ideas spaces (space type `ideas`); membership decides who
+  takes part. Approved ideas are promoted into a product space.
 - Idea item type with a discovery workflow: `new > evaluating > validated >
   approved > promoted` (or `rejected` / `parked`).
 - Configurable scoring models: RICE, ICE, value vs effort, or custom weighted
@@ -157,7 +159,7 @@ spaces, configurable per space.
 - Risk and compliance screening: checklist on the idea (personal data?
   security impact? regulatory scope?) that can create linked risks or a DPIA
   task automatically.
-- Promote an approved idea to an epic (keeps links and history).
+- Promote an approved idea to an epic in a product space (keeps links and history).
 - Idea portfolio views: matrix (value vs effort), ranked list, funnel.
 
 ### 5.2 Risk register

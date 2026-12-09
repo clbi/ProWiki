@@ -34,7 +34,8 @@ Feature: Create a space
     And its navigation shows <sections>
     Examples:
       | type              | content                                                                                   | sections                     |
-      | Product           | initiative, epic, story, task, bug, idea, risk and milestone types on a delivery workflow, with a discovery workflow for ideas | standard sections            |
+      | Product           | initiative, epic, story, task, bug, risk and milestone types on a delivery workflow       | standard sections            |
+      | Ideas             | Idea type on the Discovery workflow, and a Task type for screening follow-ups             | Ideas                        |
       | Management system | tasks, nonconformities, audit findings, risks and control tests; optionally an ISMS or PIMS template | Controls, Statement of Applicability |
       | Team              | pages and tasks                                                                           | standard sections            |
       | General           | pages and tasks (the default type)                                                        | standard sections            |

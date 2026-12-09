@@ -8,7 +8,7 @@ import { Items } from './pages/Items'
 import { LazyItemScreen, LazyPageScreen } from './pages/LazyPageScreen'
 import { Login } from './pages/Login'
 import { SpaceLayout, SpaceOverview } from './pages/Space'
-import { Ideas, type IdeasView } from './pages/Ideas'
+import { Ideas, IdeasRedirect, type IdeasView } from './pages/Ideas'
 import { SearchPage } from './pages/Search'
 import { NotificationSettings } from './pages/NotificationSettings'
 import type { SearchKind } from './lib/api'
@@ -176,6 +176,19 @@ const contractsRoute = createRoute({
   },
 })
 
+const spaceIdeasRoute = createRoute({
+  getParentRoute: () => spaceRoute,
+  path: 'ideas',
+  validateSearch: (s: Record<string, unknown>): { view?: IdeasView } => ({
+    view: s.view === 'matrix' || s.view === 'funnel' ? s.view : undefined,
+  }),
+  component: function SpaceIdeasRoute() {
+    const { key } = spaceRoute.useParams()
+    const { view } = spaceIdeasRoute.useSearch()
+    return <Ideas spaceKey={key} view={view ?? 'ranked'} />
+  },
+})
+
 const faqRoute = createRoute({
   getParentRoute: () => spaceRoute,
   path: 'faq',
@@ -234,16 +247,16 @@ const searchRoute = createRoute({
     return <SearchPage key={`${q}|${kind}|${space}|${label}`} q={q ?? ''} kind={kind} space={space} label={label} />
   },
 })
+// Ideas used to be a cross-space page; they now live in ideas spaces.
 const ideasRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/ideas',
-  validateSearch: (s: Record<string, unknown>): { space?: string; view?: IdeasView } => ({
+  validateSearch: (s: Record<string, unknown>): { space?: string } => ({
     space: typeof s.space === 'string' && s.space ? s.space : undefined,
-    view: s.view === 'matrix' || s.view === 'funnel' ? s.view : undefined,
   }),
   component: function IdeasRoute() {
-    const { space, view } = ideasRoute.useSearch()
-    return <Ideas space={space ?? ''} view={view ?? 'ranked'} />
+    const { space } = ideasRoute.useSearch()
+    return <IdeasRedirect space={space} />
   },
 })
 const risksRoute = createRoute({
@@ -376,7 +389,7 @@ const securityLogRoute = createRoute({
   },
 })
 
-export const routeTree = rootRoute.addChildren([loginRoute, setPasswordRoute, forgotPasswordRoute, oauthAuthorizeRoute, appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, risksRoute, controlsRoute, wheelRoute, timelineRoute, searchRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, registerRoute, faqRoute, contractsRoute, crmRoute.addChildren([crmPipelineRoute, crmDealsRoute, crmDealRoute, crmOrgsRoute, crmOrgRoute, crmContactsRoute, crmContactRoute, crmActivitiesRoute, crmStagesRoute, crmErasuresRoute]), spaceControlsRoute, soaRoute, recurringRoute, spaceTimelineRoute, settingsRoute]), tokensRoute, aiSettingsRoute, systemSettingsRoute, notificationSettingsRoute, usersRoute, importRoute, accountRoute, reportRoute, securityLogRoute])])
+export const routeTree = rootRoute.addChildren([loginRoute, setPasswordRoute, forgotPasswordRoute, oauthAuthorizeRoute, appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, risksRoute, controlsRoute, wheelRoute, timelineRoute, searchRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, registerRoute, faqRoute, contractsRoute, spaceIdeasRoute, crmRoute.addChildren([crmPipelineRoute, crmDealsRoute, crmDealRoute, crmOrgsRoute, crmOrgRoute, crmContactsRoute, crmContactRoute, crmActivitiesRoute, crmStagesRoute, crmErasuresRoute]), spaceControlsRoute, soaRoute, recurringRoute, spaceTimelineRoute, settingsRoute]), tokensRoute, aiSettingsRoute, systemSettingsRoute, notificationSettingsRoute, usersRoute, importRoute, accountRoute, reportRoute, securityLogRoute])])
 
 export function createAppRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient } })

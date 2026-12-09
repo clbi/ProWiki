@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import clsx from 'clsx'
 import { ArrowUpRight, CircleAlert, CircleCheck, Eye, EyeOff, CircleDashed, CircleX, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, Link2, Pencil, Plus, Trash2, X } from 'lucide-react'
-import { type FormEvent, type ReactNode, useState } from 'react'
+import { type FormEvent, type ReactNode, useEffect, useState } from 'react'
 import { Attachments } from '../components/Attachments'
 import { DocEditor, DocView } from '../components/Editor'
 import { RiskAssessment } from '../components/RiskBits'
@@ -13,6 +13,7 @@ import { useUploader } from '../lib/attachments'
 import { api, type Comment, type Doc, type ExternalLink, type FieldDef, type HistoryEntry, type Item, type ItemView, type Priority } from '../lib/api'
 import { formatValue, itemQuery, itemsChanged, itemTypesQuery, missingRequired, priorities } from '../lib/items'
 import { useMe } from '../lib/session'
+import { spacesQuery } from '../lib/spaces'
 import { ItemRestrictionsButton } from '../components/ItemRestrictions'
 import { ItemTracker } from '../components/ItemTracker'
 import { SupportConversation } from '../components/SupportConversation'
@@ -52,6 +53,14 @@ export function ItemScreen({ spaceKey, itemKey }: { spaceKey: string; itemKey: s
       navigate({ to: '/spaces/$key/items', params: { key: spaceKey }, search: {} })
     },
   })
+
+  // An item that moved to another space (an idea moved to an ideas space)
+  // is found by its old key: show it under its new one.
+  const movedKey = view.data && view.data.item.key !== itemKey ? view.data.item.key : ''
+  const movedSpace = view.data?.item.spaceKey ?? ''
+  useEffect(() => {
+    if (movedKey) navigate({ to: '/spaces/$key/items/$itemKey', params: { key: movedSpace, itemKey: movedKey }, replace: true })
+  }, [movedKey, movedSpace, navigate])
 
   if (view.isError) return <p className="text-slate-600">This item does not exist or you do not have access.</p>
   if (!view.data) return null
@@ -857,15 +866,25 @@ function Discovery({ view, spaceKey, onView }: { view: ItemView; spaceKey: strin
   const { item, type, canEdit } = view
   const qc = useQueryClient()
   const navigate = useNavigate()
-  const types = useQuery({ ...itemTypesQuery(spaceKey), enabled: canEdit && !item.promotedToKey })
+  const open = canEdit && !item.promotedToKey
+  // Ideas are promoted into a space where delivery work happens, usually a product space.
+  const spaces = useQuery({ ...spacesQuery, enabled: open })
+  // The server checks that the caller can create items in the chosen space.
+  const writable = (spaces.data?.spaces ?? []).filter((s) => !s.archivedAt && (s.type !== 'ideas' || s.key === spaceKey))
+  const [targetSpace, setTargetSpace] = useState('')
+  const space =
+    targetSpace ||
+    (writable.find((s) => s.type === 'product') ?? writable.find((s) => s.key === spaceKey) ?? writable[0])?.key ||
+    ''
+  const types = useQuery({ ...itemTypesQuery(space), enabled: open && !!space })
   const targets = (types.data ?? []).filter((t) => t.id !== type.id && !t.scoring)
   const [target, setTarget] = useState('')
-  const chosen = target || (targets.find((t) => t.key === 'epic') ?? targets[0])?.key || ''
+  const chosen = (targets.some((t) => t.key === target) ? target : '') || (targets.find((t) => t.key === 'epic') ?? targets[0])?.key || ''
   // When the workflow has a Promoted status, promotion follows its transitions (usually only from Approved).
   const hasPromoted = view.statuses.some((s) => s.name.toLowerCase() === 'promoted')
   const canPromote = !hasPromoted || view.transitions.some((t) => t.name.toLowerCase() === 'promoted')
   const promote = useMutation({
-    mutationFn: () => api<Item>(`/items/${item.key}/promote`, { method: 'POST', body: JSON.stringify({ type: chosen }) }),
+    mutationFn: () => api<Item>(`/items/${item.key}/promote`, { method: 'POST', body: JSON.stringify({ type: chosen, space }) }),
     onSuccess: (created) => {
       itemsChanged(qc)
       api<ItemView>(`/items/${item.key}`).then(onView)
@@ -896,20 +915,31 @@ function Discovery({ view, spaceKey, onView }: { view: ItemView; spaceKey: strin
         <p className="mt-2 text-xs text-slate-500">Approve the idea to promote it to delivery work.</p>
       ) : (
         canEdit &&
-        targets.length > 0 && (
-          <div className="mt-3 flex gap-2">
-            <Select aria-label="Promote to type" value={chosen} onChange={(e) => setTarget(e.target.value)} className="flex-1 py-1">
-              {targets.map((t) => (
-                <option key={t.key} value={t.key}>
-                  {t.name}
+        (writable.length === 0 ? (
+          spaces.data && <p className="mt-2 text-xs text-slate-500">There is no space to promote the idea into. Create a product space first.</p>
+        ) : (
+          <div className="mt-3 flex flex-col gap-2">
+            <Select aria-label="Promote to space" value={space} onChange={(e) => setTargetSpace(e.target.value)} className="py-1">
+              {writable.map((s) => (
+                <option key={s.key} value={s.key}>
+                  {s.name} ({s.key})
                 </option>
               ))}
             </Select>
-            <Button onClick={() => promote.mutate()} disabled={promote.isPending}>
-              <ArrowUpRight className="size-4" aria-hidden /> Promote
-            </Button>
+            <div className="flex gap-2">
+              <Select aria-label="Promote to type" value={chosen} onChange={(e) => setTarget(e.target.value)} className="flex-1 py-1">
+                {targets.map((t) => (
+                  <option key={t.key} value={t.key}>
+                    {t.name}
+                  </option>
+                ))}
+              </Select>
+              <Button onClick={() => promote.mutate()} disabled={promote.isPending || !chosen}>
+                <ArrowUpRight className="size-4" aria-hidden /> Promote
+              </Button>
+            </div>
           </div>
-        )
+        ))
       )}
       <ErrorText error={promote.error} />
     </div>

@@ -1,13 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, Outlet, useLocation, useParams } from '@tanstack/react-router'
 import clsx from 'clsx'
-import { BookOpen, ChartGantt, FileSignature, ChevronDown, ClipboardCheck, FileCheck2, Handshake, KanbanSquare, LayoutDashboard, ListTodo, Repeat, Settings, ShieldAlert, ShieldCheck, ShieldOff, Trash2, Users } from 'lucide-react'
+import { BookOpen, ChartGantt, FileSignature, ChevronDown, ClipboardCheck, FileCheck2, Handshake, KanbanSquare, Lightbulb, LayoutDashboard, ListTodo, Repeat, Settings, ShieldAlert, ShieldCheck, ShieldOff, Trash2, Users } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { ActivityFeed } from '../components/ActivityFeed'
 import { PageTree } from '../components/PageTree'
 import { ArchivedBanner } from '../components/SpaceArchive'
 import { Button, ErrorText, Input, Select } from '../components/ui'
 import { api, type DeniedGroup, type Member, type SpaceRole, type SpaceTypeInfo } from '../lib/api'
+import { itemTypesQuery } from '../lib/items'
 import { spaceQuery, useSpaceType } from '../lib/spaces'
 import { SpaceTypeName } from '../components/SpaceTypeName'
 import { userSearchQuery } from '../lib/users'
@@ -24,6 +25,7 @@ const sectionLinks: Partial<Record<Section, readonly (readonly [string, string, 
   faq: [['/faq', 'FAQ', BookOpen]],
   contracts: [['/contracts', 'Contracts', FileSignature]],
   crm: [['/crm', 'Sales CRM', Handshake]],
+  ideas: [['/ideas', 'Ideas', Lightbulb]],
 }
 
 /** Space shell: page tree on the left, the selected page or overview on the right. */
@@ -34,7 +36,10 @@ export function SpaceLayout({ spaceKey }: { spaceKey: string }) {
   // On small screens the page tree folds away above the content.
   const [treeOpenAt, setTreeOpenAt] = useState<string | null>(null)
   const treeOpen = treeOpenAt === path
-  const sections = useSpaceType(space.data?.type)?.sections ?? []
+  const typeSections = useSpaceType(space.data?.type)?.sections ?? []
+  // Any space with a scored item type (an admin added discovery) shows Ideas too.
+  const types = useQuery(itemTypesQuery(spaceKey))
+  const sections: Section[] = typeSections.includes('ideas') || !types.data?.some((t) => t.scoring) ? typeSections : [...typeSections, 'ideas']
 
   if (space.isError) return <p className="text-slate-600">This space does not exist or you do not have access.</p>
   if (!space.data) return null

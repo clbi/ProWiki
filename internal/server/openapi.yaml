@@ -1607,7 +1607,8 @@ paths:
     post:
       operationId: promoteItem
       summary: |
-        Promote an idea to a delivery item (an epic by default). The new item gets the idea's title,
+        Promote an idea to a delivery item (an epic by default), in the idea's space or in another space
+        (ideas spaces promote to a product space). The new item gets the idea's title,
         description, priority, labels and links, and an "implements" link to the idea. When the idea's
         workflow has a Promoted status, the idea moves there and promotion is allowed only where that move is.
       requestBody:
@@ -1617,6 +1618,7 @@ paths:
               type: object
               properties:
                 type: { type: string, description: Item type key of the new item, default: epic }
+                space: { type: string, description: "Key of the space to create the item in (default: the idea's space); you must be able to edit it" }
       responses:
         "201":
           description: The new item
@@ -5371,7 +5373,7 @@ components:
 
     SpaceType:
       type: string
-      enum: [product, management-system, team, general, support, contracts, vendors, crm]
+      enum: [product, management-system, team, general, support, contracts, vendors, crm, ideas]
 
     SpaceTypeInfo:
       type: object
@@ -5387,7 +5389,7 @@ components:
           description: Extra sections in the space's navigation
           items:
             type: string
-            enum: [controls, soa, faq, contracts, vendor-risks, crm]
+            enum: [controls, soa, faq, contracts, vendor-risks, crm, ideas]
         disabled:
           type: boolean
           description: A superadmin turned off new spaces of this type (system setting disabledSpaceTypes); existing spaces keep working

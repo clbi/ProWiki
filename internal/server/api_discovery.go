@@ -10,6 +10,7 @@ import (
 	"github.com/clbi/prowiki/internal/db"
 	"github.com/clbi/prowiki/internal/httpx"
 	"github.com/clbi/prowiki/internal/items"
+	"github.com/clbi/prowiki/internal/spaces"
 )
 
 // Discovery (spec 5.1, backlog P-20): idea portfolio, promotion of ideas to
@@ -107,21 +108,36 @@ func (a *api) handlePortfolio(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handlePromote turns an idea into a delivery item (an epic by default).
+// handlePromote turns an idea into a delivery item (an epic by default),
+// in the idea's own space or in the space named by "space".
 func (a *api) handlePromote(w http.ResponseWriter, r *http.Request) {
-	_, it, role, ok := a.loadItem(w, r, authz.EditContent)
+	p, ok := requireUser(w, r)
 	if !ok {
 		return
 	}
 	var body struct {
-		Type string `json:"type"`
+		Type  string `json:"type"`
+		Space string `json:"space"`
 	}
 	if !httpx.DecodeJSON(w, r, &body) {
 		return
 	}
+	ctx := r.Context()
 	var created items.Item
-	if err := db.WithTx(r.Context(), a.pool, func(tx pgx.Tx) (err error) {
-		created, err = items.Promote(r.Context(), tx, it.ID, body.Type, role)
+	if err := db.WithTx(ctx, a.pool, func(tx pgx.Tx) error {
+		idea, err := items.As(p).Open(ctx, tx, r.PathValue("item"))
+		if err != nil {
+			return err
+		}
+		toSpace := ""
+		if body.Space != "" {
+			s, err := spaces.As(p).Open(ctx, tx, body.Space)
+			if err != nil {
+				return err
+			}
+			toSpace = s.Space.ID
+		}
+		created, err = idea.Promote(ctx, tx, toSpace, body.Type)
 		return err
 	}); err != nil {
 		a.fail(w, r, err)

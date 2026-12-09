@@ -184,7 +184,7 @@ function ItemTypes({ spaceKey }: { spaceKey: string }) {
       </div>
       {!hasIdeas && (
         <div className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm">
-          <span className="flex-1 text-slate-600">Add the Idea type and Discovery workflow to evaluate ideas here before they become delivery work.</span>
+          <span className="flex-1 text-slate-600">Ideas usually live in an ideas space. To evaluate ideas in this space too, add the Idea type and Discovery workflow.</span>
           <Button variant="secondary" onClick={() => discovery.mutate()} disabled={discovery.isPending}>
             Add discovery
           </Button>
@@ -724,7 +724,7 @@ function ScoringForm({ fields, scoring, onChange }: { fields: FieldDef[]; scorin
   return (
     <div>
       <h3 className="text-sm font-semibold">Scoring</h3>
-      <p className="text-xs text-slate-500">Scored types appear in the idea portfolio, ranked by score.</p>
+      <p className="text-xs text-slate-500">Scored types appear under Ideas in the space's navigation, ranked by score.</p>
       <Select
         aria-label="Scoring model"
         className="mt-2"
