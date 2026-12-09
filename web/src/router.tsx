@@ -37,6 +37,7 @@ import { CrmActivities, CrmContacts, CrmContactScreen, CrmDeals, CrmDealScreen, 
 import { CrmSpace } from './components/CrmBits'
 import { CrmErasures } from './components/CrmErasure'
 import { SecurityLog } from './pages/SecurityLog'
+import { Access } from './pages/Access'
 import { meQuery } from './lib/session'
 import { spaceQuery } from './lib/spaces'
 
@@ -389,7 +390,17 @@ const securityLogRoute = createRoute({
   },
 })
 
-export const routeTree = rootRoute.addChildren([loginRoute, setPasswordRoute, forgotPasswordRoute, oauthAuthorizeRoute, appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, risksRoute, controlsRoute, wheelRoute, timelineRoute, searchRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, registerRoute, faqRoute, contractsRoute, spaceIdeasRoute, crmRoute.addChildren([crmPipelineRoute, crmDealsRoute, crmDealRoute, crmOrgsRoute, crmOrgRoute, crmContactsRoute, crmContactRoute, crmActivitiesRoute, crmStagesRoute, crmErasuresRoute]), spaceControlsRoute, soaRoute, recurringRoute, spaceTimelineRoute, settingsRoute]), tokensRoute, aiSettingsRoute, systemSettingsRoute, notificationSettingsRoute, usersRoute, importRoute, accountRoute, reportRoute, securityLogRoute])])
+const accessRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/settings/access',
+  validateSearch: (s: Record<string, unknown>): { user?: string } => ({ user: typeof s.user === 'string' ? s.user : undefined }),
+  component: function AccessRoute() {
+    const { user } = accessRoute.useSearch()
+    return <Access key={user ?? ''} initialUser={user} />
+  },
+})
+
+export const routeTree = rootRoute.addChildren([loginRoute, setPasswordRoute, forgotPasswordRoute, oauthAuthorizeRoute, appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, risksRoute, controlsRoute, wheelRoute, timelineRoute, searchRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, registerRoute, faqRoute, contractsRoute, spaceIdeasRoute, crmRoute.addChildren([crmPipelineRoute, crmDealsRoute, crmDealRoute, crmOrgsRoute, crmOrgRoute, crmContactsRoute, crmContactRoute, crmActivitiesRoute, crmStagesRoute, crmErasuresRoute]), spaceControlsRoute, soaRoute, recurringRoute, spaceTimelineRoute, settingsRoute]), tokensRoute, aiSettingsRoute, systemSettingsRoute, notificationSettingsRoute, usersRoute, importRoute, accountRoute, reportRoute, securityLogRoute, accessRoute])])
 
 export function createAppRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient } })

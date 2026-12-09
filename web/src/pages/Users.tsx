@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import { type FormEvent, useState } from 'react'
 import { X } from 'lucide-react'
 import { UserPicker } from '../components/ItemBits'
@@ -268,6 +269,9 @@ function UserRow({
       <td className="px-3 py-2">
         <div className="font-medium">{user.displayName}</div>
         <div className="text-xs text-slate-500">{user.email}</div>
+        <Link to="/settings/access" search={{ user: user.id }} className="text-xs text-brand-700 hover:underline">
+          View access
+        </Link>
         {(update.error || reset.error) && <ErrorText error={update.error ?? reset.error} />}
       </td>
       <td className="px-3 py-2 text-slate-600">{signInMethods(user)}</td>

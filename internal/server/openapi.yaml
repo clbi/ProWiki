@@ -3612,6 +3612,60 @@ paths:
         "409":
           description: A backup is already running
 
+  /admin/access/spaces:
+    get:
+      operationId: accessSpaces
+      summary: Access overview of every space (admins)
+      description: >
+        Every space, archived ones included, with the users and groups granted
+        a role, the groups denied the space and how many page, item, item type
+        and field restrictions it holds.
+      responses:
+        "200":
+          description: Spaces
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [spaces]
+                properties:
+                  spaces: { type: array, items: { $ref: "#/components/schemas/AccessSpace" } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /admin/access/spaces/{key}:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: accessSpaceRestrictions
+      summary: Page, item, item type and field restrictions in a space (admins)
+      responses:
+        "200":
+          description: Restrictions
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccessRestrictions" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /admin/access/users/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: accessUser
+      summary: A user's effective access and where it comes from (admins)
+      description: >
+        Global admins get every space. Others get the spaces they are granted,
+        directly or through a group, or denied, with their effective role, the
+        grants and denials behind it and whether they pass each restriction.
+      responses:
+        "200":
+          description: Access
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserAccess" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /admin/users:
     get:
       operationId: adminListUsers
@@ -5306,6 +5360,112 @@ components:
         status: { type: string, enum: [active, disabled] }
         createdAt: { type: string, format: date-time }
         lastLoginAt: { type: string, format: date-time, x-optional: true }
+
+    AccessPrincipal:
+      type: object
+      properties:
+        type: { type: string, enum: [user, group] }
+        id: { type: string, format: uuid }
+        name: { type: string }
+        email: { type: string, x-optional: true }
+        members: { type: integer, x-optional: true, description: Users in a group }
+        missing: { type: boolean, x-optional: true, description: The user or group no longer exists }
+
+    AccessGrant:
+      allOf:
+        - { $ref: "#/components/schemas/AccessPrincipal" }
+        - type: object
+          properties:
+            role: { $ref: "#/components/schemas/SpaceRole" }
+
+    AccessSpace:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        key: { type: string }
+        name: { type: string }
+        type: { $ref: "#/components/schemas/SpaceType" }
+        archived: { type: boolean }
+        aiEnabled: { type: boolean }
+        grants: { type: array, items: { $ref: "#/components/schemas/AccessGrant" } }
+        denied: { type: array, items: { $ref: "#/components/schemas/AccessPrincipal" } }
+        restrictedPages: { type: integer }
+        restrictedItems: { type: integer }
+        restrictedTypes: { type: integer }
+        restrictedFields: { type: integer }
+
+    AccessItemRestriction:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        key: { type: string, description: Item key, or the item type key }
+        title: { type: string }
+        items: { type: integer, x-optional: true, description: Items of a restricted type }
+        allowed: { type: array, items: { $ref: "#/components/schemas/AccessPrincipal" } }
+
+    AccessRestrictions:
+      type: object
+      properties:
+        pages:
+          type: array
+          items:
+            type: object
+            properties:
+              pageId: { type: string, format: uuid }
+              title: { type: string }
+              view: { type: array, items: { $ref: "#/components/schemas/AccessPrincipal" } }
+              edit: { type: array, items: { $ref: "#/components/schemas/AccessPrincipal" } }
+        items: { type: array, items: { $ref: "#/components/schemas/AccessItemRestriction" } }
+        types: { type: array, items: { $ref: "#/components/schemas/AccessItemRestriction" } }
+        fields:
+          type: array
+          items:
+            type: object
+            properties:
+              type: { type: string }
+              field: { type: string }
+              groups: { type: array, items: { $ref: "#/components/schemas/AccessPrincipal" } }
+
+    AccessUserItem:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        key: { type: string }
+        title: { type: string }
+        canView: { type: boolean }
+
+    UserAccess:
+      type: object
+      properties:
+        user: { $ref: "#/components/schemas/User" }
+        groups: { type: array, items: { $ref: "#/components/schemas/AccessPrincipal" } }
+        globalAdmin: { type: boolean }
+        spaces:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string, format: uuid }
+              key: { type: string }
+              name: { type: string }
+              type: { $ref: "#/components/schemas/SpaceType" }
+              archived: { type: boolean }
+              role: { type: string, enum: [none, viewer, editor, admin] }
+              grants: { type: array, items: { $ref: "#/components/schemas/AccessGrant" } }
+              deniedBy: { type: array, items: { $ref: "#/components/schemas/AccessPrincipal" } }
+              bypassesRestrictions: { type: boolean }
+              pages:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    pageId: { type: string, format: uuid }
+                    title: { type: string }
+                    canView: { type: boolean }
+                    canEdit: { type: boolean }
+              items: { type: array, items: { $ref: "#/components/schemas/AccessUserItem" } }
+              types: { type: array, items: { $ref: "#/components/schemas/AccessUserItem" } }
+              hiddenFields: { type: array, items: { type: string } }
 
     AdminUser:
       allOf:

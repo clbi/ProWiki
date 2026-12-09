@@ -34,6 +34,7 @@ type NavItem = { label: string; icon: LucideIcon; to?: string; superadmin?: bool
 
 const adminNav: NavItem[] = [
   { label: 'Users', icon: Users, to: '/settings/users' },
+  { label: 'Access', icon: KeyRound, to: '/settings/access' },
   { label: 'System settings', icon: Settings2, to: '/settings/system', superadmin: true },
   { label: 'AI settings', icon: Sparkles, to: '/settings/ai', superadmin: true },
   { label: 'Security', icon: ShieldAlert, to: '/settings/security', superadmin: true },
