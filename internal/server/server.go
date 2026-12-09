@@ -224,6 +224,7 @@ func New(d Deps) http.Handler {
 		a.itemRestrictionRoutes(mux)
 		a.userRoutes(mux)
 		a.securityRoutes(mux)
+		a.accessRoutes(mux)
 		a.spaceRoutes(mux)
 		a.pageRoutes(mux)
 		a.collab = &collab.Hub{Log: d.Log}
