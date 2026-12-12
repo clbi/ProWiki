@@ -29,7 +29,7 @@ func (a *api) oauthPublic() http.Handler {
 	mux.HandleFunc("GET /.well-known/oauth-protected-resource", a.handleResourceMetadata)
 	mux.HandleFunc("GET /.well-known/oauth-protected-resource/mcp", a.handleResourceMetadata)
 	mux.HandleFunc("GET /.well-known/oauth-authorization-server", a.handleASMetadata)
-	mux.HandleFunc("POST /oauth/register", a.handleOAuthRegister)
+	//mux.HandleFunc("POST /oauth/register", a.handleOAuthRegister)
 	mux.HandleFunc("POST /oauth/token", a.handleOAuthToken)
 	mux.HandleFunc("POST /oauth/revoke", a.handleOAuthRevoke)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -69,7 +69,7 @@ func (a *api) mcpResource() string { return a.baseURL + "/mcp" }
 func (a *api) handleResourceMetadata(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
 		"resource":                 a.mcpResource(),
-		"authorization_servers":    []string{a.baseURL},
+		"authorization_servers":    []string{a.baseURL}, //TODO: Add Entra instead.
 		"scopes_supported":         []string{auth.ScopeRead, auth.ScopeWrite},
 		"bearer_methods_supported": []string{"header"},
 		"resource_name":            "ProWiki",
@@ -82,7 +82,7 @@ func (a *api) handleASMetadata(w http.ResponseWriter, r *http.Request) {
 		"issuer":                                         a.baseURL,
 		"authorization_endpoint":                         a.baseURL + "/oauth/authorize",
 		"token_endpoint":                                 a.baseURL + "/oauth/token",
-		"registration_endpoint":                          a.baseURL + "/oauth/register",
+		//"registration_endpoint":                          a.baseURL + "/oauth/register",
 		"revocation_endpoint":                            a.baseURL + "/oauth/revoke",
 		"scopes_supported":                               []string{auth.ScopeRead, auth.ScopeWrite},
 		"response_types_supported":                       []string{"code"},
@@ -129,6 +129,7 @@ func (a *api) mcpOn(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
+//SECURITY: Let's any client register. Opens up for 1-click account takeover.
 func (a *api) handleOAuthRegister(w http.ResponseWriter, r *http.Request) {
 	if !a.mcpOn(w, r) {
 		return

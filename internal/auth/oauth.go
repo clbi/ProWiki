@@ -171,11 +171,19 @@ func RegisterClient(ctx context.Context, db identity.DB, name, clientURI string,
 	return c, err
 }
 
-// IsMetadataClientID reports whether id is a client ID metadata document URL:
-// https with a path.
+var allowedCIMDClientIDs = map[string]struct{}{
+	"https://claude.ai/oauth/mcp-oauth-client-metadata":  {}, // Claude Desktop, Web, Mobile, Cowork
+	"https://claude.ai/oauth/claude-code-client-metadata": {}, // Claude Code
+}
+
 func IsMetadataClientID(id string) bool {
 	u, err := url.Parse(id)
-	return err == nil && u.Scheme == "https" && u.Host != "" && u.Path != "" && u.Path != "/" && u.Fragment == "" && u.User == nil
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.Path == "" || u.Path == "/" || u.Fragment != "" || u.User != nil {
+		return false
+	}
+
+	_, allowed := allowedCIMDClientIDs[id]
+	return allowed
 }
 
 // ResolveClient returns the client for id. A metadata document URL is
