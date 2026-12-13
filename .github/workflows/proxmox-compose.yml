@@ -1,7 +1,7 @@
 name: Proxmox Compose
 
 # Checks the own-server setup in deploy/proxmox: the Compose file resolves
-# with both profiles, the Caddyfile is valid and the update script passes
+# with both profiles, the Caddyfile is valid and the shell scripts pass
 # shellcheck.
 
 on:
@@ -35,4 +35,4 @@ jobs:
         run: docker run --rm -e PROWIKI_DOMAIN=wiki.example.com -e ACME_EMAIL=it@example.com
           -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2 caddy validate --config /etc/caddy/Caddyfile
       - name: shellcheck
-        run: shellcheck update.sh
+        run: shellcheck update.sh oci/prowiki-oci.sh

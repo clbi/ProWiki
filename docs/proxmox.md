@@ -5,6 +5,13 @@ databasen kvar i Supabase (eller en annan hanterad PostgreSQL). Filerna finns i
 [`deploy/proxmox/`](../deploy/proxmox/). Vill du ha databasen på samma server,
 följ i stället [ubuntu.md](ubuntu.md).
 
+Det finns två sätt att köra ProWiki i Proxmox:
+
+- **VM med Docker Compose** (steg 1–9 nedan): beprövat, med Caddy eller
+  Cloudflare Tunnel i samma Compose-fil.
+- **OCI-imagen direkt som LXC** (Proxmox VE 9.1+, tech preview): ingen VM och
+  ingen Docker, se [OCI-image direkt som LXC](#oci-image-direkt-som-lxc) längst ner.
+
 | Del | Lösning |
 |---|---|
 | Server | En VM i Proxmox med Debian 12 eller Ubuntu 24.04 och Docker |
@@ -37,6 +44,7 @@ Innehåll:
 7. [Automatiska uppdateringar](#7-automatiska-uppdateringar)
 8. [Backup](#8-backup)
 9. [Fallgropar](#9-fallgropar)
+10. [OCI-image direkt som LXC](#oci-image-direkt-som-lxc)
 
 ## 1. VM eller LXC
 
@@ -282,3 +290,120 @@ ett nytt schema, till exempel `PROWIKI_DATABASE_SCHEMA=prowiki_home`.
 - **Bilagemappen** måste ägas av uid 65532, annars misslyckas uppladdningar.
 - **Klientens IP-adress** i säkerhetsloggen kommer rätt både via Caddy och
   Cloudflare Tunnel utan extra inställningar.
+
+## OCI-image direkt som LXC
+
+Från Proxmox VE 9.1 kan Proxmox hämta en OCI-image (Docker-image) från ett
+register och köra den som en LXC, en så kallad *application container*. Det är
+en **tech preview**, så räkna med att detaljer kan ändras mellan
+Proxmox-versioner. Det sparar en VM och Docker, men har några skillnader:
+
+- Det går inte att byta image i en befintlig container. En uppdatering betyder
+  att containern skapas om från den nya imagen.
+- Det finns ingen Compose. Caddy eller cloudflared blir en egen LXC.
+- Containern har inget skal (ProWikis image innehåller bara programmet), så
+  `pct enter` fungerar inte. Utdata syns i containerns konsol.
+- vzdump tar inte med bind mounts. Datamappen på värden behöver egen backup.
+
+Skriptet [`deploy/proxmox/oci/prowiki-oci.sh`](../deploy/proxmox/oci/prowiki-oci.sh)
+sköter allt detta på Proxmox-värden: det hämtar imagen, skapar containern med
+din konfiguration och skapar om den när `main` har fått en ny image.
+
+### Förbered värden
+
+Kör som root på Proxmox-värden (9.1 eller senare, `pveversion`):
+
+```sh
+apt install -y skopeo curl
+mkdir -p /etc/prowiki && chmod 700 /etc/prowiki
+base=https://raw.githubusercontent.com/clbi/ProWiki/main/deploy/proxmox/oci
+curl -fsSL -o /usr/local/sbin/prowiki-oci.sh $base/prowiki-oci.sh
+chmod +x /usr/local/sbin/prowiki-oci.sh
+curl -fsSL -o /etc/prowiki/oci.conf $base/oci.conf.example
+curl -fsSL -o /etc/prowiki/prowiki.env $base/prowiki.env.example
+chmod 600 /etc/prowiki/prowiki.env
+for f in prowiki-oci.service prowiki-oci.timer; do
+  curl -fsSL -o /etc/systemd/system/$f $base/$f
+done
+```
+
+### Konfigurera
+
+`/etc/prowiki/oci.conf` beskriver containern:
+
+| Inställning | Betydelse |
+|---|---|
+| `CTID` | Ett ledigt container-id, till exempel `210`. Skriptet förstör och skapar om just den containern, och vägrar om den har ett annat värdnamn än `CT_HOSTNAME`. |
+| `TEMPLATE_STORAGE` | Lagring med innehållstypen *Container template*, oftast `local` |
+| `ROOTFS_STORAGE` | Lagring för containerns disk, oftast `local-lvm` |
+| `BRIDGE`, `HWADDR`, `IP` | Nätverk. Behåll den fasta MAC-adressen och lägg en DHCP-reservation i routern, eller sätt en statisk `IP` med `GATEWAY`. |
+| `DATA_DIR` | Mapp på värden som monteras som `/data`, för bilagor och ProWikis egna backuper. Lämna tom om bilagorna ska ligga i databasen. |
+
+`/etc/prowiki/prowiki.env` innehåller miljövariablerna för ProWiki, en
+`KEY=value` per rad: Supabase-URL:en från [steg 3](#3-förbered-supabase),
+`PROWIKI_SECRET_KEY` (`openssl rand -base64 32`), `PROWIKI_BASE_URL` med den
+publika adressen och `PROWIKI_ATTACHMENT_STORAGE`. Tomma värden hoppas över.
+Skriptet skriver dem som `lxc.environment.runtime` i containerns konfiguration;
+de syns därför för Proxmox-administratörer under **Options**.
+
+Med `PROWIKI_ATTACHMENT_STORAGE=db` ligger allt i Supabase och containern
+har inget eget tillstånd. Med `local` hamnar filerna i `DATA_DIR`, som skriptet
+ger ägaren 165532 (ProWikis uid 65532 i en oprivilegierad container).
+
+### Starta
+
+```sh
+/usr/local/sbin/prowiki-oci.sh
+```
+
+Första körningen hämtar imagen (**local > CT Templates**), skapar containern,
+startar den och väntar tills `/readyz` svarar. Adressen skrivs ut, till
+exempel `http://192.168.1.50:8080`.
+
+### Automatiska uppdateringar
+
+```sh
+systemctl daemon-reload
+systemctl enable --now prowiki-oci.timer
+journalctl -u prowiki-oci -n 30
+```
+
+Timern kör skriptet var tionde minut. Det frågar registret efter imagens
+digest med `skopeo` och gör ingenting om den är oförändrad. När `main` har
+fått en ny image hämtar skriptet den, stoppar och förstör den gamla
+containern och skapar en ny med samma id, MAC-adress, mount och miljö. Det
+ger ungefär en halv minuts avbrott. `prowiki-oci.sh --force` skapar om
+containern direkt, till exempel efter en ändring i `prowiki.env`.
+
+Vill du låsa en version, sätt `IMAGE=ghcr.io/clbi/prowiki:sha-<commit>` i
+`oci.conf`.
+
+### HTTPS: Cloudflare Tunnel som egen LXC
+
+cloudflared finns också som OCI-image och kan köras på samma sätt:
+
+1. Skapa en tunnel i Cloudflare (**Zero Trust > Networks > Tunnels**) och
+   kopiera token.
+2. Under **local > CT Templates > Pull from OCI Registry**, hämta
+   `docker.io/cloudflare/cloudflared:latest`.
+3. Skapa en container från den (**Create CT**, välj imagen som mall,
+   nätverk `vmbr0` med DHCP).
+4. Under containerns **Options**: sätt *Entrypoint* till
+   `cloudflared --no-autoupdate tunnel run` och lägg till miljövariabeln
+   `TUNNEL_TOKEN=<din token>`. Starta containern.
+5. Ge tunneln hostnamet `wiki.example.com` med servicen
+   `http://<ProWiki-containerns IP>:8080`.
+
+ProWiki läser klientens IP-adress ur `X-Forwarded-For` från tunneln, eftersom
+cloudflared ansluter från en privat adress. Alternativet är en vanlig
+Debian-LXC med Caddy och portarna 80/443 vidarebefordrade dit.
+
+### Om något går fel
+
+- **`pull failed`:** kontrollera att `TEMPLATE_STORAGE` har innehållstypen
+  *Container template* och att värden når `ghcr.io`.
+- **`did not answer /readyz`:** öppna containerns konsol i webbgränssnittet.
+  Oftast är det databas-URL:en (se fallgroparna ovan) eller ett saknat
+  `PROWIKI_SECRET_KEY`.
+- **Uppladdningar misslyckas med `local`:** kontrollera att `DATA_DIR` ägs av
+  `165532:165532` på värden.

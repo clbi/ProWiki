@@ -1,0 +1,36 @@
+# Settings for prowiki-oci.sh on the Proxmox host. Copy to
+# /etc/prowiki/oci.conf. Guide (Swedish): docs/proxmox.md, "OCI-image direkt
+# som LXC".
+
+# Container id ProWiki gets. The script destroys and recreates this
+# container on every update, so use it for nothing else.
+CTID=210
+CT_HOSTNAME=prowiki
+
+# Image to run. main follows the main branch.
+IMAGE=ghcr.io/clbi/prowiki:main
+
+# Storage for the pulled image (needs content type "Container template")
+# and for the container's root disk.
+TEMPLATE_STORAGE=local
+ROOTFS_STORAGE=local-lvm
+ROOTFS_SIZE_GB=2
+
+CORES=2
+MEMORY_MB=1024
+
+# Network. Keep HWADDR fixed so a DHCP reservation gives the same address
+# after every update; or set IP to a static address such as 192.168.1.50/24
+# together with GATEWAY.
+BRIDGE=vmbr0
+HWADDR=BC:24:11:50:57:01
+IP=dhcp
+GATEWAY=
+
+# Folder on the host bind-mounted at /data in the container, for attachments
+# (PROWIKI_ATTACHMENT_STORAGE=local) and ProWiki's own backups. It survives
+# updates. Leave empty for no mount (attachments then belong in the database).
+DATA_DIR=/srv/prowiki/data
+
+# Environment for ProWiki: KEY=value lines, see prowiki.env.example.
+ENV_FILE=/etc/prowiki/prowiki.env
