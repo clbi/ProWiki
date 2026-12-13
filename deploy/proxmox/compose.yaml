@@ -1,0 +1,67 @@
+# ProWiki on your own server (for example a VM in Proxmox) with the database
+# in a managed PostgreSQL such as Supabase. No database container here.
+# Settings live in .env next to this file (copy .env.example).
+# Guide (Swedish): docs/proxmox.md.
+#
+# Pick how the site is reached with COMPOSE_PROFILES in .env:
+#   caddy  - Caddy with a Let's Encrypt certificate; ports 80/443 forwarded here
+#   tunnel - Cloudflare Tunnel; no open ports, works behind CGNAT
+#
+# Data under ./data: attachments/ (files and ProWiki's own backups) and
+# caddy/ (certificates).
+
+name: prowiki
+
+services:
+  prowiki:
+    image: ghcr.io/clbi/prowiki:${PROWIKI_VERSION:-main}
+    restart: unless-stopped
+    environment:
+      PROWIKI_DATABASE_URL: ${PROWIKI_DATABASE_URL:?set PROWIKI_DATABASE_URL in .env}
+      PROWIKI_DATABASE_SCHEMA: ${PROWIKI_DATABASE_SCHEMA:-prowiki}
+      PROWIKI_SECRET_KEY: ${PROWIKI_SECRET_KEY:?set PROWIKI_SECRET_KEY in .env}
+      PROWIKI_BASE_URL: https://${PROWIKI_DOMAIN:?set PROWIKI_DOMAIN in .env}
+      PROWIKI_BOOTSTRAP_ADMIN_EMAIL: ${PROWIKI_BOOTSTRAP_ADMIN_EMAIL:-}
+      PROWIKI_LOG_FORMAT: json
+      PROWIKI_STORAGE_DIR: /data/attachments
+      PROWIKI_ATTACHMENT_STORAGE: ${PROWIKI_ATTACHMENT_STORAGE:-}
+    # More PROWIKI_* settings (SMTP, Entra ID, AI keys): put them in prowiki.env.
+    env_file:
+      - path: prowiki.env
+        required: false
+    volumes:
+      - ./data/attachments:/data/attachments
+    # By default only on the VM itself (curl http://127.0.0.1:18080/readyz).
+    # Set PROWIKI_LAN_PORT=8080 in .env to reach http://<vm-ip>:8080 on the LAN.
+    ports:
+      - "${PROWIKI_LAN_PORT:-127.0.0.1:18080}:8080"
+
+  caddy:
+    image: caddy:2
+    profiles: [caddy]
+    restart: unless-stopped
+    depends_on:
+      - prowiki
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      PROWIKI_DOMAIN: ${PROWIKI_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data/caddy/data:/data
+      - ./data/caddy/config:/config
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    profiles: [tunnel]
+    restart: unless-stopped
+    depends_on:
+      - prowiki
+    # In the Cloudflare dashboard, give the tunnel the public hostname
+    # PROWIKI_DOMAIN with the service http://prowiki:8080.
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}

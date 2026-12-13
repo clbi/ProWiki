@@ -353,6 +353,6 @@ Så här är siffrorna räknade:
 - HTTPS, hanterat certifikat för egen domän, VNet och managed identities kostar
   inget. Utgående trafik är gratis upp till 100 GB per månad.
 
-Jämfört med Fly.io-demon kostar Azure mer, men databasen har point-in-time-
-återställning, appen körs dygnet runt (så bakgrundsjobb inte pausar) och allt
-ligger i en svensk region med Entra ID och Key Vault.
+Jämfört med en egen server kostar Azure mer, men databasen har point-in-time-
+återställning, driften sköts åt dig och allt ligger i en svensk region med
+Entra ID och Key Vault.

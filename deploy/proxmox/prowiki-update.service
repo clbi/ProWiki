@@ -1,0 +1,10 @@
+[Unit]
+Description=Update ProWiki to the newest image
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=INSTALL_DIR=/opt/prowiki
+ExecStart=/opt/prowiki/update.sh

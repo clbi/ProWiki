@@ -294,6 +294,13 @@ Step-by-step guide (Swedish), including a cost estimate: [aws.md](aws.md).
 (automatic HTTPS) with Docker Compose, with a nightly backup script. Guide
 (Swedish): [ubuntu.md](ubuntu.md).
 
+### Own server with managed PostgreSQL (Proxmox + Supabase)
+
+[`deploy/proxmox/`](../deploy/proxmox/) runs only ProWiki, behind Caddy or a
+Cloudflare Tunnel, against a managed database such as Supabase's session
+pooler, with a systemd timer that pulls every new image from `main`. Guide
+(Swedish): [proxmox.md](proxmox.md).
+
 ### AWS App Runner and similar
 
 Use the image, set the environment variables as secrets, expose port 8080 and
@@ -301,32 +308,12 @@ use `/readyz` as the health check.
 
 ### Fly.io
 
-The repository has a `fly.toml` for a small demo: one machine in Stockholm
-(`arn`) that runs `ghcr.io/clbi/prowiki:main`, stops when idle and starts on
-the next request. Change `app` and `PROWIKI_BASE_URL` to your own app name,
-then:
-
-```sh
-fly apps create prowiki-demo
-fly secrets set --app prowiki-demo \
-  PROWIKI_DATABASE_URL='postgres://prowiki:...@db.<ref>.supabase.co:5432/postgres?sslmode=require' \
-  PROWIKI_SECRET_KEY="$(openssl rand -base64 32)" \
-  PROWIKI_BOOTSTRAP_ADMIN_EMAIL=you@example.com
-fly deploy --ha=false
-fly logs   # the one-time admin link is logged at first start
-```
-
-To deploy from GitHub Actions instead, add the repository secret
-`FLY_API_TOKEN` (an org token from the Fly dashboard), plus
-`PROWIKI_DATABASE_URL` unless the Fly app already holds that secret.
-`.github/workflows/fly-deploy.yml` then creates the app
-if needed, generates `PROWIKI_SECRET_KEY` once, and deploys after every new
-image from `main` (or when you run it by hand).
-
-Fly machines reach Supabase's direct connection over IPv6. Keep a single
-machine (`--ha=false`, `fly scale count 1`) unless you set up sticky sessions
-for live co-editing. While the machine is stopped, background jobs such as
-recurrences and digests wait; set `min_machines_running = 1` to keep it on.
+Run the image as a Fly app with `PROWIKI_DATABASE_URL` and
+`PROWIKI_SECRET_KEY` as Fly secrets, internal port 8080 and `/readyz` as the
+health check. ProWiki trusts Fly's `Fly-Client-IP` header when it runs there.
+Keep a single machine unless you set up sticky sessions for live co-editing,
+and keep it running: background jobs such as recurrences and digests pause
+while a machine is stopped. The repository no longer ships a Fly config.
 
 ## 5. First sign-in
 
