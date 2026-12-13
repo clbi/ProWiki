@@ -81,7 +81,7 @@ sudo usermod -aG docker $USER   # logga ut och in igen
 ProWiki lägger sina tabeller i ett eget schema (`prowiki`) och kör migreringar
 själv vid start. Använd en egen databasroll i stället för `postgres`.
 
-**Har du redan en ProWiki-databas i Supabase** (till exempel demon på Fly.io)
+**Har du redan en ProWiki-databas i Supabase** (från en tidigare installation)
 finns rollen redan. Hoppa till *Anslutningssträng* och läs
 [fallgropen om två installationer](#två-installationer-mot-samma-schema).
 
@@ -247,7 +247,7 @@ Att tänka på:
 ### Två installationer mot samma schema
 
 Om du pekar Proxmox-installationen på samma Supabase-schema som en annan
-ProWiki (till exempel demon på Fly.io) delar de all data. Bakgrundsjobb körs
+ProWiki delar de all data. Bakgrundsjobb körs
 inte dubbelt, men:
 
 - **Samredigering** fungerar bara mellan användare på samma installation;
