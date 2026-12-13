@@ -294,6 +294,13 @@ Step-by-step guide (Swedish), including a cost estimate: [aws.md](aws.md).
 (automatic HTTPS) with Docker Compose, with a nightly backup script. Guide
 (Swedish): [ubuntu.md](ubuntu.md).
 
+### Own server with managed PostgreSQL (Proxmox + Supabase)
+
+[`deploy/proxmox/`](../deploy/proxmox/) runs only ProWiki, behind Caddy or a
+Cloudflare Tunnel, against a managed database such as Supabase's session
+pooler, with a systemd timer that pulls every new image from `main`. Guide
+(Swedish): [proxmox.md](proxmox.md).
+
 ### AWS App Runner and similar
 
 Use the image, set the environment variables as secrets, expose port 8080 and
