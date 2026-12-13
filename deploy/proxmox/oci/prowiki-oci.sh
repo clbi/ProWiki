@@ -100,7 +100,8 @@ pct create "$CTID" "$template" "${args[@]}"
 # Environment: one lxc.environment.runtime line per KEY=value.
 conf=${PVE_LXC_DIR:-/etc/pve/lxc}/$CTID.conf
 while IFS= read -r line || [ -n "$line" ]; do
-  case "$line" in '' | '#'* | *=) continue ;; esac
+  case "$line" in '' | '#'*) continue ;; esac
+  [ -n "${line#*=}" ] || continue # KEY= with no value; base64 values may end in =
   printf 'lxc.environment.runtime: %s\n' "$line"
 done < "$ENV_FILE" >> "$conf"
 
