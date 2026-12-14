@@ -205,4 +205,23 @@ Feature: Sign in MCP clients with OAuth 2.1
   Scenario: Metadata documents from public addresses only
     Given PROWIKI_WEBHOOK_ALLOW_PRIVATE is false
     Then client metadata documents on private addresses are refused
+
+  @OAUTH-007
+  Scenario: Only allowed client apps
+    Given the AI settings list the MCP client apps that may ask for access
+    And the list starts with Claude, GitHub Copilot and VS Code, ChatGPT, Cursor and apps on the user's own computer
+    When an app sends a client ID metadata document URL that is not on the list
+    Then it is refused without fetching the document
+    When an app registers dynamically with a redirect URI that is not on the list
+    Then the registration is refused
+    When an app asks for access with a redirect URI that is not on the list, even one registered earlier
+    Then the consent page refuses it
+    And apps that are already connected keep working until the user disconnects them
+
+  @OAUTH-008
+  Scenario: Superadmin changes the allowed client apps
+    Given I am a superadmin
+    When I add, change or remove an app under Settings > AI > MCP client apps
+    Then a port of * matches any port and a path segment of * matches any one segment
+    And hosts must match exactly, and plain http is only allowed for localhost
 ```

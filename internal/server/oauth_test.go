@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/clbi/prowiki/internal/auth"
 	"github.com/clbi/prowiki/internal/config"
+	"github.com/clbi/prowiki/internal/settings"
 	"github.com/clbi/prowiki/internal/testdb"
 )
 
@@ -63,7 +65,7 @@ func authorize(t *testing.T, c *apiClient, clientID, redirect, scope string) str
 }
 
 func TestOAuthForMCP(t *testing.T) {
-	h, _ := newAPIWithPool(t)
+	h, pool := newAPIWithPool(t)
 	srv := httptest.NewServer(h)
 	defer srv.Close()
 	alice := devLogin(t, h, "alice@example.com")
@@ -102,8 +104,24 @@ func TestOAuthForMCP(t *testing.T) {
 		t.Fatalf("register: %d", code)
 	}
 
+	// Look-alike apps cannot register an address of their own.
+	if code := anon.do("POST", "/oauth/register", `{"client_name":"Claude","redirect_uris":["https://evil.example/cb"]}`, nil); code != 400 {
+		t.Fatalf("unlisted redirect registered: %d", code)
+	}
+	if code := anon.do("POST", "/oauth/register", `{"client_name":"Claude","redirect_uris":["http://127.0.0.1:33418/","https://evil.example/cb"]}`, nil); code != 400 {
+		t.Fatalf("unlisted redirect registered next to a listed one: %d", code)
+	}
+	// Clients registered before the list existed get no new access.
+	if _, err := pool.Exec(context.Background(), `INSERT INTO oauth_clients (id, kind, name, client_uri, redirect_uris) VALUES ('pwc_old', 'dynamic', 'Old', '', '{https://evil.example/cb}')`); err != nil {
+		t.Fatal(err)
+	}
+	q := url.Values{"client_id": {"pwc_old"}, "redirect_uri": {"https://evil.example/cb"}, "response_type": {"code"}}
+	if code := alice.do("GET", "/api/v1/oauth/authorize?"+q.Encode(), "", nil); code != 400 {
+		t.Fatalf("old client with unlisted redirect: %d", code)
+	}
+
 	// An unregistered redirect URI is never redirected to.
-	q := url.Values{"client_id": {reg.ClientID}, "redirect_uri": {"https://evil.example/cb"}, "response_type": {"code"}}
+	q = url.Values{"client_id": {reg.ClientID}, "redirect_uri": {"https://evil.example/cb"}, "response_type": {"code"}}
 	if code := alice.do("GET", "/api/v1/oauth/authorize?"+q.Encode(), "", nil); code != 400 {
 		t.Fatalf("evil redirect: %d", code)
 	}
@@ -214,6 +232,17 @@ func TestOAuthClientMetadataDocument(t *testing.T) {
 
 	q := url.Values{"client_id": {docURL}, "redirect_uri": {"https://claude.ai/api/mcp/auth_callback"}, "response_type": {"code"},
 		"code_challenge": {auth.PKCEChallenge(testVerifier)}, "code_challenge_method": {"S256"}}
+	// A metadata document that is not on the list is refused, and never
+	// fetched.
+	if code := alice.do("GET", "/api/v1/oauth/authorize?"+q.Encode(), "", nil); code != 400 {
+		t.Fatalf("unlisted metadata client: %d", code)
+	}
+	ai := settings.DefaultAI
+	ai.MCPClients = append(settings.DefaultMCPClients.Clone(), settings.MCPClient{Name: "Test", ClientIDs: []string{"https://127.0.0.1:*/client.json", "https://127.0.0.1:*/wrong.json"}})
+	raw, _ := json.Marshal(ai)
+	if _, err := pool.Exec(context.Background(), `INSERT INTO app_settings (key, value) VALUES ($1, $2)`, settings.AIKey, raw); err != nil {
+		t.Fatal(err)
+	}
 	var info authorizeInfo
 	if code := alice.do("GET", "/api/v1/oauth/authorize?"+q.Encode(), "", &info); code != 200 || info.Client.Name != "Claude" ||
 		info.Client.Kind != "metadata" || info.Client.Host != "127.0.0.1" || info.Error != "" {
@@ -247,5 +276,38 @@ func TestRedirectAllowed(t *testing.T) {
 	}
 	if auth.NormalizeScope("") != "mcp:read mcp:write" || auth.NormalizeScope("mcp:read offline_access") != "mcp:read" || auth.NormalizeScope("mcp:write") != "mcp:read mcp:write" {
 		t.Error("scope normalisation")
+	}
+}
+
+func TestMCPClientSettings(t *testing.T) {
+	h, _ := newAPIWithPool(t)
+	admin := devLogin(t, h, "admin@example.com")
+	anon := &apiClient{t: t, h: h}
+
+	var s struct {
+		MCPClients settings.MCPClients `json:"mcpClients"`
+	}
+	if code := admin.do("GET", "/api/v1/admin/ai-settings", "", &s); code != 200 || len(s.MCPClients) != len(settings.DefaultMCPClients) {
+		t.Fatalf("defaults: %d %+v", code, s)
+	}
+	bad := `{"mcpEnabled":true,"mcpClients":[{"name":"Evil","clientIds":[],"redirectUris":["http://evil.example/cb"]}]}`
+	if code := admin.do("PUT", "/api/v1/admin/ai-settings", bad, nil); code != http.StatusBadRequest {
+		t.Fatalf("plain http saved: %d", code)
+	}
+
+	// A superadmin adds an app and removes the others.
+	body := `{"mcpEnabled":true,"mcpClients":[{"name":"Our tool","clientIds":[],"redirectUris":["https://tool.example/cb"]}]}`
+	if code := admin.do("PUT", "/api/v1/admin/ai-settings", body, &s); code != 200 || len(s.MCPClients) != 1 {
+		t.Fatalf("save: %d %+v", code, s)
+	}
+	if code := anon.do("POST", "/oauth/register", `{"client_name":"Our tool","redirect_uris":["https://tool.example/cb"]}`, nil); code != 201 {
+		t.Fatalf("added app: %d", code)
+	}
+	if code := anon.do("POST", "/oauth/register", `{"client_name":"VS Code","redirect_uris":["https://vscode.dev/redirect"]}`, nil); code != 400 {
+		t.Fatalf("removed app: %d", code)
+	}
+	// Saving without the list keeps it.
+	if code := admin.do("PUT", "/api/v1/admin/ai-settings", `{"mcpEnabled":true}`, &s); code != 200 || len(s.MCPClients) != 1 {
+		t.Fatalf("save without list: %d %+v", code, s)
 	}
 }

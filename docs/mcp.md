@@ -56,6 +56,35 @@ authorization specification:
 - Client metadata documents are fetched from public addresses only, unless
   `PROWIKI_WEBHOOK_ALLOW_PRIVATE` is set.
 
+### Allowed client apps
+
+Only MCP client apps on a list in Settings > AI > MCP client apps can ask
+users for access. Without the list, anyone could register a look-alike app
+(say, one called "Claude") whose redirect URI is their own server, send a user
+the sign-in link, and receive the user's access when the user clicks Allow.
+
+An app is allowed by its client ID metadata document URL, or by the redirect
+URIs it registers at `/oauth/register`. Every redirect URI must be on the
+list, both when an app registers and each time it asks for access, so apps
+registered before the list existed get no new access. Apps that are already
+connected keep working until the user disconnects them.
+
+The list starts with:
+
+| App | Client ID URLs | Redirect URIs |
+|---|---|---|
+| Claude (web, desktop, mobile, Claude Code) | `https://claude.ai/oauth/mcp-oauth-client-metadata`, `https://claude.ai/oauth/claude-code-client-metadata` | `https://claude.ai/api/mcp/auth_callback` |
+| GitHub Copilot and VS Code | `https://vscode.dev/oauth/client-metadata.json` | `https://vscode.dev/redirect` |
+| ChatGPT | `https://chatgpt.com/oauth/client.json`, `https://chatgpt.com/oauth/*/client.json` | `https://chatgpt.com/connector_platform_oauth_redirect`, `https://chatgpt.com/connector/oauth/*` |
+| Cursor | | `cursor://anysphere.cursor-mcp/oauth/callback`, `https://www.cursor.com/agents/mcp/oauth/callback` |
+| Apps on the user's own computer | | `http://127.0.0.1:*/*`, `http://localhost:*/*`, `http://[::1]:*/*` |
+
+Desktop apps such as Claude Code, VS Code and Cursor receive the sign-in on
+the user's own computer, where nobody else can read it. In a pattern, a port
+of `*` matches any port (or none) and a path segment of `*` matches any one
+segment. Hosts must match exactly, and plain `http` is only allowed for
+localhost.
+
 ## Tools
 
 | Tool | Writes | What it does |

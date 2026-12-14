@@ -142,7 +142,12 @@ func (a *api) handleOAuthRegister(w http.ResponseWriter, r *http.Request) {
 		oauthError(w, http.StatusBadRequest, "invalid_client_metadata", "the body must be a JSON client metadata object")
 		return
 	}
-	c, err := auth.RegisterClient(r.Context(), a.pool, req.ClientName, req.ClientURI, req.RedirectURIs)
+	s, err := settings.GetAI(r.Context(), a.pool)
+	if err != nil {
+		a.oauthFail(w, r, err)
+		return
+	}
+	c, err := auth.RegisterClient(r.Context(), a.pool, s.MCPClients, req.ClientName, req.ClientURI, req.RedirectURIs)
 	if err != nil {
 		a.oauthFail(w, r, err)
 		return
@@ -318,7 +323,7 @@ func (a *api) checkAuthorize(w http.ResponseWriter, r *http.Request, req authori
 		httpx.WriteError(w, http.StatusBadRequest, "invalid_request", "the app did not send a client_id")
 		return authorizeInfo{}, false
 	}
-	c, err := auth.ResolveClient(r.Context(), a.pool, a.metadataClient, req.ClientID)
+	c, err := auth.ResolveClient(r.Context(), a.pool, a.metadataClient, s.MCPClients, req.ClientID)
 	var oe *auth.OAuthError
 	if errors.As(err, &oe) {
 		httpx.WriteError(w, http.StatusBadRequest, "invalid_client", oe.Description)
@@ -333,6 +338,12 @@ func (a *api) checkAuthorize(w http.ResponseWriter, r *http.Request, req authori
 	}
 	if !c.RedirectAllowed(req.RedirectURI) {
 		httpx.WriteError(w, http.StatusBadRequest, "invalid_redirect_uri", "the app sent a redirect URI it has not registered")
+		return authorizeInfo{}, false
+	}
+	// Checked again here, so apps registered before the list existed, or
+	// removed from it since, cannot get new access.
+	if !s.MCPClients.AllowsRedirect(req.RedirectURI) {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_redirect_uri", "this app's redirect URI is not on the list of allowed MCP client apps; a superadmin can allow it under Settings, AI, MCP client apps")
 		return authorizeInfo{}, false
 	}
 	info := authorizeInfo{Client: authorizeClient{OAuthClient: c}, RedirectURI: req.RedirectURI}

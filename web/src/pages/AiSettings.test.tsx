@@ -13,6 +13,7 @@ const view = {
   mcpWrite: true,
   mcpWriteAccess: 'everyone',
   mcpWriteGroups: [],
+  mcpClients: [{ name: 'Claude', clientIds: ['https://claude.ai/oauth/mcp-oauth-client-metadata'], redirectUris: ['https://claude.ai/api/mcp/auth_callback'] }],
   assistantEnabled: false,
   provider: 'bedrock',
   bedrockRegion: '',
@@ -77,4 +78,33 @@ test('limits MCP changes to chosen groups', async () => {
   await screen.findByText('Saved')
   const put = fetch.mock.calls.find(([, init]) => init?.method === 'PUT')
   expect(JSON.parse(String(put?.[1]?.body))).toMatchObject({ mcpWriteAccess: 'groups', mcpWriteGroups: ['g1'] })
+})
+
+test('edits the allowed MCP client apps', async () => {
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = String(input)
+    let body: unknown = view
+    if (url.includes('ai-runs')) body = { runs: [] }
+    else if (url.endsWith('/groups')) body = { groups: [] }
+    else if (init?.method === 'PUT') body = { ...view, ...JSON.parse(String(init.body)) }
+    return new Response(JSON.stringify(body), { status: 200 })
+  })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <AiSettings />
+    </QueryClientProvider>,
+  )
+  expect(await screen.findByDisplayValue('Claude')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Add app' }))
+  const names = screen.getAllByLabelText('App name')
+  fireEvent.change(names[1], { target: { value: 'Our tool' } })
+  fireEvent.change(screen.getByLabelText('Redirect URIs for Our tool'), { target: { value: 'https://tool.example/cb\nhttp://127.0.0.1:*/*' } })
+  fireEvent.click(screen.getAllByRole('button', { name: 'Remove' })[0])
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await screen.findByText('Saved')
+  const put = fetch.mock.calls.find(([, init]) => init?.method === 'PUT')
+  expect(JSON.parse(String(put?.[1]?.body)).mcpClients).toEqual([
+    { name: 'Our tool', clientIds: [], redirectUris: ['https://tool.example/cb', 'http://127.0.0.1:*/*'] },
+  ])
 })

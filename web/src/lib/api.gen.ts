@@ -10,6 +10,8 @@ export type AISettings = {
   mcpWriteAccess: 'everyone' | 'groups'
   /** Groups whose members may change data through MCP when mcpWriteAccess is groups */
   mcpWriteGroups: string[]
+  /** MCP client apps that may ask users for access over OAuth. Entries are URI patterns: a port of * matches any port, a path segment of * any one segment. Leave out to keep the saved list. */
+  mcpClients: MCPClient[]
   assistantEnabled: boolean
   provider: 'bedrock' | 'anthropic' | 'openai' | 'azure-openai'
   bedrockRegion: string
@@ -890,6 +892,14 @@ export type ItemView = {
 export type LocalStorageSettings = {
   /** Absolute path, such as /data/prowiki */
   dir: string
+}
+
+export type MCPClient = {
+  name: string
+  /** Client ID metadata document URLs (https) */
+  clientIds: string[]
+  /** Redirect URIs the app may receive codes at */
+  redirectUris: string[]
 }
 
 export type Mailbox = {
