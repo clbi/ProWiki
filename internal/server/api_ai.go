@@ -113,8 +113,13 @@ func (a *api) handleSetAISettings(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
+	saved := s.MCPClients
+	s.MCPClients = nil // a fresh list, so removed entries do not linger
 	if !httpx.DecodeJSON(w, r, &s) {
 		return
+	}
+	if s.MCPClients == nil {
+		s.MCPClients = saved
 	}
 	if err := validateAISettings(&s); err != nil {
 		httpx.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
@@ -172,6 +177,9 @@ func validateAISettings(s *settings.AI) error {
 		s.MCPWriteGroups = []string{}
 	}
 	s.MCPWriteGroups = slices.Compact(slices.Sorted(slices.Values(s.MCPWriteGroups)))
+	if err := s.MCPClients.Validate(); err != nil {
+		return err
+	}
 	for _, n := range s.AutoApply {
 		if t, ok := tools.Get(n); !ok || !t.Write {
 			return fmt.Errorf("%q is not a tool that changes data", n)

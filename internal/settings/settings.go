@@ -30,6 +30,8 @@ type AI struct {
 	// MCPWriteGroups are the groups whose members may change data through MCP
 	// when MCPWriteAccess is "groups".
 	MCPWriteGroups []string `json:"mcpWriteGroups"`
+	// MCPClients are the MCP client apps that may ask users for access.
+	MCPClients MCPClients `json:"mcpClients"`
 
 	// AssistantEnabled turns the in-app assistant on.
 	AssistantEnabled bool `json:"assistantEnabled"`
@@ -56,7 +58,7 @@ type AI struct {
 // DefaultAI is used until an admin saves AI settings: MCP on, with write
 // tools, limited as always by each user's own permissions. The assistant is
 // off until an admin picks a model.
-var DefaultAI = AI{MCPEnabled: true, MCPWrite: true, MCPWriteAccess: MCPWriteToEveryone, MCPWriteGroups: []string{}, Provider: "bedrock", AutoApply: []string{}}
+var DefaultAI = AI{MCPEnabled: true, MCPWrite: true, MCPWriteAccess: MCPWriteToEveryone, MCPWriteGroups: []string{}, MCPClients: DefaultMCPClients, Provider: "bedrock", AutoApply: []string{}}
 
 // Who may change data through MCP.
 const (
@@ -143,7 +145,11 @@ func Get(ctx context.Context, db identity.DB, key string, v any) error {
 // GetAI returns the AI settings.
 func GetAI(ctx context.Context, db identity.DB) (AI, error) {
 	s := DefaultAI
+	s.MCPClients = nil // decoding must never write into the default list
 	err := Get(ctx, db, AIKey, &s)
+	if s.MCPClients == nil {
+		s.MCPClients = DefaultMCPClients.Clone()
+	}
 	return s, err
 }
 

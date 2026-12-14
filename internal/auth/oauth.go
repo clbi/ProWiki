@@ -145,8 +145,23 @@ func (c OAuthClient) RedirectAllowed(uri string) bool {
 	return false
 }
 
-// RegisterClient adds a dynamically registered client (RFC 7591).
-func RegisterClient(ctx context.Context, db identity.DB, name, clientURI string, redirectURIs []string) (OAuthClient, error) {
+// ClientPolicy says which MCP client apps may ask users for access. A
+// superadmin keeps the list in the AI settings.
+type ClientPolicy interface {
+	// AllowsClientID reports whether id is the client ID metadata document
+	// URL of an allowed app.
+	AllowsClientID(id string) bool
+	// AllowsRedirect reports whether uri is a redirect URI of an allowed app.
+	AllowsRedirect(uri string) bool
+}
+
+// notAllowedHint tells the user what to do about an app that is not allowed.
+const notAllowedHint = "a superadmin can allow it under Settings, AI, MCP client apps"
+
+// RegisterClient adds a dynamically registered client (RFC 7591). Every
+// redirect URI must belong to an allowed app, so a look-alike app cannot
+// receive authorization codes at an address of its own.
+func RegisterClient(ctx context.Context, db identity.DB, policy ClientPolicy, name, clientURI string, redirectURIs []string) (OAuthClient, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		name = "MCP client"
@@ -160,6 +175,9 @@ func RegisterClient(ctx context.Context, db identity.DB, name, clientURI string,
 	for _, r := range redirectURIs {
 		if !ValidRedirectURI(r) {
 			return OAuthClient{}, oauthErr("invalid_redirect_uri", "%q is not an allowed redirect URI", r)
+		}
+		if !policy.AllowsRedirect(r) {
+			return OAuthClient{}, oauthErr("invalid_redirect_uri", "%q does not belong to an allowed MCP client app; %s", r, notAllowedHint)
 		}
 	}
 	if clientURI != "" && !strings.HasPrefix(clientURI, "https://") {
@@ -178,9 +196,13 @@ func IsMetadataClientID(id string) bool {
 	return err == nil && u.Scheme == "https" && u.Host != "" && u.Path != "" && u.Path != "/" && u.Fragment == "" && u.User == nil
 }
 
-// ResolveClient returns the client for id. A metadata document URL is
-// fetched with httpClient and cached for an hour.
-func ResolveClient(ctx context.Context, db identity.DB, httpClient *http.Client, id string) (OAuthClient, error) {
+// ResolveClient returns the client for id. A metadata document URL must
+// belong to an allowed app; it is fetched with httpClient and cached for an
+// hour.
+func ResolveClient(ctx context.Context, db identity.DB, httpClient *http.Client, policy ClientPolicy, id string) (OAuthClient, error) {
+	if IsMetadataClientID(id) && !policy.AllowsClientID(id) {
+		return OAuthClient{}, oauthErr("invalid_client", "this app is not on the list of allowed MCP client apps; %s", notAllowedHint)
+	}
 	var c OAuthClient
 	err := db.QueryRow(ctx, `SELECT id, kind, name, client_uri, redirect_uris, created_at, fetched_at FROM oauth_clients WHERE id = $1`, id).
 		Scan(&c.ID, &c.Kind, &c.Name, &c.ClientURI, &c.RedirectURIs, &c.CreatedAt, &c.FetchedAt)

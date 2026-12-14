@@ -5114,6 +5114,13 @@ components:
         openaiApiKey: { type: string }
         azureOpenaiApiKey: { type: string }
         reset: { type: array, items: { type: string }, description: "Settings to return to their environment value, such as smtp" }
+    MCPClient:
+      type: object
+      required: [name, clientIds, redirectUris]
+      properties:
+        name: { type: string }
+        clientIds: { type: array, items: { type: string }, description: "Client ID metadata document URLs (https)" }
+        redirectUris: { type: array, items: { type: string }, description: "Redirect URIs the app may receive codes at" }
     AISettings:
       type: object
       properties:
@@ -5121,6 +5128,10 @@ components:
         mcpWrite: { type: boolean, description: Lets MCP clients use tools that change data }
         mcpWriteAccess: { type: string, enum: [everyone, groups], description: "Who may use the write tools: every user, or only members of mcpWriteGroups" }
         mcpWriteGroups: { type: array, items: { type: string, format: uuid }, description: "Groups whose members may change data through MCP when mcpWriteAccess is groups" }
+        mcpClients:
+          type: array
+          description: "MCP client apps that may ask users for access over OAuth. Entries are URI patterns: a port of * matches any port, a path segment of * any one segment. Leave out to keep the saved list."
+          items: { $ref: "#/components/schemas/MCPClient" }
         assistantEnabled: { type: boolean }
         provider: { type: string, enum: [bedrock, anthropic, openai, azure-openai] }
         bedrockRegion: { type: string }

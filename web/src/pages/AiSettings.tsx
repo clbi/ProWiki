@@ -122,6 +122,7 @@ function SettingsForm({ initial }: { initial: SettingsView }) {
           Allow tools that change data (items, pages, comments, links and status changes)
         </label>
         <McpWriteAccess s={s} setS={setS} />
+        <McpClients s={s} setS={setS} />
       </section>
 
       <div className="flex items-center gap-3">
@@ -171,6 +172,80 @@ function McpWriteAccess({ s, setS }: { s: AiSettingsData; setS: (s: AiSettingsDa
           {selected.length === 0 && <p className="mt-1 text-xs text-amber-700">No group is chosen, so nobody can change data through MCP.</p>}
         </div>
       )}
+    </fieldset>
+  )
+}
+
+type McpClient = AISettings['mcpClients'][number]
+
+const lines = (list: string[]) => list.join('\n')
+const fromLines = (text: string) => text.split('\n')
+
+/**
+ * The MCP client apps that may ask users for access. Anything else is
+ * refused, so nobody can register a look-alike app that sends a user's access
+ * to their own server.
+ */
+function McpClients({ s, setS }: { s: AiSettingsData; setS: (s: AiSettingsData) => void }) {
+  const list = s.mcpClients ?? []
+  const update = (i: number, c: Partial<McpClient>) => setS({ ...s, mcpClients: list.map((x, j) => (j === i ? { ...x, ...c } : x)) })
+  const remove = (i: number) => setS({ ...s, mcpClients: list.filter((_, j) => j !== i) })
+  const add = () => setS({ ...s, mcpClients: [...list, { name: '', clientIds: [], redirectUris: [] }] })
+  const area = 'mt-1 w-full rounded-md border border-slate-300 px-2 py-1 font-mono text-xs focus:border-blue-500 focus:outline-none'
+  return (
+    <fieldset className="mt-4" disabled={!s.mcpEnabled}>
+      <legend className="font-medium">MCP client apps</legend>
+      <p className="text-xs text-slate-500">
+        Only these apps can ask users for access. An app is recognised by its client ID URL, or by the addresses it receives the sign-in at when it
+        registers itself. Write one address per line. A port of <code>*</code> matches any port and a path part of <code>*</code> matches any one
+        part. Apps that are already connected keep working until the user disconnects them.
+      </p>
+      <div className="mt-2 space-y-3">
+        {list.map((c, i) => (
+          <div key={i} className="rounded-md border border-slate-200 p-3">
+            <div className="flex items-center gap-2">
+              <Input
+                value={c.name}
+                onChange={(e) => update(i, { name: e.target.value })}
+                placeholder="App name"
+                aria-label="App name"
+                className="w-72"
+              />
+              <Button type="button" variant="secondary" onClick={() => remove(i)}>
+                Remove
+              </Button>
+            </div>
+            <div className="mt-2 grid gap-3 sm:grid-cols-2">
+              <label>
+                <span className="text-xs font-medium">Client ID URLs</span>
+                <textarea
+                  rows={Math.max(2, c.clientIds.length)}
+                  value={lines(c.clientIds)}
+                  onChange={(e) => update(i, { clientIds: fromLines(e.target.value) })}
+                  placeholder="https://app.example/oauth/client.json"
+                  aria-label={`Client ID URLs for ${c.name || 'app'}`}
+                  className={area}
+                />
+              </label>
+              <label>
+                <span className="text-xs font-medium">Redirect URIs</span>
+                <textarea
+                  rows={Math.max(2, c.redirectUris.length)}
+                  value={lines(c.redirectUris)}
+                  onChange={(e) => update(i, { redirectUris: fromLines(e.target.value) })}
+                  placeholder="https://app.example/oauth/callback"
+                  aria-label={`Redirect URIs for ${c.name || 'app'}`}
+                  className={area}
+                />
+              </label>
+            </div>
+          </div>
+        ))}
+        {list.length === 0 && <p className="text-xs text-amber-700">No app is allowed, so nobody can connect an MCP client with OAuth.</p>}
+      </div>
+      <Button type="button" variant="secondary" className="mt-2" onClick={add}>
+        Add app
+      </Button>
     </fieldset>
   )
 }
