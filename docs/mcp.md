@@ -85,6 +85,25 @@ of `*` matches any port (or none) and a path segment of `*` matches any one
 segment. Hosts must match exactly, and plain `http` is only allowed for
 localhost.
 
+### Microsoft Entra access tokens (Microsoft 365 Copilot)
+
+Microsoft 365 Copilot and Copilot Studio sign users in with Entra and need a
+confidential client, so they use Entra as the authorization server instead of
+ProWiki. With Settings > AI > Microsoft 365 Copilot and other Entra apps
+turned on, `/mcp` also accepts Entra access tokens that:
+
+- are signed by the tenant of the chosen Entra identity provider (issuer v1 or
+  v2, `tid` checked),
+- are issued for the ProWiki API app (`aud` is its client id or
+  `api://<client id>`),
+- are delegated, with `MCP.Read` or `MCP.Write` in `scp` (write tools need
+  `MCP.Write`),
+- come from an allowed client app (`azp` or `appid`), when that list is set,
+- belong to a user who has signed in to ProWiki with that provider (`oid`).
+
+Entra tokens work on `/mcp` only. Refusals are logged in the security log.
+Setup, step by step, in Swedish: [guide/m365-copilot.md](guide/m365-copilot.md).
+
 ## Tools
 
 | Tool | Writes | What it does |

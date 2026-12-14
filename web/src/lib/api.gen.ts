@@ -12,6 +12,7 @@ export type AISettings = {
   mcpWriteGroups: string[]
   /** MCP client apps that may ask users for access over OAuth. Entries are URI patterns: a port of * matches any port, a path segment of * any one segment. Leave out to keep the saved list. */
   mcpClients: MCPClient[]
+  mcpEntra: MCPEntra
   assistantEnabled: boolean
   provider: 'bedrock' | 'anthropic' | 'openai' | 'azure-openai'
   bedrockRegion: string
@@ -900,6 +901,17 @@ export type MCPClient = {
   clientIds: string[]
   /** Redirect URIs the app may receive codes at */
   redirectUris: string[]
+}
+
+/** Lets apps such as Microsoft 365 Copilot use Microsoft Entra access tokens on /mcp */
+export type MCPEntra = {
+  enabled: boolean
+  /** Entra identity provider whose tenant and users count */
+  providerId: string
+  /** Application (client) id of the ProWiki API app in Entra */
+  apiClientId: string
+  /** Allowed client application ids; empty allows any app the API app has granted its scopes to */
+  clientApps: string[]
 }
 
 export type Mailbox = {

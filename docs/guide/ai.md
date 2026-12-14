@@ -41,6 +41,10 @@ their client, sign in in the browser and allow access, so the client sees exactl
 They can disconnect apps under **API tokens > Connected apps**. Clients without sign-in support use a personal
 API token instead. Setup for each client is in [Connecting AI assistants](../mcp.md).
 
+Only the client apps listed under **AI settings > MCP server > MCP client apps** can ask for access; it starts with
+Claude, GitHub Copilot and VS Code, ChatGPT, Cursor and apps on the user's own computer. Microsoft 365 Copilot and
+Copilot Studio sign in with Microsoft Entra instead: see [Koppla Microsoft 365 Copilot](m365-copilot.md) (in Swedish).
+
 ## Keeping spaces out
 
 A space admin can turn AI off for a space in the space's **Settings > AI**. The assistant and MCP clients then

@@ -14,6 +14,9 @@ type Principal struct {
 	GroupIDs []string
 	// TokenID is set when the request used an API token instead of a session.
 	TokenID string
+	// Entra is set when the request used a Microsoft Entra access token on
+	// the MCP server (settings.MCPEntra).
+	Entra bool
 	// ReadOnly is set for read-only API tokens.
 	ReadOnly bool
 	// AI is set when an AI client (the in-app assistant or MCP) acts for the

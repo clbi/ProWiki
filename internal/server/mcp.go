@@ -58,7 +58,7 @@ func (a *api) mcpHandler(apiHandler http.Handler) http.Handler {
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, ok := auth.PrincipalFrom(r.Context())
-		if !ok || p.TokenID == "" {
+		if !ok || (p.TokenID == "" && !p.Entra) {
 			w.Header().Set("WWW-Authenticate", auth.MCPChallenge(a.baseURL, ""))
 			httpx.WriteError(w, http.StatusUnauthorized, "unauthenticated", "sign in with OAuth or use a personal API token as bearer token")
 			return

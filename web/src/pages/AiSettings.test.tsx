@@ -14,6 +14,7 @@ const view = {
   mcpWriteAccess: 'everyone',
   mcpWriteGroups: [],
   mcpClients: [{ name: 'Claude', clientIds: ['https://claude.ai/oauth/mcp-oauth-client-metadata'], redirectUris: ['https://claude.ai/api/mcp/auth_callback'] }],
+  mcpEntra: { enabled: false, providerId: '', apiClientId: '', clientApps: [] },
   assistantEnabled: false,
   provider: 'bedrock',
   bedrockRegion: '',
@@ -107,4 +108,29 @@ test('edits the allowed MCP client apps', async () => {
   expect(JSON.parse(String(put?.[1]?.body)).mcpClients).toEqual([
     { name: 'Our tool', clientIds: [], redirectUris: ['https://tool.example/cb', 'http://127.0.0.1:*/*'] },
   ])
+})
+
+test('turns on Entra access tokens for Microsoft 365 Copilot', async () => {
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = String(input)
+    let body: unknown = view
+    if (url.includes('ai-runs')) body = { runs: [] }
+    else if (url.endsWith('/groups')) body = { groups: [] }
+    else if (url.includes('system-settings')) body = { ...system, providers: [{ id: 'entra', type: 'entra', name: 'Microsoft', tenantId: 't-1' }] }
+    else if (init?.method === 'PUT') body = { ...view, ...JSON.parse(String(init.body)) }
+    return new Response(JSON.stringify(body), { status: 200 })
+  })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <AiSettings />
+    </QueryClientProvider>,
+  )
+  fireEvent.click(await screen.findByLabelText('Accept Entra access tokens'))
+  fireEvent.change(await screen.findByLabelText('Identity provider (tenant)'), { target: { value: 'entra' } })
+  fireEvent.change(screen.getByLabelText('ProWiki API app, application (client) id'), { target: { value: 'app-id' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await screen.findByText('Saved')
+  const put = fetch.mock.calls.find(([, init]) => init?.method === 'PUT')
+  expect(JSON.parse(String(put?.[1]?.body)).mcpEntra).toEqual({ enabled: true, providerId: 'entra', apiClientId: 'app-id', clientApps: [] })
 })
