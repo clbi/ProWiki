@@ -224,4 +224,13 @@ Feature: Sign in MCP clients with OAuth 2.1
     When I add, change or remove an app under Settings > AI > MCP client apps
     Then a port of * matches any port and a path segment of * matches any one segment
     And hosts must match exactly, and plain http is only allowed for localhost
+
+  @OAUTH-009
+  Scenario: Microsoft Entra access tokens for Microsoft 365 Copilot
+    Given a superadmin has turned on Entra access tokens with an Entra identity provider and the ProWiki API app id
+    When Microsoft 365 Copilot calls /mcp with a delegated Entra token for the API app from that tenant
+    And the user has signed in to ProWiki with that provider
+    Then the call acts as that user, with write tools only when the token has MCP.Write
+    And tokens from another tenant, for another app, without the scopes, app-only, expired or from a client app not on the allowed list are refused and logged
+    And Entra tokens are refused everywhere except /mcp
 ```

@@ -123,6 +123,7 @@ function SettingsForm({ initial }: { initial: SettingsView }) {
         </label>
         <McpWriteAccess s={s} setS={setS} />
         <McpClients s={s} setS={setS} />
+        <McpEntra s={s} setS={setS} />
       </section>
 
       <div className="flex items-center gap-3">
@@ -246,6 +247,73 @@ function McpClients({ s, setS }: { s: AiSettingsData; setS: (s: AiSettingsData) 
       <Button type="button" variant="secondary" className="mt-2" onClick={add}>
         Add app
       </Button>
+    </fieldset>
+  )
+}
+
+/**
+ * Microsoft Entra access tokens on the MCP server, for apps such as
+ * Microsoft 365 Copilot that sign users in with Entra.
+ */
+function McpEntra({ s, setS }: { s: AiSettingsData; setS: (s: AiSettingsData) => void }) {
+  const system = useSystemSettings()
+  const e = s.mcpEntra ?? { enabled: false, providerId: '', apiClientId: '', clientApps: [] }
+  const set = (c: Partial<typeof e>) => setS({ ...s, mcpEntra: { ...e, ...c } })
+  const providers = (system.data?.providers ?? []).filter((p) => p.type === 'entra')
+  return (
+    <fieldset className="mt-4" disabled={!s.mcpEnabled}>
+      <legend className="font-medium">Microsoft 365 Copilot and other Entra apps</legend>
+      <p className="text-xs text-slate-500">
+        Accepts access tokens from Microsoft Entra ID on the MCP server, so Microsoft 365 Copilot and Copilot Studio can connect. Only tokens for the
+        ProWiki API app, from the tenant of the chosen identity provider, for people who have signed in to ProWiki with it, are accepted. Tokens
+        with the MCP.Write scope may change data, as far as the settings above and the user's permissions allow.
+      </p>
+      <label className="mt-2 flex items-center gap-2">
+        <input type="checkbox" checked={e.enabled} onChange={(ev) => set({ enabled: ev.target.checked })} />
+        Accept Entra access tokens
+      </label>
+      {e.enabled && (
+        <div className="mt-2 ml-6 grid gap-3 sm:grid-cols-2">
+          <label>
+            <span className="text-xs font-medium">Identity provider (tenant)</span>
+            <select
+              value={e.providerId}
+              onChange={(ev) => set({ providerId: ev.target.value })}
+              className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-2 py-1.5"
+            >
+              <option value="">Choose…</option>
+              {providers.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({p.tenantId || 'no tenant id'})
+                </option>
+              ))}
+            </select>
+            {system.data && providers.length === 0 && (
+              <span className="mt-1 block text-xs text-amber-700">Add Microsoft Entra as sign-in provider under System settings first.</span>
+            )}
+          </label>
+          <label>
+            <span className="text-xs font-medium">ProWiki API app, application (client) id</span>
+            <Input
+              value={e.apiClientId}
+              onChange={(ev) => set({ apiClientId: ev.target.value })}
+              placeholder="00000000-0000-0000-0000-000000000000"
+              className="mt-1 w-full font-mono text-xs"
+            />
+          </label>
+          <label className="sm:col-span-2">
+            <span className="text-xs font-medium">Allowed client apps (optional, one application id per line)</span>
+            <textarea
+              rows={2}
+              value={e.clientApps.join('\n')}
+              onChange={(ev) => set({ clientApps: ev.target.value.split('\n') })}
+              placeholder="Empty allows every app that the API app has granted its scopes to"
+              aria-label="Allowed client apps"
+              className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1 font-mono text-xs focus:border-blue-500 focus:outline-none"
+            />
+          </label>
+        </div>
+      )}
     </fieldset>
   )
 }

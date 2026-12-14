@@ -81,3 +81,24 @@ func TestValidateMCPClients(t *testing.T) {
 		t.Fatalf("clean: %v %+v", err, cs)
 	}
 }
+
+func TestValidateMCPEntra(t *testing.T) {
+	off := MCPEntra{ClientApps: []string{" "}}
+	if err := off.Validate(); err != nil || len(off.ClientApps) != 0 {
+		t.Fatalf("off: %v %+v", err, off)
+	}
+	for _, e := range []MCPEntra{
+		{Enabled: true, APIClientID: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"},
+		{Enabled: true, ProviderID: "entra", APIClientID: "api://prowiki"},
+		{Enabled: true, ProviderID: "entra", APIClientID: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", ClientApps: []string{"copilot"}},
+	} {
+		if err := e.Validate(); err == nil {
+			t.Errorf("accepted %+v", e)
+		}
+	}
+	e := MCPEntra{Enabled: true, ProviderID: " entra ", APIClientID: " AAAAAAAA-bbbb-cccc-dddd-eeeeeeeeeeee ",
+		ClientApps: []string{"CCCCCCCC-0000-0000-0000-000000000001", "", "cccccccc-0000-0000-0000-000000000001"}}
+	if err := e.Validate(); err != nil || e.ProviderID != "entra" || e.APIClientID != "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" || len(e.ClientApps) != 1 {
+		t.Fatalf("clean: %v %+v", err, e)
+	}
+}

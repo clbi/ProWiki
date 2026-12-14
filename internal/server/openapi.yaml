@@ -5114,6 +5114,15 @@ components:
         openaiApiKey: { type: string }
         azureOpenaiApiKey: { type: string }
         reset: { type: array, items: { type: string }, description: "Settings to return to their environment value, such as smtp" }
+    MCPEntra:
+      type: object
+      description: "Lets apps such as Microsoft 365 Copilot use Microsoft Entra access tokens on /mcp"
+      required: [enabled, providerId, apiClientId, clientApps]
+      properties:
+        enabled: { type: boolean }
+        providerId: { type: string, description: "Entra identity provider whose tenant and users count" }
+        apiClientId: { type: string, description: "Application (client) id of the ProWiki API app in Entra" }
+        clientApps: { type: array, items: { type: string }, description: "Allowed client application ids; empty allows any app the API app has granted its scopes to" }
     MCPClient:
       type: object
       required: [name, clientIds, redirectUris]
@@ -5132,6 +5141,7 @@ components:
           type: array
           description: "MCP client apps that may ask users for access over OAuth. Entries are URI patterns: a port of * matches any port, a path segment of * any one segment. Leave out to keep the saved list."
           items: { $ref: "#/components/schemas/MCPClient" }
+        mcpEntra: { $ref: "#/components/schemas/MCPEntra" }
         assistantEnabled: { type: boolean }
         provider: { type: string, enum: [bedrock, anthropic, openai, azure-openai] }
         bedrockRegion: { type: string }

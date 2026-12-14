@@ -53,6 +53,8 @@ type Service struct {
 	groups GroupResolver
 	// sys, when set, gives the session length and default role in effect.
 	sys *sysconfig.Store
+
+	entraKeys entraKeys
 }
 
 // SetSystem makes the service follow system settings changed in the app.
@@ -184,7 +186,24 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 				httpx.WriteError(w, http.StatusUnauthorized, "unauthenticated", "use a bearer token")
 				return
 			}
-			u, t, err := LookupToken(ctx, s.pool, strings.TrimSpace(secret))
+			secret = strings.TrimSpace(secret)
+			if r.URL.Path == "/mcp" && looksLikeJWT(secret) {
+				u, write, err := s.verifyEntraToken(ctx, secret)
+				if err != nil {
+					var refused errEntraRefused
+					if errors.As(err, &refused) {
+						s.logSecurity(r, security.Event{Category: security.CategoryAuth, Event: "auth.invalid_token", Severity: security.SeverityLow,
+							Message: "Entra access token refused on the MCP server", Details: map[string]any{"reason": refused.reason}})
+						err = ErrUnauthenticated
+					}
+					s.authFailed(w, r, err)
+					return
+				}
+				p = Principal{User: u, Entra: true, ReadOnly: !write}
+				actor = audit.Actor{ID: &p.User.ID, Type: audit.ActorAPI, Source: audit.SourceAPI}
+				goto authenticated
+			}
+			u, t, err := LookupToken(ctx, s.pool, secret)
 			if err != nil {
 				if errors.Is(err, ErrUnauthenticated) {
 					s.logSecurity(r, security.Event{Category: security.CategoryAuth, Event: "auth.invalid_token", Severity: security.SeverityLow,
@@ -237,6 +256,7 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 			return
 		}
 
+	authenticated:
 		groups, err := identity.GroupIDs(ctx, s.pool, p.User.ID)
 		if err != nil {
 			s.authFailed(w, r, err)

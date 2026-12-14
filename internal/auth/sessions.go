@@ -59,6 +59,9 @@ func LookupSession(ctx context.Context, db identity.DB, token string, ttl time.D
 func StillValid(ctx context.Context, db identity.DB, r *http.Request, p Principal) (identity.User, error) {
 	var ok bool
 	var err error
+	if p.Entra {
+		return activeUser(ctx, db, p.User.ID) // Entra decides when its token expires
+	}
 	if p.TokenID != "" {
 		err = db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM api_tokens WHERE id = $1 AND revoked_at IS NULL
 			AND (expires_at IS NULL OR expires_at > now()))`, p.TokenID).Scan(&ok)

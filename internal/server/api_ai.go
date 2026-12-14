@@ -125,6 +125,13 @@ func (a *api) handleSetAISettings(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
 		return
 	}
+	if s.MCPEntra.Enabled && a.sys != nil {
+		pr, ok := a.sys.Current().Provider(s.MCPEntra.ProviderID)
+		if !ok || pr.Type != "entra" || !settings.IsGUID(pr.TenantID) {
+			httpx.WriteError(w, http.StatusBadRequest, "invalid", "the identity provider for Entra access tokens must be an Entra provider with a tenant id (a GUID, not common or organizations)")
+			return
+		}
+	}
 	if err := settings.Set(r.Context(), a.pool, settings.AIKey, s, p.User.ID); err != nil {
 		a.fail(w, r, err)
 		return
@@ -178,6 +185,9 @@ func validateAISettings(s *settings.AI) error {
 	}
 	s.MCPWriteGroups = slices.Compact(slices.Sorted(slices.Values(s.MCPWriteGroups)))
 	if err := s.MCPClients.Validate(); err != nil {
+		return err
+	}
+	if err := s.MCPEntra.Validate(); err != nil {
 		return err
 	}
 	for _, n := range s.AutoApply {

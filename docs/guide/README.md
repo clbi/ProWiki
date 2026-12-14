@@ -21,6 +21,7 @@ system (Privacy).
 | [Integrations and automation](integrations.md) | GitLab, webhooks, automation rules and exports |
 | [Flytta ärenden automatiskt från Git](git-koppling.md) (svenska) | Space admins: step by step, with screenshots, so items move when work moves in GitLab, GitHub or Azure DevOps |
 | [AI assistant and MCP](ai.md) | Using the assistant and connecting Copilot or Claude |
+| [Koppla Microsoft 365 Copilot](m365-copilot.md) (svenska) | Superadmins: Entra, Teams Developer Portal and Copilot Studio, step by step |
 | [Administration](administration.md) | Admins: users, groups, permissions and restrictions |
 
 Running ProWiki is covered in the [deployment guide](../deployment.md).

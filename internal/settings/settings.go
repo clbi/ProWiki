@@ -32,6 +32,9 @@ type AI struct {
 	MCPWriteGroups []string `json:"mcpWriteGroups"`
 	// MCPClients are the MCP client apps that may ask users for access.
 	MCPClients MCPClients `json:"mcpClients"`
+	// MCPEntra lets apps such as Microsoft 365 Copilot use Entra access
+	// tokens on the MCP server.
+	MCPEntra MCPEntra `json:"mcpEntra"`
 
 	// AssistantEnabled turns the in-app assistant on.
 	AssistantEnabled bool `json:"assistantEnabled"`
@@ -58,7 +61,7 @@ type AI struct {
 // DefaultAI is used until an admin saves AI settings: MCP on, with write
 // tools, limited as always by each user's own permissions. The assistant is
 // off until an admin picks a model.
-var DefaultAI = AI{MCPEnabled: true, MCPWrite: true, MCPWriteAccess: MCPWriteToEveryone, MCPWriteGroups: []string{}, MCPClients: DefaultMCPClients, Provider: "bedrock", AutoApply: []string{}}
+var DefaultAI = AI{MCPEnabled: true, MCPWrite: true, MCPWriteAccess: MCPWriteToEveryone, MCPWriteGroups: []string{}, MCPClients: DefaultMCPClients, MCPEntra: MCPEntra{ClientApps: []string{}}, Provider: "bedrock", AutoApply: []string{}}
 
 // Who may change data through MCP.
 const (
