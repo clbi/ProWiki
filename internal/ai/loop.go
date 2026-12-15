@@ -94,8 +94,8 @@ func (l *Loop) tool(name string) (Tool, bool) {
 // Run continues msgs, which must end with a user message, until the model
 // answers without tools, a write tool needs confirmation, or MaxSteps.
 func (l *Loop) Run(ctx context.Context, msgs []Message, sink Sink) (Result, error) {
-	res := Result{Messages: msgs}
-	if len(msgs) == 0 || msgs[len(msgs)-1].Role != RoleUser {
+	res := Result{Messages: Repair(msgs)}
+	if len(res.Messages) == 0 || res.Messages[len(res.Messages)-1].Role != RoleUser {
 		return res, errors.New("ai: the conversation must end with a user message")
 	}
 	specs := make([]ToolSpec, 0, len(l.Tools))
@@ -209,6 +209,108 @@ func (l *Loop) Resume(ctx context.Context, msgs []Message, p Pending, approved m
 	next, err := l.Run(ctx, res.Messages, sink)
 	next.Calls = append(res.Calls, next.Calls...)
 	return next, err
+}
+
+// NotRun is the tool result for a tool call whose answer was lost, for
+// example when the browser dropped the connection mid-turn.
+const NotRun = "This tool call was interrupted and did not run."
+
+// Repair makes a stored conversation valid for the model APIs. A turn that
+// was cut off (a phone that went to sleep, a lost connection, a failed model
+// call) leaves the history broken: two user messages in a row, or a tool call
+// without its result. Claude and Bedrock refuse such a history, so every later
+// turn in that conversation failed. Repair starts the conversation with a user
+// message, merges messages in a row from the same role, drops tool results
+// that answer no tool call, and adds a NotRun result for each tool call that
+// lost its answer. Tool results come first in their message, in the order of
+// the calls.
+func Repair(msgs []Message) []Message {
+	var out []Message
+	for _, m := range msgs {
+		if m.Role != RoleUser && m.Role != RoleAssistant {
+			continue
+		}
+		if len(out) == 0 && m.Role != RoleUser {
+			continue
+		}
+		content := append([]Block(nil), m.Content...)
+		if n := len(out); n > 0 && out[n-1].Role == m.Role {
+			out[n-1].Content = append(out[n-1].Content, content...)
+			continue
+		}
+		out = append(out, Message{Role: m.Role, Content: content})
+	}
+	// Pair tool calls with results. Merging above can leave a user message
+	// holding only stray results; dropping it can make two assistant
+	// messages meet, so merge again where that happens.
+	var fixed []Message
+	for i := 0; i < len(out); i++ {
+		m := out[i]
+		if m.Role == RoleUser {
+			var calls []*ToolUse
+			if n := len(fixed); n > 0 {
+				calls = toolUses(fixed[n-1])
+			}
+			m.Content = pairResults(calls, m.Content)
+			if len(m.Content) == 0 {
+				continue
+			}
+		}
+		if n := len(fixed); n > 0 && fixed[n-1].Role == m.Role {
+			fixed[n-1].Content = append(fixed[n-1].Content, m.Content...)
+			if m.Role == RoleUser && n > 1 {
+				fixed[n-1].Content = pairResults(toolUses(fixed[n-2]), fixed[n-1].Content)
+			}
+			continue
+		}
+		fixed = append(fixed, m)
+	}
+	// An assistant tool call followed by a user message without its result.
+	for i := 0; i+1 < len(fixed); i++ {
+		if fixed[i].Role == RoleAssistant {
+			fixed[i+1].Content = pairResults(toolUses(fixed[i]), fixed[i+1].Content)
+		}
+	}
+	return fixed
+}
+
+func toolUses(m Message) []*ToolUse {
+	if m.Role != RoleAssistant {
+		return nil
+	}
+	var uses []*ToolUse
+	for _, b := range m.Content {
+		if b.ToolUse != nil {
+			uses = append(uses, b.ToolUse)
+		}
+	}
+	return uses
+}
+
+// pairResults returns content with one result per call first, in call
+// order (NotRun where none was given), then the other blocks. Results for
+// other calls are dropped.
+func pairResults(calls []*ToolUse, content []Block) []Block {
+	given := map[string]ToolResult{}
+	var rest []Block
+	for _, b := range content {
+		if b.ToolResult == nil {
+			rest = append(rest, b)
+			continue
+		}
+		if _, ok := given[b.ToolResult.ToolUseID]; !ok {
+			given[b.ToolResult.ToolUseID] = *b.ToolResult
+		}
+	}
+	out := make([]Block, 0, len(calls)+len(rest))
+	for _, c := range calls {
+		r, ok := given[c.ID]
+		if !ok {
+			r = ToolResult{ToolUseID: c.ID, Content: NotRun, IsError: true}
+		}
+		out = append(out, Block{ToolResult: &r})
+	}
+	return append(out, rest...)
 }
 
 func (l *Loop) run(ctx context.Context, t Tool, u *ToolUse, sink Sink, res *Result) ToolResult {

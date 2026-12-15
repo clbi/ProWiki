@@ -55,8 +55,10 @@ export async function sendChat(req: ChatRequest, h: ChatHandlers, signal?: Abort
   }
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
   let buffer = ''
+  let finished = false
   const emit = (event: string, data: string) => {
     const d = JSON.parse(data)
+    if (event === 'done' || event === 'error') finished = true
     if (event === 'text') h.onText(d.delta)
     else if (event === 'tool') h.onTool(d)
     else if (event === 'done') h.onDone(d.messages, d.pending ?? null)
@@ -67,6 +69,8 @@ export async function sendChat(req: ChatRequest, h: ChatHandlers, signal?: Abort
     if (done) break
     buffer = parseEvents(buffer + value, emit)
   }
+  // A phone that sleeps or switches network can end the stream mid-turn.
+  if (!finished) h.onError('The connection was lost before the answer arrived. Send your question again.')
 }
 
 /** The text of a message, without tool calls and results. */
