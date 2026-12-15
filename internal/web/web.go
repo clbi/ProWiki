@@ -41,7 +41,10 @@ func handler(files fs.FS) http.Handler {
 				return
 			}
 			// Missing files with an extension are real 404s, not app routes.
+			// A tab from an older build asks for chunks that are gone after a
+			// deploy; never let a cache keep that 404.
 			if path.Ext(name) != "" {
+				w.Header().Set("Cache-Control", "no-store")
 				http.NotFound(w, r)
 				return
 			}
@@ -50,6 +53,8 @@ func handler(files fs.FS) http.Handler {
 			http.Error(w, "frontend not built: run `make web`", http.StatusServiceUnavailable)
 			return
 		}
+		// index.html names the current build's chunks, so browsers and
+		// proxies must fetch it again on every load.
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
 		_, _ = w.Write(index)

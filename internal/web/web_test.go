@@ -15,15 +15,17 @@ func TestHandler(t *testing.T) {
 	h := handler(files)
 
 	cases := []struct {
-		path      string
-		status    int
-		body      string
-		immutable bool
+		path   string
+		status int
+		body   string
+		cache  string
 	}{
-		{"/", 200, "<html>app</html>", false},
-		{"/spaces/PAY/pages/1", 200, "<html>app</html>", false},
-		{"/assets/app.js", 200, "console.log(1)", true},
-		{"/assets/missing.js", 404, "", false},
+		{"/", 200, "<html>app</html>", "no-cache"},
+		{"/index.html", 200, "<html>app</html>", "no-cache"},
+		{"/spaces/PAY/pages/1", 200, "<html>app</html>", "no-cache"},
+		{"/assets/app.js", 200, "console.log(1)", "public, max-age=31536000, immutable"},
+		// A chunk from an older build: the 404 must not be cached either.
+		{"/assets/ItemScreen-old.js", 404, "", "no-store"},
 	}
 	for _, c := range cases {
 		rec := httptest.NewRecorder()
@@ -34,8 +36,8 @@ func TestHandler(t *testing.T) {
 		if c.body != "" && rec.Body.String() != c.body {
 			t.Errorf("%s: body %q", c.path, rec.Body.String())
 		}
-		if got := rec.Header().Get("Cache-Control") == "public, max-age=31536000, immutable"; got != c.immutable {
-			t.Errorf("%s: immutable cache = %v", c.path, got)
+		if got := rec.Header().Get("Cache-Control"); got != c.cache {
+			t.Errorf("%s: Cache-Control %q, want %q", c.path, got, c.cache)
 		}
 	}
 }
