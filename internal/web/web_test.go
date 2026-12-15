@@ -15,10 +15,10 @@ func TestHandler(t *testing.T) {
 	h := handler(files)
 
 	cases := []struct {
-		path      string
-		status    int
-		body      string
-		cache     string
+		path   string
+		status int
+		body   string
+		cache  string
 	}{
 		{"/", 200, "<html>app</html>", "no-cache"},
 		{"/index.html", 200, "<html>app</html>", "no-cache"},
