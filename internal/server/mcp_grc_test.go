@@ -348,9 +348,13 @@ func TestMCPUserFieldsByEmailOrMe(t *testing.T) {
 	if text, isErr := call(t, s, "link_items", map[string]any{"key": contract.Key, "type": "contract_for", "target": created.Key}, nil); isErr {
 		t.Fatalf("link contract: %s", text)
 	}
-	var vendor struct{ Links []struct{ Type, ItemKey string } }
+	var vendor struct {
+		Links []struct{ Type, ItemKey string }
+	}
 	call(t, s, "get_item", map[string]any{"key": created.Key}, &vendor)
-	if !slices.ContainsFunc(vendor.Links, func(l struct{ Type, ItemKey string }) bool { return l.Type == "contract_for" && l.ItemKey == contract.Key }) {
+	if !slices.ContainsFunc(vendor.Links, func(l struct{ Type, ItemKey string }) bool {
+		return l.Type == "contract_for" && l.ItemKey == contract.Key
+	}) {
 		t.Fatalf("vendor links: %+v", vendor.Links)
 	}
 }
