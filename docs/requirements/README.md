@@ -28,6 +28,7 @@ testing, regression checks and onboarding.
 | [12-support.md](12-support.md) | Support spaces: mailboxes, tickets, replies, FAQ, AI drafts |
 | [13-contracts-and-vendors.md](13-contracts-and-vendors.md) | Contract register, reminders and renewal, vendor management |
 | [14-crm.md](14-crm.md) | Sales CRM: access, pipeline, deals, organizations, contacts, activities, stages |
+| [18-test-management.md](18-test-management.md) | Test management spaces: test cases, scripts, cycles, plans, runs, defects, coverage |
 | [15-ai-and-mcp.md](15-ai-and-mcp.md) | In-app assistant, AI providers, MCP server, OAuth for MCP clients |
 | [16-imports.md](16-imports.md) | Jira and Confluence import |
 | [17-platform-and-operations.md](17-platform-and-operations.md) | Audit log, mobile, deployment, health, security, non-functional requirements |

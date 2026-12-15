@@ -115,7 +115,7 @@ func Get(name string) (Tool, bool) {
 }
 
 // registry holds every tool, read tools first within each group.
-var registry = slices.Concat(coreTools, grcTools, crmTools)
+var registry = slices.Concat(coreTools, grcTools, testTools, crmTools)
 
 // Available returns the tools a caller may use: only the read tools when
 // writes are off, and CRM tools only up to the caller's highest role in a

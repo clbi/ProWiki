@@ -146,6 +146,24 @@ Setup, step by step, in Swedish: [guide/m365-copilot.md](guide/m365-copilot.md).
 | `decide_page_approval` | yes | Approve or reject a page draft (approvers only) |
 | `create_recurrence` | yes | Add recurring work (iCalendar RRULE) to a space and the annual wheel |
 
+### Test management
+
+For test management spaces (space type `test`). Create test cases, test cycles and test plans with
+`create_item` (types `test-case`, `test-cycle`, `test-plan`; a cycle's parent is its plan) and link a test
+case to what it tests with `link_items` and type `tests`.
+
+| Tool | Writes | What it does |
+|---|---|---|
+| `list_test_cases` | | Test cases of a space, optionally in a folder, with what they test and their latest result |
+| `get_test_case` | | A test case's steps, what it tests and its results in every cycle |
+| `list_test_cycles` | | Test cycles with plan, environment, version and results per status |
+| `get_test_cycle` | | The test cases in a cycle with step results, comments and defects |
+| `get_test_coverage` | | The test cases that test an item, with their latest results |
+| `save_test_steps` | yes | Replace a test case's steps (action, test data, expected result) |
+| `add_to_test_cycle` | yes | Add test cases to a cycle |
+| `record_test_result` | yes | Record a result, per step or overall, with environment and comment |
+| `add_test_defect` | yes | Raise a bug from a run, or link an existing one |
+
 ### Sales CRM
 
 The CRM lives in CRM spaces (space type `crm`); each has its own pipeline,

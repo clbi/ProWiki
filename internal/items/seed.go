@@ -346,3 +346,93 @@ func SeedDiscovery(ctx context.Context, db identity.DB, spaceID string) error {
 	}
 	return nil
 }
+
+// Item type keys of test management spaces (package testmgmt).
+const (
+	TestCaseType  = "test-case"
+	TestCycleType = "test-cycle"
+	TestPlanType  = "test-plan"
+	BugType       = "bug"
+)
+
+// testCaseWorkflow takes a test case from draft to approved; deprecated
+// cases stay for their history but are not run any more.
+func testCaseWorkflow() Workflow {
+	return Workflow{
+		Name: "Test case",
+		Statuses: []Status{
+			{Name: "Draft", Category: CategoryTodo},
+			{Name: "In review", Category: CategoryInProgress},
+			{Name: "Approved", Category: CategoryDone},
+			{Name: "Deprecated", Category: CategoryDone},
+		},
+		Transitions: anyTo("Draft", "In review", "Approved", "Deprecated"),
+	}
+}
+
+// TestKit is for test management: test cases with step-by-step scripts,
+// test cycles that execute them, test plans that group cycles, and bugs
+// found while testing.
+func TestKit() Kit {
+	return Kit{
+		Workflow: testCaseWorkflow(),
+		Types: []ItemType{{Key: TestCaseType, Name: "Test case", Color: "teal",
+			Description: "A test with an objective, precondition and steps (action, test data, expected result). Link it to what it tests with \"tests\".",
+			Fields: []FieldDef{
+				{Key: "objective", Name: "Objective", Type: "text"},
+				{Key: "precondition", Name: "Precondition", Type: "text"},
+				{Key: "folder", Name: "Folder", Type: "text"},
+				{Key: "component", Name: "Component", Type: "text"},
+				{Key: "test_type", Name: "Test type", Type: "select", Options: []string{"Manual", "Automated"}},
+				{Key: "estimated_minutes", Name: "Estimated time (minutes)", Type: "number"},
+			}}},
+		After: []func(context.Context, identity.DB, string) error{seedTestCycles, seedBugs},
+	}
+}
+
+// seedTestCycles adds test plans and test cycles on a workflow of their
+// own. A cycle can sit under a plan.
+func seedTestCycles(ctx context.Context, db identity.DB, spaceID string) error {
+	w, err := CreateWorkflow(ctx, db, spaceID, Workflow{
+		Name:        "Test cycle",
+		Statuses:    []Status{{Name: "Not started", Category: CategoryTodo}, {Name: "In progress", Category: CategoryInProgress}, {Name: "Done", Category: CategoryDone}},
+		Transitions: anyTo("Not started", "In progress", "Done"),
+	})
+	if err != nil {
+		return fmt.Errorf("seed test cycle workflow: %w", err)
+	}
+	for _, t := range []ItemType{
+		{Key: TestPlanType, Name: "Test plan", Color: "violet", Level: 1,
+			Description: "Groups test cycles for a release or a sprint. Add cycles under it."},
+		{Key: TestCycleType, Name: "Test cycle", Color: "blue",
+			Description: "A set of test cases to run, with a result for each, in one environment and version.",
+			Fields: []FieldDef{
+				{Key: "environment", Name: "Environment", Type: "text"},
+				{Key: "version", Name: "Version", Type: "text"},
+			}},
+	} {
+		t.WorkflowID = w.ID
+		if _, err := CreateType(ctx, db, spaceID, t); err != nil {
+			return fmt.Errorf("seed item type %s: %w", t.Key, err)
+		}
+	}
+	return nil
+}
+
+// seedBugs adds a Bug type for defects found while testing.
+func seedBugs(ctx context.Context, db identity.DB, spaceID string) error {
+	w, err := CreateWorkflow(ctx, db, spaceID, Workflow{
+		Name:        "Defect",
+		Statuses:    []Status{{Name: "Open", Category: CategoryTodo}, {Name: "In progress", Category: CategoryInProgress}, {Name: "Fixed", Category: CategoryInProgress}, {Name: "Closed", Category: CategoryDone}},
+		Transitions: anyTo("Open", "In progress", "Fixed", "Closed"),
+	})
+	if err != nil {
+		return fmt.Errorf("seed defect workflow: %w", err)
+	}
+	_, err = CreateType(ctx, db, spaceID, ItemType{Key: BugType, Name: "Bug", Color: "red", WorkflowID: w.ID,
+		Fields: []FieldDef{{Key: "severity", Name: "Severity", Type: "select", Options: []string{"Minor", "Major", "Critical"}}}})
+	if err != nil {
+		return fmt.Errorf("seed item type bug: %w", err)
+	}
+	return nil
+}
