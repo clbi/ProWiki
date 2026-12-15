@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -41,15 +42,19 @@ func (a *api) handlePageCollab(w http.ResponseWriter, r *http.Request) {
 	a.collab.Serve(ctx, ws, r.PathValue("id"), collab.Peer{UserID: p.User.ID, Name: p.User.DisplayName})
 }
 
-// collabRecheck is how often an open co-editing connection checks that
-// its user may still edit the page.
-var collabRecheck = 30 * time.Second
+// collabRecheck is how often, in nanoseconds, an open co-editing
+// connection checks that its user may still edit the page. It is atomic
+// because tests shorten it while connections from earlier tests may still
+// be starting.
+var collabRecheck atomic.Int64
+
+func init() { collabRecheck.Store(int64(30 * time.Second)) }
 
 // watchCollab ends a co-editing connection (by cancelling it) once its
 // session or token ends, the user is disabled, or they lose edit access
 // to the page.
 func (a *api) watchCollab(ctx context.Context, cancel context.CancelFunc, r *http.Request, p auth.Principal) {
-	t := time.NewTicker(collabRecheck)
+	t := time.NewTicker(time.Duration(collabRecheck.Load()))
 	defer t.Stop()
 	for {
 		select {
