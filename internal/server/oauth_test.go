@@ -311,3 +311,32 @@ func TestMCPClientSettings(t *testing.T) {
 		t.Fatalf("save without list: %d %+v", code, s)
 	}
 }
+
+// Settings saved before a list existed, or with null lists, must still come
+// back as lists: the AI settings page crashed on a null clientIds.
+func TestAISettingsNeverReturnNullLists(t *testing.T) {
+	h, pool := newAPIWithPool(t)
+	admin := devLogin(t, h, "admin@example.com")
+	check := func(name string) {
+		t.Helper()
+		var raw json.RawMessage
+		if code := admin.do("GET", "/api/v1/admin/ai-settings", "", &raw); code != 200 {
+			t.Fatalf("%s: %d", name, code)
+		}
+		if strings.Contains(string(raw), "null") {
+			t.Errorf("%s: response contains null: %s", name, raw)
+		}
+	}
+	check("defaults")
+	for _, stored := range []string{
+		`{"mcpEnabled":true}`,
+		`{"mcpEnabled":true,"mcpWriteGroups":null,"autoApply":null,"mcpEntra":{"enabled":false,"clientApps":null},` +
+			`"mcpClients":[{"name":"Cursor","clientIds":null,"redirectUris":["cursor://anysphere.cursor-mcp/oauth/callback"]}]}`,
+	} {
+		if _, err := pool.Exec(context.Background(), `INSERT INTO app_settings (key, value) VALUES ('ai', $1)
+			ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, stored); err != nil {
+			t.Fatal(err)
+		}
+		check(stored)
+	}
+}

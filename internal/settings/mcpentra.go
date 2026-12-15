@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"encoding/json"
 	"errors"
 	"regexp"
 	"slices"
@@ -24,6 +25,13 @@ type MCPEntra struct {
 	// in the token) may call. Empty allows any app in the tenant that the
 	// API app has granted the scope to.
 	ClientApps []string `json:"clientApps"`
+}
+
+// MarshalJSON writes a missing ClientApps list as [] rather than null.
+func (e MCPEntra) MarshalJSON() ([]byte, error) {
+	type plain MCPEntra
+	e.ClientApps = orEmpty(e.ClientApps)
+	return json.Marshal(plain(e))
 }
 
 // Scopes the ProWiki API app in Entra exposes.

@@ -55,10 +55,25 @@ export function AiSettings() {
   )
 }
 
+/**
+ * Fills in lists that are missing or null, as in settings saved by an older
+ * version, so the form can always treat them as lists.
+ */
+function withLists(s: AiSettingsData): AiSettingsData {
+  const entra = s.mcpEntra ?? { enabled: false, providerId: '', apiClientId: '', clientApps: [] }
+  return {
+    ...s,
+    mcpWriteGroups: s.mcpWriteGroups ?? [],
+    autoApply: s.autoApply ?? [],
+    mcpClients: (s.mcpClients ?? []).map((c) => ({ ...c, clientIds: c.clientIds ?? [], redirectUris: c.redirectUris ?? [] })),
+    mcpEntra: { ...entra, clientApps: entra.clientApps ?? [] },
+  }
+}
+
 function SettingsForm({ initial }: { initial: SettingsView }) {
   const qc = useQueryClient()
   const { writeTools, keys, ...rest } = initial
-  const [s, setS] = useState<AiSettingsData>(rest)
+  const [s, setS] = useState<AiSettingsData>(() => withLists(rest))
   const save = useMutation({
     mutationFn: () => api<SettingsView>('/admin/ai-settings', { method: 'PUT', body: JSON.stringify(s) }),
     onSuccess: (v) => {

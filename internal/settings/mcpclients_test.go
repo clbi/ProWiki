@@ -1,6 +1,10 @@
 package settings
 
-import "testing"
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
 
 func TestMatchURIPattern(t *testing.T) {
 	for _, c := range []struct {
@@ -100,5 +104,29 @@ func TestValidateMCPEntra(t *testing.T) {
 		ClientApps: []string{"CCCCCCCC-0000-0000-0000-000000000001", "", "cccccccc-0000-0000-0000-000000000001"}}
 	if err := e.Validate(); err != nil || e.ProviderID != "entra" || e.APIClientID != "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" || len(e.ClientApps) != 1 {
 		t.Fatalf("clean: %v %+v", err, e)
+	}
+}
+
+// The web page reads these lists without null checks, so the defaults (where
+// some apps have no client ID URLs) and empty Entra settings must encode
+// missing lists as [].
+func TestAIListsEncodeAsEmptyArrays(t *testing.T) {
+	raw, err := json.Marshal(AI{MCPWriteGroups: []string{}, AutoApply: []string{}, MCPClients: DefaultMCPClients, MCPEntra: MCPEntra{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "null") {
+		t.Errorf("AI settings contain null: %s", raw)
+	}
+	var back struct {
+		MCPClients []map[string]any `json:"mcpClients"`
+	}
+	if err := json.Unmarshal(raw, &back); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range back.MCPClients {
+		if _, ok := c["clientIds"].([]any); !ok {
+			t.Errorf("%v: clientIds is not a list", c["name"])
+		}
 	}
 }
