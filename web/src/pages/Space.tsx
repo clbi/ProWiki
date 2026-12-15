@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, Outlet, useLocation, useParams } from '@tanstack/react-router'
 import clsx from 'clsx'
-import { BookOpen, ChartGantt, FileSignature, ChevronDown, ClipboardCheck, FileCheck2, Handshake, KanbanSquare, Lightbulb, LayoutDashboard, ListTodo, Repeat, Settings, ShieldAlert, ShieldCheck, ShieldOff, Trash2, Users } from 'lucide-react'
+import { BookOpen, ChartGantt, FileSignature, ChevronDown, ClipboardCheck, FileCheck2, Handshake, KanbanSquare, Lightbulb, LayoutDashboard, ListTodo, Repeat, Settings, ShieldAlert, ShieldCheck, ShieldOff, FlaskConical, Trash2, Users } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { ActivityFeed } from '../components/ActivityFeed'
 import { PageTree } from '../components/PageTree'
@@ -26,6 +26,7 @@ const sectionLinks: Partial<Record<Section, readonly (readonly [string, string, 
   contracts: [['/contracts', 'Contracts', FileSignature]],
   crm: [['/crm', 'Sales CRM', Handshake]],
   ideas: [['/ideas', 'Ideas', Lightbulb]],
+  tests: [['/tests', 'Tests', FlaskConical]],
 }
 
 /** Space shell: page tree on the left, the selected page or overview on the right. */

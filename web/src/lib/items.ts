@@ -25,7 +25,7 @@ export const itemQuery = (key: string) =>
   queryOptions({ queryKey: ['items', key], queryFn: () => api<ItemView>(`/items/${key}`) })
 
 /** Top-level query keys of views built from items besides item lists: they go stale whenever an item changes. */
-const itemDerived = new Set(['items', 'timeline', 'risks', 'ideas', 'wheel', 'activity', 'search', 'compliance'])
+const itemDerived = new Set(['items', 'timeline', 'risks', 'ideas', 'wheel', 'activity', 'search', 'compliance', 'tests'])
 
 /**
  * Call after any item change (create, edit, move, delete, risk assessment). It stores the

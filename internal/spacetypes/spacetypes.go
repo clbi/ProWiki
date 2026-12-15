@@ -31,6 +31,7 @@ import (
 	"github.com/clbi/prowiki/internal/spaces"
 	"github.com/clbi/prowiki/internal/support"
 	"github.com/clbi/prowiki/internal/sysconfig"
+	"github.com/clbi/prowiki/internal/testmgmt"
 	"github.com/clbi/prowiki/internal/vendors"
 )
 
@@ -45,6 +46,7 @@ const (
 	SectionVendorRisks Section = "vendor-risks"
 	SectionCRM         Section = "crm"
 	SectionIdeas       Section = "ideas"
+	SectionTests       Section = "tests"
 )
 
 // Type is a space type.
@@ -81,6 +83,11 @@ var registry = []Type{
 	{Key: "management-system", Name: "Management system", kit: items.ManagementSystemKit, Templates: true,
 		Sections:    []Section{SectionControls, SectionSoA},
 		Description: "An ISMS, PIMS or other management system: tasks, nonconformities, audit findings, risks and control tests, with controls and a Statement of Applicability."},
+	{Key: testmgmt.SpaceType, Name: "Test management", kit: items.TestKit, Sections: []Section{SectionTests},
+		Description: "Test cases with step-by-step scripts in folders, linked to the stories and requirements they test; test cycles and plans that run them with a result per step; bugs raised from failed tests; coverage and traceability.",
+		content: func(ctx context.Context, tx pgx.Tx, s spaces.Space, userID string, _ time.Time) error {
+			return testmgmt.SeedSpace(ctx, tx, s.ID, s.Key, userID)
+		}},
 	{Key: "team", Name: "Team", kit: items.SimpleKit,
 		Description: "A team's pages and tasks."},
 	{Key: "general", Name: "General", kit: items.SimpleKit,

@@ -18,6 +18,7 @@ import { ItemRestrictionsButton } from '../components/ItemRestrictions'
 import { ItemTracker } from '../components/ItemTracker'
 import { SupportConversation } from '../components/SupportConversation'
 import { LabelEditor, LabelList } from '../components/Labels'
+import { CycleExecution, TestCoverage, TestHistory, TestScript } from '../components/TestBits'
 
 const emptyDoc: Doc = { type: 'doc', content: [{ type: 'paragraph' }] }
 
@@ -29,6 +30,7 @@ const linkTypes: { value: string; label: string }[] = [
   { value: 'mitigates', label: 'mitigates' },
   { value: 'evidence_for', label: 'is evidence for' },
   { value: 'contract_for', label: 'is contract for' },
+  { value: 'tests', label: 'tests' },
 ]
 
 export function ItemScreen({ spaceKey, itemKey }: { spaceKey: string; itemKey: string }) {
@@ -108,6 +110,9 @@ export function ItemScreen({ spaceKey, itemKey }: { spaceKey: string; itemKey: s
             onChanged={() => qc.invalidateQueries({ queryKey: itemQuery(itemKey).queryKey })}
           />
         )}
+        {item.typeKey === 'test-case' && <TestScript itemKey={item.key} canEdit={canEdit} />}
+        {item.typeKey === 'test-cycle' && <CycleExecution itemKey={item.key} spaceKey={spaceKey} canEdit={canEdit} />}
+        {view.data.links.some((l) => l.type === 'tests' && !l.outward) && <TestCoverage itemKey={item.key} />}
         {view.data.risk && <RiskAssessment view={view.data} />}
         {view.data.controls.length > 0 && <LinkedControls view={view.data} />}
         <Attachments owner={`/items/${item.key}`} canEdit={canEdit} className="mt-6" />
@@ -116,6 +121,7 @@ export function ItemScreen({ spaceKey, itemKey }: { spaceKey: string; itemKey: s
 
         {(type.level > 0 || view.data.children.length > 0) && <Children view={view.data} spaceKey={spaceKey} />}
         <Links view={view.data} onView={onView} />
+        {item.typeKey === 'test-case' && <TestHistory itemKey={item.key} />}
         {view.data.externalLinks.length > 0 && <Development links={view.data.externalLinks} />}
         <Activity itemKey={itemKey} canEdit={canEdit} />
       </div>

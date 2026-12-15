@@ -1215,6 +1215,203 @@ paths:
                   contracts: { type: array, items: { $ref: "#/components/schemas/ContractRow" } }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /spaces/{key}/test-cases:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+    get:
+      operationId: listTestCases
+      summary: Test cases in the space with folder, step count, what they test and their latest result
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cases]
+                properties:
+                  cases: { type: array, items: { $ref: "#/components/schemas/TestCase" } }
+        "404": { $ref: "#/components/responses/Error" }
+  /spaces/{key}/test-cycles:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+    get:
+      operationId: listTestCycles
+      summary: Test cycles in the space with their plan and the number of runs per result
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cycles]
+                properties:
+                  cycles: { type: array, items: { $ref: "#/components/schemas/TestCycle" } }
+        "404": { $ref: "#/components/responses/Error" }
+  /items/{item}/test-steps:
+    parameters:
+      - $ref: "#/components/parameters/ItemKey"
+    get:
+      operationId: getTestSteps
+      summary: The step-by-step script of a test case
+      responses:
+        "200": { $ref: "#/components/responses/TestSteps" }
+        "404": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: saveTestSteps
+      summary: Replace the script of a test case (editors). Empty steps are dropped; every step needs an action.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [steps]
+              properties:
+                steps: { type: array, maxItems: 200, items: { $ref: "#/components/schemas/TestStep" } }
+      responses:
+        "200": { $ref: "#/components/responses/TestSteps" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /items/{item}/test-runs:
+    parameters:
+      - $ref: "#/components/parameters/ItemKey"
+    get:
+      operationId: listTestRuns
+      summary: For a test cycle, its runs in order; for a test case, its execution history across cycles, latest first
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [runs]
+                properties:
+                  runs: { type: array, items: { $ref: "#/components/schemas/TestRun" } }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: addTestRuns
+      summary: Add test cases to a test cycle (editors). Cases already in the cycle are skipped.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [cases]
+              properties:
+                cases: { type: array, maxItems: 500, items: { type: string }, description: Test case keys }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [added, runs]
+                properties:
+                  added: { type: integer }
+                  runs: { type: array, items: { $ref: "#/components/schemas/TestRun" } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /items/{item}/test-coverage:
+    parameters:
+      - $ref: "#/components/parameters/ItemKey"
+    get:
+      operationId: getTestCoverage
+      summary: Test cases that test the item (linked with "tests"), with their latest result
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cases]
+                properties:
+                  cases:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: "#/components/schemas/TestRef"
+                        - type: object
+                          required: [lastRun]
+                          properties:
+                            lastRun: { allOf: [{ $ref: "#/components/schemas/TestLastRun" }], nullable: true }
+        "404": { $ref: "#/components/responses/Error" }
+  /test-runs/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      operationId: saveTestRun
+      summary: Record a result (editors of the cycle). Step results without a status set the status from the steps.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { $ref: "#/components/schemas/TestStatus" }
+                comment: { type: string }
+                environment: { type: string }
+                assigneeId: { type: string, description: User id; empty clears it }
+                steps:
+                  type: array
+                  description: Result of each step, in the order of the run's steps
+                  items:
+                    type: object
+                    required: [status]
+                    properties:
+                      status: { $ref: "#/components/schemas/TestStatus" }
+                      actual: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/TestRun" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: removeTestRun
+      summary: Take a test case and its result out of the cycle (editors)
+      responses:
+        "204": { description: Removed }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /test-runs/{id}/defects:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: addTestDefect
+      summary: Link an existing item (key) as a defect of the run, or raise a new bug from it (title, optional) with the failed steps
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                key: { type: string }
+                title: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/TestRun" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /test-runs/{id}/defects/{defect}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: defect, in: path, required: true, schema: { type: string }, description: Item key }
+    delete:
+      operationId: removeTestDefect
+      summary: Remove a defect from the run; the item stays
+      responses:
+        "200": { $ref: "#/components/responses/TestRun" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /spaces/{key}/page-register:
     parameters:
       - $ref: "#/components/parameters/SpaceKey"
@@ -2128,7 +2325,7 @@ paths:
               type: object
               required: [type, target]
               properties:
-                type: { type: string, enum: [blocks, relates_to, duplicates, mitigates, implements, evidence_for, contract_for] }
+                type: { type: string, enum: [blocks, relates_to, duplicates, mitigates, implements, evidence_for, contract_for, tests] }
                 target: { type: string, description: Target item key }
       responses:
         "200": { $ref: "#/components/responses/ItemView" }
@@ -4607,6 +4804,20 @@ components:
               items: { type: array, items: { $ref: "#/components/schemas/Item" } }
               truncated: { type: boolean, description: More items matched than the limit }
 
+    TestSteps:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [steps]
+            properties:
+              steps: { type: array, items: { $ref: "#/components/schemas/TestStep" } }
+    TestRun:
+      description: OK
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/TestRun" }
     ItemView:
       description: OK
       content:
@@ -5554,7 +5765,7 @@ components:
 
     SpaceType:
       type: string
-      enum: [product, management-system, team, general, support, contracts, vendors, crm, ideas]
+      enum: [product, management-system, team, general, support, contracts, vendors, crm, ideas, test]
 
     SpaceTypeInfo:
       type: object
@@ -5570,7 +5781,7 @@ components:
           description: Extra sections in the space's navigation
           items:
             type: string
-            enum: [controls, soa, faq, contracts, vendor-risks, crm, ideas]
+            enum: [controls, soa, faq, contracts, vendor-risks, crm, ideas, tests]
         disabled:
           type: boolean
           description: A superadmin turned off new spaces of this type (system setting disabledSpaceTypes); existing spaces keep working
@@ -5942,6 +6153,96 @@ components:
                 displayName: { type: string }
         detail: { type: string, example: To do → Done }
         count: { type: integer, description: How many changes this entry stands for }
+
+    TestStatus:
+      type: string
+      enum: [not_executed, in_progress, pass, fail, blocked]
+
+    TestStep:
+      type: object
+      required: [action, data, expected]
+      properties:
+        action: { type: string }
+        data: { type: string, description: Test data }
+        expected: { type: string, description: Expected result }
+
+    TestRef:
+      type: object
+      required: [key, title, statusName, statusCategory, typeKey, typeName, typeColor]
+      properties:
+        key: { type: string }
+        title: { type: string }
+        statusName: { type: string }
+        statusCategory: { type: string, enum: [todo, in_progress, done] }
+        typeKey: { type: string }
+        typeName: { type: string }
+        typeColor: { type: string }
+
+    TestLastRun:
+      type: object
+      required: [status, cycleKey, executedAt]
+      properties:
+        status: { $ref: "#/components/schemas/TestStatus" }
+        cycleKey: { type: string }
+        executedAt: { type: string, format: date-time, nullable: true }
+
+    TestCase:
+      allOf:
+        - $ref: "#/components/schemas/TestRef"
+        - type: object
+          required: [priority, labels, folder, component, steps, covers, lastRun]
+          properties:
+            priority: { type: string }
+            labels: { type: array, items: { type: string } }
+            folder: { type: string, description: Folder path such as Login/SSO }
+            component: { type: string }
+            steps: { type: integer, description: Number of steps in the script }
+            covers: { type: array, items: { $ref: "#/components/schemas/TestRef" }, description: Items the test case tests }
+            lastRun: { allOf: [{ $ref: "#/components/schemas/TestLastRun" }], nullable: true }
+
+    TestCycle:
+      allOf:
+        - $ref: "#/components/schemas/TestRef"
+        - type: object
+          required: [plan, environment, version, startDate, dueDate, assignee, total, counts]
+          properties:
+            plan: { allOf: [{ $ref: "#/components/schemas/TestRef" }], nullable: true, description: The test plan the cycle is under (key and title) }
+            environment: { type: string }
+            version: { type: string }
+            startDate: { type: string, format: date, nullable: true }
+            dueDate: { type: string, format: date, nullable: true }
+            assignee: { allOf: [{ $ref: "#/components/schemas/UserRef" }], nullable: true }
+            total: { type: integer }
+            counts: { type: object, additionalProperties: { type: integer }, description: Runs per result }
+
+    TestRun:
+      type: object
+      required: [id, cycle, case, casePriority, folder, status, assignee, executedBy, executedAt, environment, comment, steps, defects, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        cycle: { $ref: "#/components/schemas/TestRef" }
+        case: { $ref: "#/components/schemas/TestRef" }
+        casePriority: { type: string }
+        folder: { type: string }
+        status: { $ref: "#/components/schemas/TestStatus" }
+        assignee: { allOf: [{ $ref: "#/components/schemas/UserRef" }], nullable: true }
+        executedBy: { allOf: [{ $ref: "#/components/schemas/UserRef" }], nullable: true }
+        executedAt: { type: string, format: date-time, nullable: true }
+        environment: { type: string }
+        comment: { type: string }
+        steps:
+          type: array
+          description: The steps as executed, or the current script until the first result
+          items:
+            allOf:
+              - $ref: "#/components/schemas/TestStep"
+              - type: object
+                required: [status, actual]
+                properties:
+                  status: { $ref: "#/components/schemas/TestStatus" }
+                  actual: { type: string, description: Actual result }
+        defects: { type: array, items: { $ref: "#/components/schemas/TestRef" } }
+        updatedAt: { type: string, format: date-time }
 
     UserRef:
       type: object

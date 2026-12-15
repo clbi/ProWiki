@@ -1534,7 +1534,7 @@ export type SpaceContents = {
 
 export type SpaceRole = 'viewer' | 'editor' | 'admin'
 
-export type SpaceType = 'product' | 'management-system' | 'team' | 'general' | 'support' | 'contracts' | 'vendors' | 'crm' | 'ideas'
+export type SpaceType = 'product' | 'management-system' | 'team' | 'general' | 'support' | 'contracts' | 'vendors' | 'crm' | 'ideas' | 'test'
 
 export type SpaceTypeInfo = {
   key: SpaceType
@@ -1543,7 +1543,7 @@ export type SpaceTypeInfo = {
   /** The type can start from a management system template (/space-templates) */
   templates: boolean
   /** Extra sections in the space's navigation */
-  sections: ('controls' | 'soa' | 'faq' | 'contracts' | 'vendor-risks' | 'crm' | 'ideas')[]
+  sections: ('controls' | 'soa' | 'faq' | 'contracts' | 'vendor-risks' | 'crm' | 'ideas' | 'tests')[]
   /** A superadmin turned off new spaces of this type (system setting disabledSpaceTypes); existing spaces keep working */
   disabled: boolean
   /** The current user may create a space of this type (superadmins may create disabled types) */
@@ -1769,6 +1769,80 @@ export type TemplateProperties = {
   classification: Classification
   reviewIntervalMonths: number | null
   custom: Record<string, string>
+}
+
+export type TestCase = TestRef & ({
+  priority: string
+  labels: string[]
+  /** Folder path such as Login/SSO */
+  folder: string
+  component: string
+  /** Number of steps in the script */
+  steps: number
+  /** Items the test case tests */
+  covers: TestRef[]
+  lastRun: TestLastRun | null
+})
+
+export type TestCycle = TestRef & ({
+  /** The test plan the cycle is under (key and title) */
+  plan: TestRef | null
+  environment: string
+  version: string
+  startDate: string | null
+  dueDate: string | null
+  assignee: UserRef | null
+  total: number
+  /** Runs per result */
+  counts: Record<string, number>
+})
+
+export type TestLastRun = {
+  status: TestStatus
+  cycleKey: string
+  executedAt: string | null
+}
+
+export type TestRef = {
+  key: string
+  title: string
+  statusName: string
+  statusCategory: 'todo' | 'in_progress' | 'done'
+  typeKey: string
+  typeName: string
+  typeColor: string
+}
+
+export type TestRun = {
+  id: string
+  cycle: TestRef
+  case: TestRef
+  casePriority: string
+  folder: string
+  status: TestStatus
+  assignee: UserRef | null
+  executedBy: UserRef | null
+  executedAt: string | null
+  environment: string
+  comment: string
+  /** The steps as executed, or the current script until the first result */
+  steps: (TestStep & {
+    status: TestStatus
+    /** Actual result */
+    actual: string
+  })[]
+  defects: TestRef[]
+  updatedAt: string
+}
+
+export type TestStatus = 'not_executed' | 'in_progress' | 'pass' | 'fail' | 'blocked'
+
+export type TestStep = {
+  action: string
+  /** Test data */
+  data: string
+  /** Expected result */
+  expected: string
 }
 
 export type TrackerConnection = {
