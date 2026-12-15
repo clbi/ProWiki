@@ -137,6 +137,11 @@ Feature: MCP server
       | list_pending_approvals| read  |
       | get_annual_wheel      | read  |
       | list_recurrences      | read  |
+      | list_test_cases       | read  |
+      | get_test_case         | read  |
+      | list_test_cycles      | read  |
+      | get_test_cycle        | read  |
+      | get_test_coverage     | read  |
       | create_item           | write |
       | update_item           | write |
       | transition_item       | write |
@@ -152,6 +157,10 @@ Feature: MCP server
       | set_applicability     | write |
       | decide_page_approval  | write |
       | create_recurrence     | write |
+      | save_test_steps       | write |
+      | add_to_test_cycle     | write |
+      | record_test_result    | write |
+      | add_test_defect       | write |
 
   @MCP-007
   Scenario: Pages needing approval

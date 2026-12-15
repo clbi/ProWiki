@@ -57,6 +57,13 @@ cases that are not linked to anything yet.
 
 ![Traceability](../images/guide/tests-traceability.png)
 
+## Through MCP and the assistant
+
+Copilot, Claude or the in-app assistant can do the same through the test tools: list and read test cases
+and cycles, write a test script, add cases to a cycle, record results and raise bugs. See [MCP](../mcp.md).
+For example: "Run through QA-10 with me and record the results" or "Which stories in release 2.4 have failing
+tests?".
+
 ## Who can do what
 
 Space viewers see test cases, cycles and results. Editors write test cases, plan cycles and record results.

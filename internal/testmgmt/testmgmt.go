@@ -954,3 +954,37 @@ func (c *Caller) Cycles(ctx context.Context, db identity.DB, spaceID string) ([]
 	}
 	return list, rows.Err()
 }
+
+// OpenRunIn finds the run of a test case in a test cycle, by their keys,
+// for the caller (as OpenRun).
+func (c *Caller) OpenRunIn(ctx context.Context, db identity.DB, cycleKey, caseKey string) (OpenedRun, error) {
+	cycle, err := c.items.Open(ctx, db, strings.TrimSpace(cycleKey))
+	if err != nil {
+		return OpenedRun{}, err
+	}
+	tc, err := c.items.Open(ctx, db, strings.TrimSpace(caseKey))
+	if err != nil {
+		return OpenedRun{}, err
+	}
+	var id string
+	err = db.QueryRow(ctx, `SELECT id FROM test_runs WHERE cycle_id = $1 AND case_id = $2`, cycle.Item.ID, tc.Item.ID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return OpenedRun{}, fmt.Errorf("%w: %s is not in test cycle %s; add it first", identity.ErrInvalid, tc.Item.Key, cycle.Item.Key)
+	}
+	if err != nil {
+		return OpenedRun{}, err
+	}
+	return c.OpenRun(ctx, db, id)
+}
+
+// Tested lists the items a test case tests that the caller may see.
+func (c *Caller) Tested(ctx context.Context, db identity.DB, tc items.Opened) ([]Ref, error) {
+	refs, err := c.links(ctx, db, []string{tc.Item.ID}, true)
+	if err != nil {
+		return nil, err
+	}
+	if refs[tc.Item.ID] == nil {
+		return []Ref{}, nil
+	}
+	return refs[tc.Item.ID], nil
+}

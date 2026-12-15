@@ -70,4 +70,11 @@ Feature: Test management spaces
     Given a test case run in several cycles
     Then the test case lists its results per cycle, latest first
     And the library shows the latest result and its cycle
+
+  @TEST-009
+  Scenario: Testing through MCP
+    Given an MCP client or the assistant acting for an editor
+    Then it can list and read test cases and cycles, read coverage, save a test script,
+      add test cases to a cycle, record results per step or overall, and raise or link bugs
+    And the same permissions and audit log apply as in the web UI
 ```
