@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/clbi/prowiki/internal/spaces"
 	"github.com/clbi/prowiki/internal/spacetypes"
 	"github.com/clbi/prowiki/internal/testdb"
+	"github.com/clbi/prowiki/internal/vendors"
 )
 
 var ctx = audit.WithActor(context.Background(), audit.SystemActor)
@@ -183,5 +185,45 @@ func TestRank(t *testing.T) {
 	}
 	if got := order(); got != "bca" {
 		t.Fatalf("order after move to end: %s", got)
+	}
+}
+
+// Creating an item straight into a later status needs the fields that the
+// move into that status requires, so the workflow cannot be skipped.
+func TestCreateInStatusNeedsTransitionFields(t *testing.T) {
+	pool, s, u := setup(t, "vendors")
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := vendors.SeedSpace(ctx, tx, s.ID, s.Key, u.ID, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	vendor := func(fields string) map[string]json.RawMessage {
+		var m map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(fields), &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	_, err = items.Create(ctx, pool, s.ID, u.ID, items.New{Type: "vendor", Title: "Acme", Status: "Active",
+		Fields: vendor(`{"services":"Hosting","criticality":"High"}`)})
+	if !errors.Is(err, identity.ErrInvalid) || !strings.Contains(err.Error(), "Vendor owner") || !strings.Contains(err.Error(), "Last assessed") {
+		t.Fatalf("create active without owner: %v", err)
+	}
+	it, err := items.Create(ctx, pool, s.ID, u.ID, items.New{Type: "vendor", Title: "Acme", Status: "Active",
+		Fields: vendor(`{"services":"Hosting","criticality":"High","vendor_owner":"` + u.ID + `","last_assessed":"2026-01-10"}`)})
+	if err != nil || it.StatusName != "Active" {
+		t.Fatalf("create active: %v %+v", err, it)
+	}
+	// Statuses whose move needs nothing still work, as does the first status.
+	if _, err := items.Create(ctx, pool, s.ID, u.ID, items.New{Type: "vendor", Title: "Beta", Status: "Due diligence"}); err != nil {
+		t.Fatalf("create in due diligence: %v", err)
+	}
+	if _, err := items.Create(ctx, pool, s.ID, u.ID, items.New{Type: "vendor", Title: "Gamma"}); err != nil {
+		t.Fatalf("create proposed: %v", err)
 	}
 }

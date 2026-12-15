@@ -295,3 +295,66 @@ func TestMCPCRM(t *testing.T) {
 		t.Fatalf("tools after revoke: %v", names)
 	}
 }
+
+// User-type custom fields take "me", an email address or a name through MCP,
+// like the assignee does.
+func TestMCPUserFieldsByEmailOrMe(t *testing.T) {
+	h, _ := newAPIWithPool(t)
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+
+	admin := devLogin(t, h, "admin@example.com")
+	alice := devLogin(t, h, "alice@example.com")
+	var me struct{ User struct{ ID string } }
+	alice.do("GET", "/api/v1/me", "", &me)
+	var adminMe struct{ User struct{ ID string } }
+	admin.do("GET", "/api/v1/me", "", &adminMe)
+	admin.do("POST", "/api/v1/spaces", `{"key":"VM","name":"Vendors","type":"vendors"}`, nil)
+	admin.do("PUT", "/api/v1/spaces/VM/members", `{"principalType":"user","principalId":"`+me.User.ID+`","role":"editor"}`, nil)
+
+	s := mcpSession(t, srv.URL, newToken(t, alice, false))
+	var created struct{ Key, StatusName string }
+	if text, isErr := call(t, s, "create_item", map[string]any{"space": "VM", "type": "vendor", "title": "Acme", "status": "Active",
+		"fields": map[string]any{"services": "Hosting", "criticality": "High", "vendor_owner": "me", "last_assessed": "2026-01-10",
+			"vendor_contact": "sales@acme.example"}}, &created); isErr || created.StatusName != "Active" {
+		t.Fatalf("create with owner me: %s", text)
+	}
+	type itemOut struct{ Fields map[string]any }
+	var it itemOut
+	call(t, s, "get_item", map[string]any{"key": created.Key}, &it)
+	if it.Fields["vendor_owner"] != me.User.ID || it.Fields["vendor_contact"] != "sales@acme.example" {
+		t.Fatalf("fields after create: %v", it.Fields)
+	}
+	if text, isErr := call(t, s, "update_item", map[string]any{"key": created.Key, "fields": map[string]any{"vendor_owner": "admin@example.com"}}, nil); isErr {
+		t.Fatalf("update owner by email: %s", text)
+	}
+	call(t, s, "get_item", map[string]any{"key": created.Key}, &it)
+	if it.Fields["vendor_owner"] != adminMe.User.ID {
+		t.Fatalf("owner after update: %v", it.Fields)
+	}
+	if text, isErr := call(t, s, "update_item", map[string]any{"key": created.Key, "fields": map[string]any{"vendor_owner": "nobody@example.com"}}, nil); !isErr ||
+		!strings.Contains(text, "Vendor owner") {
+		t.Fatalf("unknown owner: %s", text)
+	}
+
+	// A contract in a contracts space links to the vendor with contract_for.
+	admin.do("POST", "/api/v1/spaces", `{"key":"CM","name":"Contracts","type":"contracts"}`, nil)
+	admin.do("PUT", "/api/v1/spaces/CM/members", `{"principalType":"user","principalId":"`+me.User.ID+`","role":"editor"}`, nil)
+	var contract struct{ Key string }
+	if text, isErr := call(t, s, "create_item", map[string]any{"space": "CM", "type": "contract", "title": "Acme hosting",
+		"fields": map[string]any{"counterparty": "Acme", "contract_owner": "me"}}, &contract); isErr {
+		t.Fatalf("create contract: %s", text)
+	}
+	if text, isErr := call(t, s, "link_items", map[string]any{"key": contract.Key, "type": "contract_for", "target": created.Key}, nil); isErr {
+		t.Fatalf("link contract: %s", text)
+	}
+	var vendor struct {
+		Links []struct{ Type, ItemKey string }
+	}
+	call(t, s, "get_item", map[string]any{"key": created.Key}, &vendor)
+	if !slices.ContainsFunc(vendor.Links, func(l struct{ Type, ItemKey string }) bool {
+		return l.Type == "contract_for" && l.ItemKey == contract.Key
+	}) {
+		t.Fatalf("vendor links: %+v", vendor.Links)
+	}
+}
