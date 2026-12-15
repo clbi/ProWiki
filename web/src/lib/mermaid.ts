@@ -1,11 +1,12 @@
 import type { Mermaid } from 'mermaid'
+import { importWithReload } from './staleChunks'
 
 let loader: Promise<Mermaid> | null = null
 let seq = 0
 
 /** Loads Mermaid on first use; it is large, so it lives in its own chunk. */
 function loadMermaid(): Promise<Mermaid> {
-  loader ??= import('mermaid').then(({ default: m }) => {
+  loader ??= importWithReload(() => import('mermaid'))().then(({ default: m }) => {
     m.initialize({
       startOnLoad: false,
       securityLevel: 'strict',

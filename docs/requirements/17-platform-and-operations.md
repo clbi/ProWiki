@@ -304,3 +304,21 @@ Feature: Restore a backup
     When a part is missing, cut short or changed, or the passphrase is wrong
     Then the restore stops before changing anything, migrations included, and names the problem
 ```
+
+## New versions
+
+```gherkin
+Feature: Open tabs survive a deploy
+
+  @OPS-015
+  Scenario: A tab from the previous version opens a screen
+    Given ProWiki was open in a tab before a new version was deployed
+    When I open a screen whose code was split out, such as an item or a page
+    Then the page reloads once and shows the screen from the new version
+
+  @OPS-016
+  Scenario: No reload loop
+    Given the page reloaded for a missing code chunk less than 30 seconds ago
+    When a code chunk fails to load again
+    Then the error is shown instead of another reload
+```
