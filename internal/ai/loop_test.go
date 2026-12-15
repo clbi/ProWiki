@@ -128,3 +128,74 @@ func TestLoopAutoApplyAndStepLimit(t *testing.T) {
 		t.Fatalf("limit: %v %d %+v", err, n, last)
 	}
 }
+
+func text(role, s string) Message { return Message{Role: role, Content: []Block{{Text: s}}} }
+
+// A turn cut off on a phone left two user messages in a row, and every
+// later turn in that chat failed (2026-12-15).
+func TestRunRepairsInterruptedHistory(t *testing.T) {
+	p := &script{turns: []Message{{Role: RoleAssistant, Content: []Block{{Text: "PROD-7 is the worst."}}}}}
+	l := &Loop{Provider: p, Tools: []Tool{{Spec: ToolSpec{Name: "list_risks"}}}}
+	res, err := l.Run(context.Background(), []Message{
+		text(RoleUser, "Hi"),
+		{Role: RoleAssistant, Content: []Block{{Text: "Looking."}, use("1", "list_risks", `{}`)}},
+		text(RoleUser, "Tell me about the christmas party risk"),
+		text(RoleUser, "Ge mig den allvarligaste risken"),
+	}, &recorder{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent := p.seen[0].Messages
+	if len(sent) != 3 || sent[0].Role != RoleUser || sent[1].Role != RoleAssistant || sent[2].Role != RoleUser {
+		t.Fatalf("sent %+v", sent)
+	}
+	c := sent[2].Content
+	if len(c) != 3 || c[0].ToolResult == nil || c[0].ToolResult.ToolUseID != "1" || !c[0].ToolResult.IsError ||
+		c[1].Text != "Tell me about the christmas party risk" || c[2].Text != "Ge mig den allvarligaste risken" {
+		t.Fatalf("last user message %+v", c)
+	}
+	if len(res.Messages) != 4 {
+		t.Fatalf("history returned to the client: %d messages", len(res.Messages))
+	}
+}
+
+func TestRepair(t *testing.T) {
+	result := func(id string) Block { return Block{ToolResult: &ToolResult{ToolUseID: id, Content: "ok"}} }
+	got := Repair([]Message{
+		text(RoleAssistant, "stray start"),
+		text(RoleUser, "a"),
+		{Role: RoleAssistant, Content: []Block{use("1", "x", `{}`), use("2", "x", `{}`)}},
+		{Role: RoleUser, Content: []Block{result("2"), result("9")}},
+		{Role: RoleUser, Content: []Block{result("1")}},
+		text(RoleAssistant, "done"),
+		{Role: RoleUser, Content: []Block{result("7")}},
+		text(RoleAssistant, "more"),
+		text(RoleUser, "b"),
+	})
+	if len(got) != 5 {
+		t.Fatalf("got %d messages: %+v", len(got), got)
+	}
+	c := got[2].Content
+	if len(c) != 2 || c[0].ToolResult.ToolUseID != "1" || c[0].ToolResult.Content != "ok" || c[1].ToolResult.ToolUseID != "2" {
+		t.Fatalf("results %+v", c)
+	}
+	if a := got[3]; a.Role != RoleAssistant || len(a.Content) != 2 || a.Content[1].Text != "more" {
+		t.Fatalf("merged assistant %+v", a)
+	}
+	if got[4].Content[0].Text != "b" {
+		t.Fatalf("last %+v", got[4])
+	}
+	// A valid conversation is unchanged.
+	ok := []Message{text(RoleUser, "a"), {Role: RoleAssistant, Content: []Block{use("1", "x", `{}`)}}, {Role: RoleUser, Content: []Block{result("1")}}, text(RoleAssistant, "b")}
+	if b1, b2 := mustJSON(t, Repair(ok)), mustJSON(t, ok); b1 != b2 {
+		t.Fatalf("changed valid history:\n%s\n%s", b1, b2)
+	}
+}
+
+func mustJSON(t *testing.T, v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
