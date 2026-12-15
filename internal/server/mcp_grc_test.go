@@ -336,4 +336,21 @@ func TestMCPUserFieldsByEmailOrMe(t *testing.T) {
 		!strings.Contains(text, "Vendor owner") {
 		t.Fatalf("unknown owner: %s", text)
 	}
+
+	// A contract in a contracts space links to the vendor with contract_for.
+	admin.do("POST", "/api/v1/spaces", `{"key":"CM","name":"Contracts","type":"contracts"}`, nil)
+	admin.do("PUT", "/api/v1/spaces/CM/members", `{"principalType":"user","principalId":"`+me.User.ID+`","role":"editor"}`, nil)
+	var contract struct{ Key string }
+	if text, isErr := call(t, s, "create_item", map[string]any{"space": "CM", "type": "contract", "title": "Acme hosting",
+		"fields": map[string]any{"counterparty": "Acme", "contract_owner": "me"}}, &contract); isErr {
+		t.Fatalf("create contract: %s", text)
+	}
+	if text, isErr := call(t, s, "link_items", map[string]any{"key": contract.Key, "type": "contract_for", "target": created.Key}, nil); isErr {
+		t.Fatalf("link contract: %s", text)
+	}
+	var vendor struct{ Links []struct{ Type, ItemKey string } }
+	call(t, s, "get_item", map[string]any{"key": created.Key}, &vendor)
+	if !slices.ContainsFunc(vendor.Links, func(l struct{ Type, ItemKey string }) bool { return l.Type == "contract_for" && l.ItemKey == contract.Key }) {
+		t.Fatalf("vendor links: %+v", vendor.Links)
+	}
 }

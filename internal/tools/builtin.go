@@ -175,10 +175,10 @@ var coreTools = []Tool{
 		Title: "Link items",
 		Write: true,
 		Description: "Relates one item to another, such as a story that blocks another story, a control that mitigates a risk, " +
-			"or a task that is evidence for a control.",
+			"a task that is evidence for a control, or a contract that is the contract for a vendor (contract_for, from the contract to the vendor).",
 		Schema: object(map[string]any{
 			"key":    str("Item key the link goes out from."),
-			"type":   map[string]any{"type": "string", "enum": []string{"blocks", "relates_to", "duplicates", "mitigates", "implements", "evidence_for"}, "description": "How key relates to target."},
+			"type":   map[string]any{"type": "string", "enum": []string{"blocks", "relates_to", "duplicates", "mitigates", "implements", "evidence_for", "contract_for"}, "description": "How key relates to target."},
 			"target": str("Item key the link points to."),
 		}, "key", "type", "target"),
 		Run: linkItems,
