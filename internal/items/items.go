@@ -260,6 +260,19 @@ func Create(ctx context.Context, db identity.DB, spaceID, reporterID string, n N
 			return Item{}, fmt.Errorf("%w: fill in %s before moving to %s", identity.ErrInvalid, strings.Join(missing, ", "), status.Name)
 		}
 	}
+	// Starting in a later status skips the move into it, so the fields
+	// that move requires must be filled in here too.
+	if status.ID != wf.Statuses[0].ID {
+		if req := requiredOnEntry(wf, status.Name); len(req) > 0 {
+			draft := Item{Fields: fields, Description: desc, Labels: labels, StartDate: n.StartDate, DueDate: n.DueDate, Estimate: n.Estimate}
+			if n.AssigneeID != nil {
+				draft.Assignee = &UserRef{ID: *n.AssigneeID}
+			}
+			if missing := missingForTransition(draft, req); len(missing) > 0 {
+				return Item{}, fmt.Errorf("%w: fill in %s before moving to %s", identity.ErrInvalid, strings.Join(fieldNames(typ.Fields, missing), ", "), status.Name)
+			}
+		}
+	}
 	var parentID *string
 	if n.Parent != nil && *n.Parent != "" {
 		id, err := checkParent(ctx, db, spaceID, typ.Level, "", *n.Parent)
@@ -566,6 +579,35 @@ func Move(ctx context.Context, db identity.DB, id, toStatus string, role authz.R
 	}
 	return after, Record(ctx, db, ItemChange{Kind: ChangeTransitioned, Item: after, Before: &it,
 		Changes: []Change{{"status", it.StatusName, to.Name}}})
+}
+
+// requiredOnEntry returns the fields that a move into the status requires:
+// the rule from the first status when there is one, otherwise the "from
+// any" rule, otherwise the first rule into the status.
+func requiredOnEntry(wf Workflow, status string) []string {
+	if t, ok := wf.Allowed(wf.Statuses[0].Name, status); ok {
+		return t.RequiredFields
+	}
+	for _, t := range wf.Transitions {
+		if strings.EqualFold(t.To, status) {
+			return t.RequiredFields
+		}
+	}
+	return nil
+}
+
+// fieldNames shows custom field keys by their names.
+func fieldNames(defs []FieldDef, keys []string) []string {
+	out := make([]string, len(keys))
+	for i, k := range keys {
+		out[i] = k
+		for _, d := range defs {
+			if d.Key == k {
+				out[i] = d.Name
+			}
+		}
+	}
+	return out
 }
 
 func missingForTransition(it Item, required []string) []string {

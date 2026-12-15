@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -125,7 +126,7 @@ var coreTools = []Tool{
 			"startDate":   str("Optional start date, YYYY-MM-DD."),
 			"dueDate":     str("Optional due date, YYYY-MM-DD."),
 			"parent":      str("Optional parent item key."),
-			"fields":      map[string]any{"type": "object", "description": "Optional custom field values by field key."},
+			"fields":      map[string]any{"type": "object", "description": "Optional custom field values by field key. User fields take \"me\", an email address or a name."},
 		}, "space", "type", "title"),
 		Run: createItem,
 	},
@@ -145,7 +146,7 @@ var coreTools = []Tool{
 			"startDate":   str("Start date, YYYY-MM-DD, or empty to clear."),
 			"dueDate":     str("Due date, YYYY-MM-DD, or empty to clear."),
 			"parent":      str("Parent item key, or empty to clear."),
-			"fields":      map[string]any{"type": "object", "description": "Custom field values by field key; null clears a value."},
+			"fields":      map[string]any{"type": "object", "description": "Custom field values by field key; null clears a value. User fields take \"me\", an email address or a name."},
 		}, "key"),
 		Run: updateItem,
 	},
@@ -599,6 +600,21 @@ func createItem(ctx context.Context, env Env, args json.RawMessage) (any, error)
 			return nil, err
 		}
 	}
+	if len(a.Fields) > 0 {
+		var typ items.ItemType
+		if err := env.tx(ctx, func(tx pgx.Tx) error {
+			s, err := spaces.GetByKey(ctx, tx, strings.TrimSpace(a.Space))
+			if err != nil {
+				return err
+			}
+			typ, err = items.GetType(ctx, tx, s.ID, a.Type)
+			return err
+		}); err == nil {
+			if err := resolveUserFields(ctx, env, typ.Fields, a.Fields); err != nil {
+				return nil, err
+			}
+		}
+	}
 	body := map[string]any{"type": a.Type, "title": *a.Title, "status": a.Status, "labels": a.Labels, "fields": a.Fields}
 	if a.Description != nil && strings.TrimSpace(*a.Description) != "" {
 		body["description"] = pages.DocFromMarkdown(*a.Description, "")
@@ -691,6 +707,15 @@ func updateItem(ctx context.Context, env Env, args json.RawMessage) (any, error)
 		}
 	}
 	if len(a.Fields) > 0 {
+		typ, err := withItem(ctx, env, a.Key, func(tx pgx.Tx, o items.Opened) (items.ItemType, error) {
+			return items.GetType(ctx, tx, o.Item.SpaceID, o.Item.TypeID)
+		})
+		if err != nil {
+			return nil, err
+		}
+		if err := resolveUserFields(ctx, env, typ.Fields, a.Fields); err != nil {
+			return nil, err
+		}
 		patch["fields"] = a.Fields
 	}
 	if len(patch) == 0 {
@@ -965,6 +990,33 @@ func resolveUser(ctx context.Context, env Env, who string) (string, error) {
 		return "", argErr("no user matches %q", who)
 	}
 	return "", argErr("%q matches %d users; use an email address", who, len(out.Users))
+}
+
+var userIDPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+// resolveUserFields lets user-type custom fields take "me", an email
+// address or a name, like the assignee, by replacing them with user ids.
+func resolveUserFields(ctx context.Context, env Env, defs []items.FieldDef, fields map[string]json.RawMessage) error {
+	for _, d := range defs {
+		raw, ok := fields[d.Key]
+		if d.Type != "user" || !ok {
+			continue
+		}
+		var who string
+		if json.Unmarshal(raw, &who) != nil {
+			continue
+		}
+		who = strings.TrimSpace(who)
+		if who == "" || userIDPattern.MatchString(who) {
+			continue
+		}
+		id, err := resolveUser(ctx, env, who)
+		if err != nil {
+			return argErr("%s: %v", d.Name, err)
+		}
+		fields[d.Key] = mustJSON(id)
+	}
+	return nil
 }
 
 // slimItem keeps the fields of an item that are useful to a model.
