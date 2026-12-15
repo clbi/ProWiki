@@ -134,3 +134,27 @@ test('turns on Entra access tokens for Microsoft 365 Copilot', async () => {
   const put = fetch.mock.calls.find(([, init]) => init?.method === 'PUT')
   expect(JSON.parse(String(put?.[1]?.body)).mcpEntra).toEqual({ enabled: true, providerId: 'entra', apiClientId: 'app-id', clientApps: [] })
 })
+
+test('opens when saved settings have null lists', async () => {
+  const old = {
+    ...view,
+    mcpWriteGroups: null,
+    autoApply: null,
+    mcpClients: [{ name: 'Cursor', clientIds: null, redirectUris: ['cursor://anysphere.cursor-mcp/oauth/callback'] }],
+    mcpEntra: { enabled: true, providerId: '', apiClientId: '', clientApps: null },
+  }
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = String(input)
+    const body = url.includes('ai-runs') ? { runs: [] } : url.includes('system-settings') ? system : url.endsWith('/groups') ? { groups: [] } : old
+    return new Response(JSON.stringify(body), { status: 200 })
+  })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <AiSettings />
+    </QueryClientProvider>,
+  )
+  expect(await screen.findByLabelText('Client ID URLs for Cursor')).toHaveValue('')
+  expect(screen.getByLabelText('Redirect URIs for Cursor')).toHaveValue('cursor://anysphere.cursor-mcp/oauth/callback')
+  expect(screen.getByLabelText('Allowed client apps')).toHaveValue('')
+})

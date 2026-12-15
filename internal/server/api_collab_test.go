@@ -61,8 +61,7 @@ func TestPageCollab(t *testing.T) {
 // TestPageCollabEndsOnSignOut: an open co-editing connection closes once
 // its session ends, as it does when the user signs out or is disabled.
 func TestPageCollabEndsOnSignOut(t *testing.T) {
-	defer func(d time.Duration) { collabRecheck = d }(collabRecheck)
-	collabRecheck = 50 * time.Millisecond
+	defer collabRecheck.Store(collabRecheck.Swap(int64(50 * time.Millisecond)))
 	h := newAPI(t)
 	owner := devLogin(t, h, "owner@example.com")
 	owner.do("POST", "/api/v1/spaces", `{"key":"RT","name":"Realtime"}`, nil)

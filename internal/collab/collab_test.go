@@ -73,6 +73,22 @@ func (c *client) expect(typ byte) []byte {
 	return body
 }
 
+// flush waits until the server has handled everything c sent so far. A
+// write returns before the server reads it, so a client that joins right
+// after might otherwise miss it. Messages from one connection are handled
+// in order, so once watcher, another editor in the room, gets c's Saved
+// message, all of c's earlier messages have been handled. Messages watcher
+// gets before it are skipped.
+func (c *client) flush(watcher *client) {
+	c.t.Helper()
+	c.send(MsgSaved, []byte(`{"version":1}`))
+	for {
+		if t, _ := watcher.read(); t == MsgSaved {
+			return
+		}
+	}
+}
+
 func (c *client) init() (seed bool, peers []Peer) {
 	c.t.Helper()
 	var v struct {
@@ -159,8 +175,13 @@ func TestLeftAndRoomClosed(t *testing.T) {
 	a := dial(t, url, "p", "ann")
 	a.init()
 	a.expect(MsgSynced)
+	w := dial(t, url, "p", "wes")
+	w.init()
+	w.expect(MsgSynced)
 	a.send(MsgHello, []byte(`{"clientId":42}`))
 	a.send(MsgUpdate, []byte("x"))
+	a.flush(w)
+	_ = w.ws.Close(websocket.StatusNormalClosure, "")
 	b := dial(t, url, "p", "bob")
 	b.init()
 	b.expect(MsgUpdate)
@@ -184,6 +205,9 @@ func TestCompact(t *testing.T) {
 	a := dial(t, url, "p", "ann")
 	a.init()
 	a.expect(MsgSynced)
+	w := dial(t, url, "p", "wes")
+	w.init()
+	w.expect(MsgSynced)
 	for i := 0; i <= compactAfter; i++ {
 		a.send(MsgUpdate, []byte{byte(i)})
 	}
@@ -194,7 +218,7 @@ func TestCompact(t *testing.T) {
 	}
 	a.send(MsgUpdate, []byte("after"))
 	a.send(MsgSnapshot, append(body, []byte("snap")...))
-	// Snapshot handling is synchronous with reads, so a new joiner sees it.
+	a.flush(w)
 	b := dial(t, url, "p", "bob")
 	b.init()
 	if got := b.expect(MsgUpdate); string(got) != "snap" {

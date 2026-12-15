@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -20,6 +21,23 @@ type MCPClient struct {
 	// RedirectURIs are the addresses the app may receive the authorization
 	// code at, both when it registers dynamically and when it signs in.
 	RedirectURIs []string `json:"redirectUris"`
+}
+
+// MarshalJSON writes missing lists as [] rather than null, so clients can
+// always treat them as lists.
+func (c MCPClient) MarshalJSON() ([]byte, error) {
+	type plain MCPClient
+	c.ClientIDs = orEmpty(c.ClientIDs)
+	c.RedirectURIs = orEmpty(c.RedirectURIs)
+	return json.Marshal(plain(c))
+}
+
+// orEmpty returns list, or an empty list when it is nil.
+func orEmpty(list []string) []string {
+	if list == nil {
+		return []string{}
+	}
+	return list
 }
 
 // MCPClients is the list of allowed MCP client apps. Entries are URI

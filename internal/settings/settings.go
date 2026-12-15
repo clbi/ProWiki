@@ -153,6 +153,9 @@ func GetAI(ctx context.Context, db identity.DB) (AI, error) {
 	if s.MCPClients == nil {
 		s.MCPClients = DefaultMCPClients.Clone()
 	}
+	// Settings saved by older versions, or saved with null, may lack lists.
+	s.MCPWriteGroups = orEmpty(s.MCPWriteGroups)
+	s.AutoApply = orEmpty(s.AutoApply)
 	return s, err
 }
 
