@@ -47,7 +47,7 @@ export function SpaceLayout({ spaceKey }: { spaceKey: string }) {
   const s = space.data
   return (
     <div className="-m-4 flex min-h-[calc(100%+2rem)] flex-col sm:-m-6 sm:min-h-[calc(100%+3rem)] lg:-m-8 lg:min-h-[calc(100%+4rem)] lg:flex-row">
-      <aside className="shrink-0 border-b border-slate-200 bg-white p-3 lg:w-64 lg:border-r lg:border-b-0">
+      <aside className="shrink-0 border-b border-slate-200 bg-white p-3 lg:w-60 lg:border-r lg:border-b-0">
         <div className="mb-2 flex items-center gap-2 lg:mb-3">
           <Link to="/spaces/$key" params={{ key: s.key }} className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 hover:bg-slate-50">
             <span className="rounded bg-brand-50 px-1.5 py-0.5 font-mono text-xs font-semibold text-brand-700">{s.key}</span>
