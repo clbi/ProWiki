@@ -194,7 +194,7 @@ func (a *api) handleBranding(w http.ResponseWriter, r *http.Request) {
 // defaultLogo is the logo shown until a custom one is set: a copy of
 // web/public/favicon.svg, which a test keeps equal, so the server can serve
 // it without the built frontend.
-const defaultLogo = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="4" fill="#183e4f"/>` +
+const defaultLogo = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b2fc9"/><stop offset="1" stop-color="#a03ee0"/></linearGradient></defs><rect width="32" height="32" rx="9" fill="url(#g)"/>` +
 	`<path d="M9 23V9h7a5 5 0 0 1 0 10h-3v4z" fill="#fff"/></svg>`
 
 // handleBrandingLogo serves the custom logo, or the default one.

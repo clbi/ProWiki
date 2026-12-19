@@ -1,21 +1,36 @@
 /** Turns the accent colour from the system settings into the brand palette. */
 
-// Lightness and chroma of each brand shade for the default petrol accent,
-// copied from index.css (accent.test.ts checks they match). A custom
-// accent keeps the lightness, so text on and next to brand colours stays
-// as readable, and takes its hue and saturation from the picked colour.
+// Lightness and chroma of each brand and neutral shade, light (Bento) and
+// dark (Aurora), for the default ink-indigo accent, copied from index.css
+// (accent.test.ts checks they match). A custom accent keeps the
+// lightness, so text on and next to brand colours stays as readable, and
+// takes its hue and saturation from the picked colour.
 export const shades: [number, number, number][] = [
-  [50, 0.97, 0.012],
-  [100, 0.94, 0.022],
-  [200, 0.88, 0.035],
-  [300, 0.78, 0.05],
-  [400, 0.64, 0.06],
-  [500, 0.5, 0.065],
-  [600, 0.345, 0.052],
-  [700, 0.29, 0.045],
-  [800, 0.25, 0.038],
-  [900, 0.21, 0.03],
-  [950, 0.17, 0.024],
+  [50, 0.97, 0.015],
+  [100, 0.94, 0.03],
+  [200, 0.88, 0.05],
+  [300, 0.78, 0.08],
+  [400, 0.64, 0.11],
+  [500, 0.5, 0.13],
+  [600, 0.345, 0.1],
+  [700, 0.29, 0.085],
+  [800, 0.25, 0.07],
+  [900, 0.21, 0.055],
+  [950, 0.17, 0.045],
+]
+
+export const darkShades: [number, number, number][] = [
+  [50, 0.27, 0.05],
+  [100, 0.31, 0.07],
+  [200, 0.37, 0.09],
+  [300, 0.46, 0.12],
+  [400, 0.6, 0.16],
+  [500, 0.68, 0.17],
+  [600, 0.56, 0.2],
+  [700, 0.82, 0.1],
+  [800, 0.87, 0.07],
+  [900, 0.91, 0.05],
+  [950, 0.95, 0.03],
 ]
 
 // Neutrals lean towards the brand hue with these chromas (index.css too).
@@ -33,13 +48,27 @@ export const neutrals: [number, number, number][] = [
   [950, 0.23, 0.031],
 ]
 
-const defaultChroma = 0.052
-// The most saturation a custom accent gets, three times the default, so
-// strong colours stay calm enough for large surfaces.
-const maxScale = 3
+export const darkNeutrals: [number, number, number][] = [
+  [50, 0.16, 0.02],
+  [100, 0.21, 0.024],
+  [200, 0.28, 0.028],
+  [300, 0.36, 0.03],
+  [400, 0.52, 0.03],
+  [500, 0.7, 0.025],
+  [600, 0.77, 0.02],
+  [700, 0.84, 0.015],
+  [800, 0.89, 0.012],
+  [900, 0.94, 0.008],
+  [950, 0.97, 0.005],
+]
 
-/** The default petrol accent, close to brand-600, for the colour picker. */
-export const defaultAccent = '#183e4f'
+const defaultChroma = 0.1
+// The most saturation a custom accent gets, twice the default, so
+// strong colours stay calm enough for large surfaces.
+const maxScale = 2
+
+/** The default ink-indigo accent, close to brand-600, for the colour picker. */
+export const defaultAccent = '#31306b'
 
 export function isAccentColor(c: string): boolean {
   return /^#[0-9a-f]{6}$/i.test(c)
@@ -74,15 +103,21 @@ export function accentPalette(hex: string | undefined): Record<string, string> {
   const scale = Math.min(c / defaultChroma, maxScale)
   const tint = Math.min(scale, 1)
   const out: Record<string, string> = {}
-  for (const [n, l, ch] of shades) out[`--color-brand-${n}`] = `oklch(${l} ${fmt(ch * scale, 4)} ${fmt(h, 1)})`
-  for (const [n, l, ch] of neutrals) out[`--color-slate-${n}`] = `oklch(${l} ${fmt(ch * tint, 4)} ${fmt(h, 1)})`
+  const set = (name: string, table: [number, number, number][], k: number) => {
+    for (const [n, l, ch] of table) out[`--${name}-${n}`] = `oklch(${l} ${fmt(ch * k, 4)} ${fmt(h, 1)})`
+  }
+  set('brand-light', shades, scale)
+  set('brand-dark', darkShades, scale)
+  set('slate-light', neutrals, tint)
+  set('slate-dark', darkNeutrals, tint)
   return out
 }
 
 /** Sets the accent's CSS variables on the page, or removes them for the default. */
 export function applyAccent(hex: string | undefined, el: HTMLElement = document.documentElement) {
   const vars = accentPalette(hex)
-  for (const [n] of shades) el.style.removeProperty(`--color-brand-${n}`)
-  for (const [n] of neutrals) el.style.removeProperty(`--color-slate-${n}`)
+  for (const [n] of shades) {
+    for (const name of ['brand-light', 'brand-dark', 'slate-light', 'slate-dark']) el.style.removeProperty(`--${name}-${n}`)
+  }
   for (const [k, v] of Object.entries(vars)) el.style.setProperty(k, v)
 }

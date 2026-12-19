@@ -40,11 +40,28 @@ export function Home() {
   const upcoming = (wheel.data ?? []).filter((e) => !e.done && e.date >= from).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 6)
   const name = me.data?.user.displayName
   const { name: appName } = useBranding()
+  const attention = (work.data?.items.length ?? 0) + pending.length
 
   return (
     <div className="mx-auto max-w-5xl">
-      <h1 className="text-2xl font-semibold tracking-tight">{name ? `Welcome back, ${name}` : `Welcome to ${appName}`}</h1>
-      <p className="mt-1 text-slate-600">Your work, upcoming compliance activities, recent changes and spaces in one place.</p>
+      <section className="hero relative overflow-hidden rounded-2xl bg-brand-600 p-6 text-white shadow-lg sm:p-8" aria-label="Today">
+        <p className="text-sm text-white/70">{now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+        <h1 className="mt-3 text-3xl leading-tight font-bold tracking-tight sm:text-5xl">
+          {name ? `Hi ${name.split(/[\s@]/)[0]},` : `Welcome to ${appName}.`}
+          <br />
+          {attention > 0 ? (
+            <>
+              <span className="text-[var(--pop)]">
+                {attention} {attention === 1 ? 'thing' : 'things'}
+              </span>{' '}
+              {attention === 1 ? 'needs' : 'need'} you.
+            </>
+          ) : (
+            <span className="text-[var(--pop)]">you are all caught up.</span>
+          )}
+        </h1>
+        <p className="mt-3 max-w-xl text-sm text-white/75">Your work, upcoming compliance activities, recent changes and spaces in one place.</p>
+      </section>
 
       {pending.length > 0 && (
         <section className="mt-6 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm" aria-label="Waiting for your approval">
@@ -125,9 +142,9 @@ export function Home() {
         <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {spaces.data?.spaces.map((s) => (
             <li key={s.id}>
-              <Link to="/spaces/$key" params={{ key: s.key }} className="block h-full rounded-lg border border-slate-200 bg-white p-4 hover:border-brand-500">
+              <Link to="/spaces/$key" params={{ key: s.key }} className="block h-full rounded-lg border border-slate-200 bg-white p-4 transition hover:-translate-y-0.5 hover:border-brand-500">
                 <div className="flex items-center gap-2">
-                  <span className="rounded bg-brand-50 px-1.5 py-0.5 font-mono text-xs font-semibold text-brand-700">{s.key}</span>
+                  <span className="rounded-md bg-brand-50 px-1.5 py-0.5 font-mono text-xs font-semibold text-brand-700">{s.key}</span>
                   <span className="font-medium">{s.name}</span>
                 </div>
                 <div className="mt-1 text-xs text-slate-500"><SpaceTypeName type={s.type} /></div>

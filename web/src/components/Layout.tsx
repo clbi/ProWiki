@@ -26,6 +26,7 @@ import clsx from 'clsx'
 import { request } from '../lib/api'
 import { Assistant } from './Assistant'
 import { NotificationBell } from './Notifications'
+import { ThemeToggle } from './ThemeToggle'
 import { QuickSearch } from './SearchBits'
 import { useMe } from '../lib/session'
 import { spacesQuery } from '../lib/spaces'
@@ -83,11 +84,11 @@ export function Layout() {
       <aside
         id="main-nav"
         className={clsx(
-          'fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 flex-col overflow-y-auto border-r border-slate-200 bg-white transition-transform lg:static lg:z-auto lg:w-60 lg:translate-x-0',
+          'glass fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 flex-col overflow-y-auto border-r border-slate-200 bg-white transition-transform lg:static lg:z-auto lg:m-3 lg:mr-0 lg:w-60 lg:translate-x-0 lg:rounded-2xl lg:border lg:shadow-sm',
           navOpen ? 'translate-x-0 shadow-xl' : '-translate-x-full',
         )}
       >
-        <div className="flex h-14 shrink-0 items-center gap-2 px-4 font-semibold">
+        <div className="flex h-16 shrink-0 items-center gap-2 px-4 font-display text-lg font-semibold">
           <AppLogo />
           <button
             onClick={() => setNavOpen(false)}
@@ -104,9 +105,9 @@ export function Layout() {
               <Link
                 key={label}
                 to={to}
-                className="flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm text-slate-700 hover:bg-slate-100"
+                className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-slate-700 hover:bg-slate-100"
                 activeOptions={{ exact: to === '/' }}
-                activeProps={{ className: 'bg-brand-50 text-brand-700 font-medium' }}
+                activeProps={{ className: 'bg-brand-600 text-white! font-medium shadow-md hover:bg-brand-600!' }}
               >
                 <Icon className="size-4" aria-hidden />
                 {label}
@@ -115,7 +116,7 @@ export function Layout() {
               <span
                 key={label}
                 title="Coming soon"
-                className="flex cursor-not-allowed items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm text-slate-400"
+                className="flex cursor-not-allowed items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-slate-400"
               >
                 <Icon className="size-4" aria-hidden />
                 {label}
@@ -130,7 +131,7 @@ export function Layout() {
                 key={s.key}
                 to="/spaces/$key/crm"
                 params={{ key: s.key }}
-                className="flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm text-slate-700 hover:bg-teal-50"
+                className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-slate-700 hover:bg-teal-50"
                 activeProps={{ className: 'bg-teal-50 text-teal-800 font-medium' }}
               >
                 <Handshake className="size-4" aria-hidden />
@@ -159,8 +160,8 @@ export function Layout() {
               <Link
                 key={label}
                 to={to}
-                className="flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm text-slate-700 hover:bg-slate-100"
-                activeProps={{ className: 'bg-brand-50 text-brand-700 font-medium' }}
+                className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-slate-700 hover:bg-slate-100"
+                activeProps={{ className: 'bg-brand-600 text-white! font-medium shadow-md hover:bg-brand-600!' }}
               >
                 <Icon className="size-4" aria-hidden />
                 {label}
@@ -170,7 +171,7 @@ export function Layout() {
         )}
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-2 sm:gap-4 sm:px-6">
+        <header className="glass flex h-16 shrink-0 items-center gap-2 border-b border-slate-200/70 bg-white/80 px-2 sm:gap-4 sm:px-6 lg:border-b-0 lg:bg-transparent">
           <button
             onClick={() => setNavOpen(true)}
             className="rounded-md p-2 text-slate-600 hover:bg-slate-100 lg:hidden"
@@ -183,6 +184,7 @@ export function Layout() {
           </button>
           <QuickSearch />
           <div className="ml-auto flex shrink-0 items-center gap-1 text-sm">
+            <ThemeToggle />
             <NotificationBell />
             <Link to="/settings/account" title="Account" className="rounded-md px-2 py-1 text-slate-700 hover:bg-slate-100 sm:mr-2" data-testid="current-user">
               <span className="hidden sm:inline">{me.user.displayName}</span>

@@ -130,7 +130,7 @@ export function QuickSearch() {
               input.current?.blur()
             }
           }}
-          className="w-full rounded-md border border-slate-200 bg-slate-50 py-1.5 pr-3 pl-9 text-sm outline-none focus:border-brand-500 focus:bg-white focus:ring-2 focus:ring-brand-100"
+          className="w-full rounded-xl border border-slate-200 bg-white py-2 pr-3 pl-9 shadow-sm text-sm outline-none focus:border-brand-500 focus:bg-white focus:ring-2 focus:ring-brand-100"
         />
       </label>
       {showList && (
