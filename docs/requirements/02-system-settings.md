@@ -211,7 +211,15 @@ Feature: Theming and branding
     When I choose an accent colour under Name, logo and colour
     Then the page previews it before I save
     And once saved the app shell, buttons, links and highlights take its hue for every user, also on the sign-in page
-    And their lightness stays as in the default theme so text keeps its contrast
-    And very strong colours are toned down and "Use the default colour" brings the petrol theme back
+    And their lightness stays as in the default theme, in both light and dark mode, so text keeps its contrast
+    And very strong colours are toned down and "Use the default colour" brings the ink-indigo theme back
     And PROWIKI_ACCENT_COLOR (#rrggbb) locks the setting like other system settings
+
+  @SYS-044
+  Scenario: Light and dark mode
+    Given I am signed in
+    When I press the moon or sun button in the top bar
+    Then the app switches between the light look (soft cards on a pale page) and the dark look (glass cards on a glowing night background)
+    And my browser remembers the choice
+    And until I choose, the app follows my operating system's light or dark setting
 ```

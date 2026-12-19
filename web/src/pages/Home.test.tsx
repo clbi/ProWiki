@@ -66,7 +66,7 @@ test('lists my open work, upcoming activities and spaces', async () => {
     },
   })
   renderHome()
-  expect(await screen.findByText('Welcome back, Ada')).toBeInTheDocument()
+  expect(await screen.findByText((_, el) => el?.tagName === 'H1' && el.textContent === 'Hi Ada,1 thing needs you.')).toBeInTheDocument()
   expect(await screen.findByRole('link', { name: /Swish QR code/ })).toHaveAttribute('href', '/spaces/PAY/items/PAY-6')
   expect(await screen.findByText('Internal audit')).toBeInTheDocument()
   expect(await screen.findByRole('link', { name: /Payments/ })).toHaveAttribute('href', '/spaces/PAY')
