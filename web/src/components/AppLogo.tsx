@@ -4,7 +4,7 @@ import { applyAccent } from '../lib/accent'
 import { useBranding } from '../lib/branding'
 
 /** The app's logo and name, as set in the system settings. */
-export function AppLogo({ size = 'md', className }: { size?: 'sm' | 'md' | 'lg'; className?: string }) {
+export function AppLogo({ size = 'md', className, nameClassName }: { size?: 'sm' | 'md' | 'lg'; className?: string; nameClassName?: string }) {
   const { name, logo, custom } = useBranding()
   return (
     <span className={clsx('flex min-w-0 items-center gap-2 font-semibold', size === 'lg' && 'text-lg', className)}>
@@ -13,7 +13,7 @@ export function AppLogo({ size = 'md', className }: { size?: 'sm' | 'md' | 'lg';
         alt=""
         className={clsx('shrink-0', custom ? 'max-w-32 object-contain' : '', size === 'lg' ? 'h-8' : size === 'sm' ? 'h-5' : 'h-7', !custom && (size === 'lg' ? 'w-8' : size === 'sm' ? 'w-5' : 'w-7'))}
       />
-      <span className="truncate">{name}</span>
+      <span className={clsx('truncate', nameClassName)}>{name}</span>
     </span>
   )
 }

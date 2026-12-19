@@ -13,6 +13,8 @@ import {
   KeyRound,
   LogOut,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   X,
   type LucideIcon,
   ShieldAlert,
@@ -63,6 +65,23 @@ export function Layout() {
   const navOpen = navOpenAt === pathname
   const setNavOpen = (open: boolean) => setNavOpenAt(open ? pathname : null)
 
+  // Inside a space the space has its own menu, so the main menu folds to an
+  // icon rail unless the user pinned it open or closed (remembered per browser).
+  const [pinned, setPinned] = useState<boolean | null>(readPinned)
+  const compact = pinned ?? /^\/spaces\/[^/]+/.test(pathname)
+  const toggleCompact = () => {
+    const next = !compact
+    setPinned(next)
+    try {
+      localStorage.setItem(compactKey, String(next))
+    } catch {
+      // Not remembered; the choice still holds for this visit.
+    }
+  }
+  // Labels hide on wide screens only; the mobile drawer always shows them.
+  const labelClass = compact ? 'lg:sr-only' : ''
+  const item = clsx('flex items-center gap-2.5 rounded-xl py-2 text-sm', compact ? 'px-3 lg:justify-center lg:px-0' : 'px-3')
+
   useEffect(() => {
     if (!navOpen) return
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setNavOpenAt(null)
@@ -84,12 +103,13 @@ export function Layout() {
       <aside
         id="main-nav"
         className={clsx(
-          'glass fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 flex-col overflow-y-auto border-r border-slate-200 bg-white transition-transform lg:static lg:z-auto lg:m-3 lg:mr-0 lg:w-60 lg:translate-x-0 lg:rounded-2xl lg:border lg:shadow-sm',
+          'glass fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 flex-col overflow-y-auto border-r border-slate-200 bg-white transition-transform lg:static lg:z-auto lg:m-3 lg:mr-0 lg:translate-x-0 lg:rounded-2xl lg:border lg:shadow-sm lg:transition-[width]',
+          compact ? 'lg:w-[4.25rem]' : 'lg:w-60',
           navOpen ? 'translate-x-0 shadow-xl' : '-translate-x-full',
         )}
       >
-        <div className="flex h-16 shrink-0 items-center gap-2 px-4 font-display text-lg font-semibold">
-          <AppLogo />
+        <div className={clsx('flex h-16 shrink-0 items-center gap-2 font-display text-lg font-semibold', compact ? 'px-4 lg:justify-center lg:px-0' : 'px-4')}>
+          <AppLogo nameClassName={labelClass} />
           <button
             onClick={() => setNavOpen(false)}
             className="ml-auto rounded-md p-2 text-slate-500 hover:bg-slate-100 lg:hidden"
@@ -105,21 +125,22 @@ export function Layout() {
               <Link
                 key={label}
                 to={to}
-                className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-slate-700 hover:bg-slate-100"
+                title={compact ? label : undefined}
+                className={clsx(item, 'text-slate-700 hover:bg-slate-100')}
                 activeOptions={{ exact: to === '/' }}
                 activeProps={{ className: 'bg-brand-600 text-white! font-medium shadow-md hover:bg-brand-600!' }}
               >
-                <Icon className="size-4" aria-hidden />
-                {label}
+                <Icon className="size-4 shrink-0" aria-hidden />
+                <span className={labelClass}>{label}</span>
               </Link>
             ) : (
               <span
                 key={label}
-                title="Coming soon"
-                className="flex cursor-not-allowed items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-slate-400"
+                title={compact ? `${label} (coming soon)` : 'Coming soon'}
+                className={clsx(item, 'cursor-not-allowed text-slate-400')}
               >
-                <Icon className="size-4" aria-hidden />
-                {label}
+                <Icon className="size-4 shrink-0" aria-hidden />
+                <span className={labelClass}>{label}</span>
               </span>
             ),
           )}
@@ -131,11 +152,12 @@ export function Layout() {
                 key={s.key}
                 to="/spaces/$key/crm"
                 params={{ key: s.key }}
-                className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-slate-700 hover:bg-teal-50"
+                title={compact ? s.name : undefined}
+                className={clsx(item, 'text-slate-700 hover:bg-teal-50')}
                 activeProps={{ className: 'bg-teal-50 text-teal-800 font-medium' }}
               >
-                <Handshake className="size-4" aria-hidden />
-                <span className="truncate">{s.name}</span>
+                <Handshake className="size-4 shrink-0" aria-hidden />
+                <span className={clsx('truncate', labelClass)}>{s.name}</span>
               </Link>
             ))}
           </nav>
@@ -144,31 +166,43 @@ export function Layout() {
           <div className="px-2 pb-2">
             <Link
               to="/report"
-              className="flex items-center gap-2.5 rounded-md border border-red-200 bg-red-50 px-2.5 py-1.5 text-sm font-medium text-red-700 hover:bg-red-100"
+              className={clsx(item, 'border border-red-200 bg-red-50 font-medium text-red-700 hover:bg-red-100')}
               activeProps={{ className: 'ring-2 ring-red-200' }}
               title="Report a security incident or another problem"
             >
-              <Siren className="size-4" aria-hidden />
-              Report an incident
+              <Siren className="size-4 shrink-0" aria-hidden />
+              <span className={labelClass}>Report an incident</span>
             </Link>
           </div>
         )}
         {(me.user.globalRole === 'admin' || me.user.globalRole === 'superadmin') && (
           <nav className="space-y-0.5 border-t border-slate-200 px-2 py-2" aria-label="Administration">
-            <p className="px-2.5 py-1 text-xs font-medium uppercase tracking-wide text-slate-400">Administration</p>
+            <p className={clsx('px-2.5 py-1 text-xs font-medium uppercase tracking-wide text-slate-400', labelClass)}>Administration</p>
             {adminNav.filter((n) => !n.superadmin || me.user.globalRole === 'superadmin').map(({ label, icon: Icon, to }) => (
               <Link
                 key={label}
                 to={to}
-                className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-slate-700 hover:bg-slate-100"
+                title={compact ? label : undefined}
+                className={clsx(item, 'text-slate-700 hover:bg-slate-100')}
                 activeProps={{ className: 'bg-brand-600 text-white! font-medium shadow-md hover:bg-brand-600!' }}
               >
-                <Icon className="size-4" aria-hidden />
-                {label}
+                <Icon className="size-4 shrink-0" aria-hidden />
+                <span className={labelClass}>{label}</span>
               </Link>
             ))}
           </nav>
         )}
+        <div className="hidden px-2 pb-2 lg:block">
+          <button
+            type="button"
+            onClick={toggleCompact}
+            title={compact ? 'Expand menu' : 'Collapse menu'}
+            className={clsx(item, 'w-full text-slate-500 hover:bg-slate-100')}
+          >
+            {compact ? <PanelLeftOpen className="size-4 shrink-0" aria-hidden /> : <PanelLeftClose className="size-4 shrink-0" aria-hidden />}
+            <span className={labelClass}>{compact ? 'Expand menu' : 'Collapse menu'}</span>
+          </button>
+        </div>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="glass flex h-16 shrink-0 items-center gap-2 border-b border-slate-200/70 bg-white/80 px-2 sm:gap-4 sm:px-6 lg:border-b-0 lg:bg-transparent">
@@ -209,6 +243,18 @@ export function Layout() {
       </div>
     </div>
   )
+}
+
+const compactKey = 'prowiki-compact-nav'
+
+/** The user's pinned menu width: true = icons only, false = full, null = automatic. */
+function readPinned(): boolean | null {
+  try {
+    const v = localStorage.getItem(compactKey)
+    return v === 'true' ? true : v === 'false' ? false : null
+  } catch {
+    return null
+  }
 }
 
 function initials(name: string) {
