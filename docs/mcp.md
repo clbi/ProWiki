@@ -35,6 +35,13 @@ With a token instead:
 }
 ```
 
+### Teach the assistant ProWiki
+
+[`skills/prowiki`](../skills/prowiki/SKILL.md) is an Agent Skill that explains ProWiki's model,
+tools and query language to the assistant, so it picks the right tool and does not invent keys or
+statuses. Install it in GitHub Copilot, Claude or another client as described in
+[skills/README.md](../skills/README.md).
+
 ## OAuth details
 
 ProWiki is its own OAuth 2.1 authorization server, following the MCP
