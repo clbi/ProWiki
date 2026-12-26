@@ -1216,6 +1216,143 @@ export type PasswordLink = {
   emailSent: boolean
 }
 
+export type Poll = {
+  id: string
+  /** Empty for participants who cannot see the space */
+  spaceKey: string
+  title: string
+  description: string
+  /** Eight digits that participants join with */
+  code: string
+  state: 'draft' | 'open' | 'closed'
+  /** live: everyone answers the current question; self: all questions at their own pace */
+  pace: 'live' | 'self'
+  /** space: those who can see the space; signed_in: any signed-in user with the code */
+  access: 'space' | 'signed_in'
+  anonymous: boolean
+  createdBy: UserRef | null
+  createdAt: string
+  openedAt: string | null
+  closedAt: string | null
+  questionCount: number
+  /** How many have answered at least one question */
+  participants: number
+}
+
+/** choice: options; rating: ratings; risk: likelihood and impact; text: text */
+export type PollAnswerInput = {
+  /** Ids of the picked options */
+  options?: string[]
+  /** Rating per option id */
+  ratings?: Record<string, number>
+  likelihood?: number
+  impact?: number
+  text?: string
+}
+
+export type PollInput = {
+  /** Required when creating */
+  title?: string
+  description?: string
+  pace?: 'live' | 'self'
+  access?: 'space' | 'signed_in'
+  anonymous?: boolean
+}
+
+export type PollOption = {
+  /** Leave empty for a new option */
+  id: string
+  text: string
+}
+
+export type PollOptionResult = {
+  id: string
+  votes: number
+  /** Average rating */
+  average: number | null
+  /** Answers per rating */
+  counts: number[]
+}
+
+export type PollQuestion = {
+  id: string
+  type: PollQuestionType
+  prompt: string
+  description: string
+  options: PollOption[]
+  /** choice: how many options one participant may pick */
+  maxChoices: number
+  /** rating: options are rated from 1 to this */
+  scaleMax: number
+  /** risk: scores the residual instead of the inherent risk */
+  residual: boolean
+  /** Set for risk questions */
+  risk: PollRisk | null
+  /** The question a live poll is on */
+  current: boolean
+  /** Results are shown to participants and voting has stopped */
+  revealed: boolean
+  /** Participants may answer now */
+  voting: boolean
+  votes: number
+  myAnswer: PollAnswerInput | null
+  /** Null when not shown to the caller */
+  results: PollResults | null
+}
+
+export type PollQuestionInput = {
+  type: PollQuestionType
+  /** The title of the risk when empty on a risk question */
+  prompt: string
+  description?: string
+  options?: PollOption[]
+  maxChoices?: number
+  scaleMax?: number
+  /** Item key of the risk to score */
+  risk?: string
+  residual?: boolean
+}
+
+export type PollQuestionType = 'choice' | 'rating' | 'risk' | 'text'
+
+export type PollResults = {
+  options: PollOptionResult[]
+  risk: PollRiskResult | null
+  texts: string[]
+  /** Who answered what; only for editors, and empty in anonymous polls */
+  voters: PollVoter[]
+}
+
+export type PollRisk = {
+  /** The risk's item key; empty when the caller cannot see the risk */
+  key: string
+  /** Score last saved to the risk from this question */
+  appliedLikelihood: number | null
+  appliedImpact: number | null
+  appliedAt: string | null
+}
+
+export type PollRiskResult = {
+  /** Answers per [likelihood - 1][impact - 1] */
+  cells: number[][]
+  averageLikelihood: number
+  averageImpact: number
+  /** Median */
+  likelihood: number
+  /** Median */
+  impact: number
+}
+
+export type PollView = Poll & {
+  canEdit: boolean
+  questions: PollQuestion[]
+}
+
+export type PollVoter = {
+  user: UserRef
+  answer: PollAnswerInput
+}
+
 export type PrincipalType = 'user' | 'group'
 
 export type Priority = 'lowest' | 'low' | 'medium' | 'high' | 'highest'
@@ -1534,7 +1671,7 @@ export type SpaceContents = {
 
 export type SpaceRole = 'viewer' | 'editor' | 'admin'
 
-export type SpaceType = 'product' | 'management-system' | 'team' | 'general' | 'support' | 'contracts' | 'vendors' | 'crm' | 'ideas' | 'test'
+export type SpaceType = 'product' | 'management-system' | 'team' | 'general' | 'support' | 'contracts' | 'vendors' | 'crm' | 'ideas' | 'test' | 'polls'
 
 export type SpaceTypeInfo = {
   key: SpaceType
@@ -1543,7 +1680,7 @@ export type SpaceTypeInfo = {
   /** The type can start from a management system template (/space-templates) */
   templates: boolean
   /** Extra sections in the space's navigation */
-  sections: ('controls' | 'soa' | 'faq' | 'contracts' | 'vendor-risks' | 'crm' | 'ideas' | 'tests')[]
+  sections: ('controls' | 'soa' | 'faq' | 'contracts' | 'vendor-risks' | 'crm' | 'ideas' | 'tests' | 'polls')[]
   /** A superadmin turned off new spaces of this type (system setting disabledSpaceTypes); existing spaces keep working */
   disabled: boolean
   /** The current user may create a space of this type (superadmins may create disabled types) */

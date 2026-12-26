@@ -42,6 +42,7 @@ Feature: Create a space
       | Support           | Ticket type, Support workflow, FAQ articles and a Reply guidelines page                   | FAQ                          |
       | Contracts         | Contract and Task types, Contract workflow, process pages and a yearly portfolio review   | Contracts                    |
       | Vendor management | Vendor, Vendor assessment, Vendor offboarding, Risk and Task types, policy and register pages, recurring reviews | Vendor risks                 |
+      | Polls             | pages and tasks, and a Polls start page                                                   | Polls                        |
 
   @SPACE-004
   Scenario: The type only sets the starting point
