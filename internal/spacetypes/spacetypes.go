@@ -28,6 +28,7 @@ import (
 	"github.com/clbi/prowiki/internal/identity"
 	"github.com/clbi/prowiki/internal/items"
 	"github.com/clbi/prowiki/internal/mstemplates"
+	"github.com/clbi/prowiki/internal/polls"
 	"github.com/clbi/prowiki/internal/spaces"
 	"github.com/clbi/prowiki/internal/support"
 	"github.com/clbi/prowiki/internal/sysconfig"
@@ -47,6 +48,7 @@ const (
 	SectionCRM         Section = "crm"
 	SectionIdeas       Section = "ideas"
 	SectionTests       Section = "tests"
+	SectionPolls       Section = "polls"
 )
 
 // Type is a space type.
@@ -87,6 +89,11 @@ var registry = []Type{
 		Description: "Test cases with step-by-step scripts in folders, linked to the stories and requirements they test; test cycles and plans that run them with a result per step; bugs raised from failed tests; coverage and traceability.",
 		content: func(ctx context.Context, tx pgx.Tx, s spaces.Space, userID string, _ time.Time) error {
 			return testmgmt.SeedSpace(ctx, tx, s.ID, s.Key, userID)
+		}},
+	{Key: polls.SpaceType, Name: "Polls", kit: items.SimpleKit, Sections: []Section{SectionPolls},
+		Description: "Live votes and surveys that people join with a code or QR code: choose between options, rate them, score risks together on the risk matrix, or collect free text. Results show live, and an agreed risk score is saved to the risk register.",
+		content: func(ctx context.Context, tx pgx.Tx, s spaces.Space, userID string, _ time.Time) error {
+			return polls.SeedSpace(ctx, tx, s.ID, s.Key, userID)
 		}},
 	{Key: "team", Name: "Team", kit: items.SimpleKit,
 		Description: "A team's pages and tasks."},

@@ -1412,6 +1412,220 @@ paths:
         "200": { $ref: "#/components/responses/TestRun" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /spaces/{key}/polls:
+    parameters:
+      - $ref: "#/components/parameters/SpaceKey"
+    get:
+      operationId: listPolls
+      summary: Polls of a space, newest first. Drafts are listed for editors only.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [polls]
+                properties:
+                  polls: { type: array, items: { $ref: "#/components/schemas/Poll" } }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createPoll
+      summary: Create a draft poll (editors)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PollInput" }
+      responses:
+        "201": { $ref: "#/components/responses/Poll" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /polls/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: getPoll
+      summary: A poll with its questions. Editors see all results; others see those that are shown, and all once the poll is closed.
+      responses:
+        "200": { $ref: "#/components/responses/Poll" }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: updatePoll
+      summary: Change a poll (editors). Whether it is anonymous is fixed once someone has answered.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PollInput" }
+      responses:
+        "200": { $ref: "#/components/responses/Poll" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deletePoll
+      summary: Delete a poll with its questions and answers (editors)
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /polls/{id}/state:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      operationId: setPollState
+      summary: Open a poll for answers, or close it (editors)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [state], properties: { state: { type: string, enum: [open, closed] } } }
+      responses:
+        "200": { $ref: "#/components/responses/Poll" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /polls/{id}/questions:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: addPollQuestions
+      summary: Add questions at the end of a poll (editors)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [questions], properties: { questions: { type: array, items: { $ref: "#/components/schemas/PollQuestionInput" } } } }
+      responses:
+        "200": { $ref: "#/components/responses/Poll" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /polls/{id}/question-order:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      operationId: orderPollQuestions
+      summary: Put the questions in order; give the id of every question once (editors)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [questions], properties: { questions: { type: array, items: { type: string, format: uuid } } } }
+      responses:
+        "200": { $ref: "#/components/responses/Poll" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /polls/{id}/questions/{question}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: question, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      operationId: updatePollQuestion
+      summary: Replace a question (editors). Once answered, only its text and description can change.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PollQuestionInput" }
+      responses:
+        "200": { $ref: "#/components/responses/Poll" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deletePollQuestion
+      summary: Remove a question with its answers (editors)
+      responses:
+        "200": { $ref: "#/components/responses/Poll" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /polls/{id}/questions/{question}/show:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: question, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: showPollQuestion
+      summary: Move a live poll to this question (editors)
+      responses:
+        "200": { $ref: "#/components/responses/Poll" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /polls/{id}/questions/{question}/revealed:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: question, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      operationId: revealPollQuestion
+      summary: Show the results to participants and stop the voting, or hide them and reopen it (editors)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [revealed], properties: { revealed: { type: boolean } } }
+      responses:
+        "200": { $ref: "#/components/responses/Poll" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /polls/{id}/questions/{question}/votes:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: question, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      operationId: resetPollQuestion
+      summary: Clear the answers to a question and reopen the voting (editors)
+      responses:
+        "200": { $ref: "#/components/responses/Poll" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /polls/{id}/questions/{question}/apply:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: question, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: applyPollQuestion
+      summary: Save an agreed score to the risk of a risk question (editors who may also edit the risk)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [likelihood, impact], properties: { likelihood: { type: integer }, impact: { type: integer } } }
+      responses:
+        "200": { $ref: "#/components/responses/Poll" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /poll-codes/{code}:
+    parameters:
+      - { name: code, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: joinPoll
+      summary: A poll as a participant sees it, found by its code. A live poll has only its current question until it is closed.
+      responses:
+        "200": { $ref: "#/components/responses/Poll" }
+        "404": { $ref: "#/components/responses/Error" }
+  /poll-codes/{code}/votes/{question}:
+    parameters:
+      - { name: code, in: path, required: true, schema: { type: string } }
+      - { name: question, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      operationId: votePoll
+      summary: Answer a question, replacing an earlier answer. 409 when voting on it is closed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PollAnswerInput" }
+      responses:
+        "200": { $ref: "#/components/responses/Poll" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /spaces/{key}/page-register:
     parameters:
       - $ref: "#/components/parameters/SpaceKey"
@@ -4804,6 +5018,11 @@ components:
               items: { type: array, items: { $ref: "#/components/schemas/Item" } }
               truncated: { type: boolean, description: More items matched than the limit }
 
+    Poll:
+      description: The poll with its questions
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/PollView" }
     TestSteps:
       description: OK
       content:
@@ -5765,7 +5984,7 @@ components:
 
     SpaceType:
       type: string
-      enum: [product, management-system, team, general, support, contracts, vendors, crm, ideas, test]
+      enum: [product, management-system, team, general, support, contracts, vendors, crm, ideas, test, polls]
 
     SpaceTypeInfo:
       type: object
@@ -5781,7 +6000,7 @@ components:
           description: Extra sections in the space's navigation
           items:
             type: string
-            enum: [controls, soa, faq, contracts, vendor-risks, crm, ideas, tests]
+            enum: [controls, soa, faq, contracts, vendor-risks, crm, ideas, tests, polls]
         disabled:
           type: boolean
           description: A superadmin turned off new spaces of this type (system setting disabledSpaceTypes); existing spaces keep working
@@ -6157,6 +6376,145 @@ components:
     TestStatus:
       type: string
       enum: [not_executed, in_progress, pass, fail, blocked]
+
+    Poll:
+      type: object
+      required: [id, spaceKey, title, description, code, state, pace, access, anonymous, createdBy, createdAt, openedAt, closedAt, questionCount, participants]
+      properties:
+        id: { type: string, format: uuid }
+        spaceKey: { type: string, description: Empty for participants who cannot see the space }
+        title: { type: string }
+        description: { type: string }
+        code: { type: string, description: Eight digits that participants join with }
+        state: { type: string, enum: [draft, open, closed] }
+        pace: { type: string, enum: [live, self], description: "live: everyone answers the current question; self: all questions at their own pace" }
+        access: { type: string, enum: [space, signed_in], description: "space: those who can see the space; signed_in: any signed-in user with the code" }
+        anonymous: { type: boolean }
+        createdBy: { allOf: [{ $ref: "#/components/schemas/UserRef" }], nullable: true }
+        createdAt: { type: string, format: date-time }
+        openedAt: { type: string, format: date-time, nullable: true }
+        closedAt: { type: string, format: date-time, nullable: true }
+        questionCount: { type: integer }
+        participants: { type: integer, description: How many have answered at least one question }
+
+    PollInput:
+      type: object
+      properties:
+        title: { type: string, maxLength: 200, description: Required when creating }
+        description: { type: string, maxLength: 2000 }
+        pace: { type: string, enum: [live, self] }
+        access: { type: string, enum: [space, signed_in] }
+        anonymous: { type: boolean }
+
+    PollView:
+      allOf:
+        - $ref: "#/components/schemas/Poll"
+        - type: object
+          required: [canEdit, questions]
+          properties:
+            canEdit: { type: boolean }
+            questions: { type: array, items: { $ref: "#/components/schemas/PollQuestion" } }
+
+    PollQuestionType:
+      type: string
+      enum: [choice, rating, risk, text]
+
+    PollOption:
+      type: object
+      required: [id, text]
+      properties:
+        id: { type: string, description: Leave empty for a new option }
+        text: { type: string, maxLength: 200 }
+
+    PollQuestion:
+      type: object
+      required: [id, type, prompt, description, options, maxChoices, scaleMax, residual, risk, current, revealed, voting, votes, myAnswer, results]
+      properties:
+        id: { type: string, format: uuid }
+        type: { $ref: "#/components/schemas/PollQuestionType" }
+        prompt: { type: string }
+        description: { type: string }
+        options: { type: array, items: { $ref: "#/components/schemas/PollOption" } }
+        maxChoices: { type: integer, description: "choice: how many options one participant may pick" }
+        scaleMax: { type: integer, description: "rating: options are rated from 1 to this" }
+        residual: { type: boolean, description: "risk: scores the residual instead of the inherent risk" }
+        risk: { allOf: [{ $ref: "#/components/schemas/PollRisk" }], nullable: true, description: Set for risk questions }
+        current: { type: boolean, description: The question a live poll is on }
+        revealed: { type: boolean, description: Results are shown to participants and voting has stopped }
+        voting: { type: boolean, description: Participants may answer now }
+        votes: { type: integer }
+        myAnswer: { allOf: [{ $ref: "#/components/schemas/PollAnswerInput" }], nullable: true }
+        results: { allOf: [{ $ref: "#/components/schemas/PollResults" }], nullable: true, description: Null when not shown to the caller }
+
+    PollRisk:
+      type: object
+      required: [key, appliedLikelihood, appliedImpact, appliedAt]
+      properties:
+        key: { type: string, description: The risk's item key; empty when the caller cannot see the risk }
+        appliedLikelihood: { type: integer, nullable: true, description: Score last saved to the risk from this question }
+        appliedImpact: { type: integer, nullable: true }
+        appliedAt: { type: string, format: date-time, nullable: true }
+
+    PollAnswerInput:
+      type: object
+      description: "choice: options; rating: ratings; risk: likelihood and impact; text: text"
+      properties:
+        options: { type: array, items: { type: string }, description: Ids of the picked options }
+        ratings: { type: object, additionalProperties: { type: integer }, description: Rating per option id }
+        likelihood: { type: integer }
+        impact: { type: integer }
+        text: { type: string, maxLength: 500 }
+
+    PollQuestionInput:
+      type: object
+      required: [type, prompt]
+      properties:
+        type: { $ref: "#/components/schemas/PollQuestionType" }
+        prompt: { type: string, maxLength: 500, description: The title of the risk when empty on a risk question }
+        description: { type: string, maxLength: 2000 }
+        options: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/PollOption" } }
+        maxChoices: { type: integer }
+        scaleMax: { type: integer, minimum: 2, maximum: 10 }
+        risk: { type: string, description: Item key of the risk to score }
+        residual: { type: boolean }
+
+    PollResults:
+      type: object
+      required: [options, risk, texts, voters]
+      properties:
+        options: { type: array, items: { $ref: "#/components/schemas/PollOptionResult" } }
+        risk: { allOf: [{ $ref: "#/components/schemas/PollRiskResult" }], nullable: true }
+        texts: { type: array, items: { type: string } }
+        voters:
+          type: array
+          description: Who answered what; only for editors, and empty in anonymous polls
+          items: { $ref: "#/components/schemas/PollVoter" }
+
+    PollOptionResult:
+      type: object
+      required: [id, votes, average, counts]
+      properties:
+        id: { type: string }
+        votes: { type: integer }
+        average: { type: number, nullable: true, description: Average rating }
+        counts: { type: array, items: { type: integer }, description: Answers per rating, from 1 }
+
+    PollRiskResult:
+      type: object
+      required: [cells, averageLikelihood, averageImpact, likelihood, impact]
+      properties:
+        cells: { type: array, items: { type: array, items: { type: integer } }, description: "Answers per [likelihood - 1][impact - 1]" }
+        averageLikelihood: { type: number }
+        averageImpact: { type: number }
+        likelihood: { type: integer, description: Median, suggested as the score }
+        impact: { type: integer, description: Median, suggested as the score }
+
+    PollVoter:
+      type: object
+      required: [user, answer]
+      properties:
+        user: { $ref: "#/components/schemas/UserRef" }
+        answer: { $ref: "#/components/schemas/PollAnswerInput" }
 
     TestStep:
       type: object

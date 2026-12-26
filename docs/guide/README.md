@@ -18,6 +18,7 @@ system (Privacy).
 | [Vendor management](vendors.md) | Procurement, security and privacy: the vendor register, due diligence, DORA and offboarding |
 | [Sales CRM](crm.md) | Sales: organizations, contacts, the deal pipeline and activities, behind its own access |
 | [Test management](tests.md) | Testers and QA: test cases with steps, test cycles, results, bugs and traceability |
+| [Polls](polls.md) | Workshop leaders: live votes and surveys, and scoring risks together |
 | [Customer support](support.md) | Support teams: tickets from email, replies, the FAQ and AI drafts |
 | [Integrations and automation](integrations.md) | GitLab, webhooks, automation rules and exports |
 | [Flytta ärenden automatiskt från Git](git-koppling.md) (svenska) | Space admins: step by step, with screenshots, so items move when work moves in GitLab, GitHub or Azure DevOps |

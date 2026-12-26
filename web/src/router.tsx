@@ -6,6 +6,7 @@ import { Home } from './pages/Home'
 import { Board } from './pages/Board'
 import { Items } from './pages/Items'
 import { LazyItemScreen, LazyPageScreen } from './pages/LazyPageScreen'
+import { LazyPollPresent, LazyPolls, LazyPollScreen, LazyVote, LazyVoteEntry } from './pages/LazyPolls'
 import { Login } from './pages/Login'
 import { SpaceLayout, SpaceOverview } from './pages/Space'
 import { Ideas, IdeasRedirect, type IdeasView } from './pages/Ideas'
@@ -89,6 +90,33 @@ const oauthAuthorizeRoute = createRoute({
     if (!me) throw redirect({ to: '/login', search: { redirect: window.location.pathname + window.location.search } })
   },
   component: OAuthAuthorize,
+})
+
+// Polls outside the app layout: the presenter's screen and the participants' phones.
+const pollStageRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: 'poll-stage',
+  beforeLoad: async ({ context, location }) => {
+    const me = await context.queryClient.ensureQueryData(meQuery)
+    if (!me) throw redirect({ to: '/login', search: { redirect: location.href } })
+  },
+})
+const presentRoute = createRoute({
+  getParentRoute: () => pollStageRoute,
+  path: '/present/$pollId',
+  component: function PresentRoute() {
+    const { pollId } = presentRoute.useParams()
+    return <LazyPollPresent key={pollId} id={pollId} />
+  },
+})
+const voteEntryRoute = createRoute({ getParentRoute: () => pollStageRoute, path: '/vote', component: LazyVoteEntry })
+const voteRoute = createRoute({
+  getParentRoute: () => pollStageRoute,
+  path: '/vote/$code',
+  component: function VoteRoute() {
+    const { code } = voteRoute.useParams()
+    return <LazyVote key={code} code={code} />
+  },
 })
 
 // Pathless layout route: everything inside requires a signed-in user.
@@ -187,6 +215,23 @@ const testsRoute = createRoute({
     const { key } = spaceRoute.useParams()
     const { view } = testsRoute.useSearch()
     return <Tests spaceKey={key} view={view ?? 'cases'} />
+  },
+})
+
+const pollsRoute = createRoute({
+  getParentRoute: () => spaceRoute,
+  path: 'polls',
+  component: function PollsRoute() {
+    const { key } = spaceRoute.useParams()
+    return <LazyPolls spaceKey={key} />
+  },
+})
+const pollRoute = createRoute({
+  getParentRoute: () => spaceRoute,
+  path: 'polls/$pollId',
+  component: function PollRoute() {
+    const { key, pollId } = pollRoute.useParams()
+    return <LazyPollScreen key={pollId} spaceKey={key} id={pollId} />
   },
 })
 
@@ -413,7 +458,7 @@ const accessRoute = createRoute({
   },
 })
 
-export const routeTree = rootRoute.addChildren([loginRoute, setPasswordRoute, forgotPasswordRoute, oauthAuthorizeRoute, appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, risksRoute, controlsRoute, wheelRoute, timelineRoute, searchRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, registerRoute, faqRoute, contractsRoute, testsRoute, spaceIdeasRoute, crmRoute.addChildren([crmPipelineRoute, crmDealsRoute, crmDealRoute, crmOrgsRoute, crmOrgRoute, crmContactsRoute, crmContactRoute, crmActivitiesRoute, crmStagesRoute, crmErasuresRoute]), spaceControlsRoute, soaRoute, recurringRoute, spaceTimelineRoute, settingsRoute]), tokensRoute, aiSettingsRoute, systemSettingsRoute, notificationSettingsRoute, usersRoute, importRoute, accountRoute, reportRoute, securityLogRoute, accessRoute])])
+export const routeTree = rootRoute.addChildren([loginRoute, setPasswordRoute, forgotPasswordRoute, oauthAuthorizeRoute, pollStageRoute.addChildren([presentRoute, voteEntryRoute, voteRoute]), appRoute.addChildren([homeRoute, spacesRoute, ideasRoute, risksRoute, controlsRoute, wheelRoute, timelineRoute, searchRoute, spaceRoute.addChildren([spaceIndexRoute, pageRoute, itemsRoute, itemRoute, boardRoute, registerRoute, faqRoute, contractsRoute, testsRoute, pollsRoute, pollRoute, spaceIdeasRoute, crmRoute.addChildren([crmPipelineRoute, crmDealsRoute, crmDealRoute, crmOrgsRoute, crmOrgRoute, crmContactsRoute, crmContactRoute, crmActivitiesRoute, crmStagesRoute, crmErasuresRoute]), spaceControlsRoute, soaRoute, recurringRoute, spaceTimelineRoute, settingsRoute]), tokensRoute, aiSettingsRoute, systemSettingsRoute, notificationSettingsRoute, usersRoute, importRoute, accountRoute, reportRoute, securityLogRoute, accessRoute])])
 
 export function createAppRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient } })
